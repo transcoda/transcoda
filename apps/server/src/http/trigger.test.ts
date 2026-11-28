@@ -155,6 +155,20 @@ describe('POST /api/triggers/:plugin/:trigger', () => {
       ).toBe(401);
     });
 
+    it('the path and auth the Plugins page shows for each trigger are the ones served', async () => {
+      await fedLibrary();
+      const token = await jobsToken();
+      const triggers = t.deps.plugins.get('trigger')?.triggers ?? [];
+      expect(triggers.map(({ id, auth, url }) => ({ id, auth, url }))).toEqual([
+        { id: 'import', auth: { kind: 'basic' }, url: null },
+        { id: 'keyed', auth: { kind: 'header', header: 'x-api-key' }, url: null },
+      ]);
+      for (const { path, auth } of triggers) {
+        const headers = auth?.kind === 'header' ? { [auth.header]: token } : basic(token);
+        expect((await hook({ eventType: 'Test' }, headers, { path })).status).toBe(200);
+      }
+    });
+
     it('the plugin never sees the credentials or the cookie', async () => {
       const token = await jobsToken();
       const res = await hook(
