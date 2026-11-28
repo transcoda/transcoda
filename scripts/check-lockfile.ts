@@ -2,13 +2,14 @@
 // (@transcoda/dev-config) from a pinned commit of transcoda/.github. Anything else (another
 // registry, a tarball on some other host, a git or local-directory dependency) fails, so a
 // pull request cannot swap in a package from elsewhere by editing the lockfile.
-// - pnpm-lock.yaml: each `resolution: {...}` is integrity only (the registry), or a tarball on an
-//   allowed URL. No git, directory or file: resolutions, and every URL in the file is allowed.
+// - pnpm-lock.yaml: each `resolution: {...}` is integrity only (the registry), or a git-hosted
+//   tarball (`gitHosted: true`) on an allowed URL. No git, directory or file: resolutions, no
+//   tarball on a registry package, and every URL in the file is allowed.
 //   The check reads the lines as pnpm writes them and fails on what it cannot read that way:
 //   double quotes or backslashes (quoted or escaped keys), a `resolution` or `tarball` key in
 //   any other form.
 // - docker/corepack/package-lock.json: a version 2 or 3 lockfile whose every `resolved` is an
-//   allowed URL.
+//   allowed URL, and a registry URL is the tarball of that entry's own name and version.
 // - .npmrc and pnpm-workspace.yaml: no registry other than the npm registry (an integrity-only
 //   resolution is fetched from whatever registry is configured), and no pnpmfile (it could
 //   rewrite what gets installed).
@@ -64,15 +65,34 @@ export function checkPnpmLock(text: string): string[] {
     if (tarball !== undefined && !allowedUrl(tarball)) {
       problems.push(`${at}: tarball ${tarball} is not on an allowed host`);
     }
+    // pnpm writes a tarball only for a git-hosted package; a registry package is fetched by name,
+    // version and integrity, so a tarball there would swap in another file.
+    if (tarball !== undefined && fields.get('gitHosted') !== 'true') {
+      problems.push(`${at}: tarball on a package that is not git-hosted`);
+    }
     if (!fields.has('integrity')) problems.push(`${at}: resolution has no integrity hash`);
   }
   return problems;
 }
 
 interface LockEntry {
+  name?: string;
+  version?: string;
   resolved?: string;
   link?: boolean;
   dependencies?: Record<string, LockEntry>;
+}
+
+/**
+ * The npm registry's tarball URL for a package at a version, or undefined when the name or the
+ * version is not one the registry serves (an alias like `npm:other@1.0.0`, a range, a path).
+ */
+export function registryTarball(name: string, version: string | undefined): string | undefined {
+  const m = /^(?:@([a-z0-9][a-z0-9._-]*)\/)?([a-z0-9][a-z0-9._-]*)$/.exec(name);
+  if (!m || version === undefined || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(version)) {
+    return undefined;
+  }
+  return `${REGISTRY}${name}/-/${m[2]}-${version}.tgz`;
 }
 
 /** Problems in an npm package-lock.json's text. */
@@ -89,20 +109,29 @@ export function checkPackageLock(text: string): string[] {
     return ['not a version 2 or 3 lockfile with a packages object'];
   }
   const problems: string[] = [];
-  const check = (path: string, entry: LockEntry, required: boolean) => {
+  const check = (path: string, name: string, entry: LockEntry, required: boolean) => {
     if (entry.link) return;
     if (entry.resolved === undefined) {
       if (required) problems.push(`${path}: no resolved URL`);
     } else if (!allowedUrl(entry.resolved)) {
       problems.push(`${path}: resolved ${entry.resolved} is not on an allowed host`);
+    } else if (entry.resolved.startsWith(REGISTRY)) {
+      const expected = registryTarball(name, entry.version);
+      if (entry.resolved !== expected) {
+        problems.push(
+          `${path}: resolved ${entry.resolved} is not ${expected ?? `a tarball of ${name} at a plain version`}`,
+        );
+      }
     }
   };
-  for (const [path, entry] of Object.entries(lock.packages))
-    if (path !== '') check(path, entry, true);
+  for (const [path, entry] of Object.entries(lock.packages)) {
+    // The name is the folder after the last node_modules/, or `name` for an alias.
+    if (path !== '') check(path, entry.name ?? path.replace(/^.*node_modules\//, ''), entry, true);
+  }
   // Version 2 also keeps the old `dependencies` tree, which older npm reads.
   const walk = (deps: Record<string, LockEntry> | undefined, at: string) => {
     for (const [name, entry] of Object.entries(deps ?? {})) {
-      check(`${at}${name}`, entry, false);
+      check(`${at}${name}`, name, entry, false);
       walk(entry.dependencies, `${at}${name} > `);
     }
   };

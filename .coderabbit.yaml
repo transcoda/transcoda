@@ -1,7 +1,8 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-# CodeRabbit requests changes for blocking findings and approves once they are resolved; the
-# pr-gate check needs that approval on an external pull request's head commit. Everything else
-# stays at CodeRabbit's defaults. (`reviews.request_changes_workflow` is the older name of this
+# Asks CodeRabbit to approve once its blocking findings are resolved. The pr-gate check does not
+# rely on it (auto-approval is a paid feature, and a fork's pull request reads the fork's copy of
+# this file): it needs CodeRabbit's review of the head commit with every CodeRabbit thread
+# resolved. Everything else stays at CodeRabbit's defaults. (`reviews.request_changes_workflow` is the older name of this
 # setting.) CodeRabbit does not review this repository on its own: ask with a comment
 # `@coderabbitai review` (docs/dev/ci-release.md, "The pr-gate check").
 reviews:

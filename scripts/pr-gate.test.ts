@@ -1,20 +1,28 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   approvedOnHead,
   authorOf,
   CODERABBIT,
+  coderabbitOnHead,
   decide,
   type Facts,
   headSeenAt,
   type IssueEvent,
+  inputsKey,
   LABEL,
   labelAdded,
+  labelPredatesPush,
   OWNER,
+  PUSH_TITLE,
   type Pull,
   RENOVATE,
   type Review,
+  type ReviewThread,
+  type Run,
   riskyPaths,
   targets,
+  unresolvedCodeRabbitThreads,
 } from './pr-gate.ts';
 
 const REPO = 'transcoda/transcoda';
@@ -30,7 +38,7 @@ const facts = (over: Partial<Facts> = {}): Facts => ({
   label: null,
   headSeenAt: PUSHED,
   author: 'owner',
-  coderabbitApproved: false,
+  coderabbit: { review: 'none', unresolved: 0 },
   ownerApproved: false,
   ...over,
 });
@@ -41,8 +49,16 @@ const review = (login: string, state: string, commit = HEAD, at = AFTER): Review
   commit_id: commit,
   submitted_at: at,
 });
-const approvals = (reviews: Review[]) => ({
-  coderabbitApproved: approvedOnHead(reviews, HEAD, CODERABBIT),
+const thread = (resolved: boolean, login = 'coderabbitai', outdated = false): ReviewThread => ({
+  isResolved: resolved,
+  isOutdated: outdated,
+  comments: { nodes: [{ author: { login } }] },
+});
+const approvals = (reviews: Review[], threads: ReviewThread[] = []) => ({
+  coderabbit: {
+    review: coderabbitOnHead(reviews, HEAD),
+    unresolved: unresolvedCodeRabbitThreads(threads),
+  },
   ownerApproved: approvedOnHead(reviews, HEAD, OWNER),
 });
 
@@ -84,44 +100,89 @@ describe('decide', () => {
     );
   });
 
-  it('fails an external pull request with only CodeRabbit approving', () => {
-    const v = decide(facts({ author: 'external', ...approvals([review(CODERABBIT, 'APPROVED')]) }));
+  it("fails an external pull request CodeRabbit reviewed without the owner's approval", () => {
+    const v = decide(
+      facts({ author: 'external', ...approvals([review(CODERABBIT, 'COMMENTED')]) }),
+    );
     expect(v).toEqual({
       state: 'failure',
       description: `external: needs ${OWNER} to approve the head commit`,
     });
   });
 
-  it('fails an external pull request with only the owner approving', () => {
+  it('fails an external pull request CodeRabbit has not reviewed', () => {
     const v = decide(facts({ author: 'external', ...approvals([review(OWNER, 'APPROVED')]) }));
     expect(v).toEqual({
       state: 'failure',
-      description: 'external: needs CodeRabbit to approve the head commit',
+      description: 'external: needs CodeRabbit to review the head commit',
     });
   });
 
-  it('fails an external pull request with no approval', () => {
+  it('fails an external pull request with no review', () => {
     expect(decide(facts({ author: 'external' })).description).toBe(
-      `external: needs CodeRabbit and ${OWNER} to approve the head commit`,
+      `external: needs CodeRabbit to review and ${OWNER} to approve the head commit`,
     );
   });
 
-  it('passes an external pull request both approved on the head commit', () => {
-    const both = approvals([review(CODERABBIT, 'APPROVED'), review(OWNER, 'APPROVED')]);
-    expect(decide(facts({ author: 'external', ...both }))).toEqual({
-      state: 'success',
-      description: `no high-risk paths; CodeRabbit and ${OWNER} approved`,
-    });
+  it("passes an external pull request CodeRabbit reviewed with no threads, with the owner's approval", () => {
+    for (const state of ['COMMENTED', 'APPROVED']) {
+      const both = approvals([review(CODERABBIT, state), review(OWNER, 'APPROVED')]);
+      expect(decide(facts({ author: 'external', ...both })), state).toEqual({
+        state: 'success',
+        description: `no high-risk paths; CodeRabbit reviewed, ${OWNER} approved`,
+      });
+    }
   });
 
-  it('fails an external pull request both approved on an older commit', () => {
+  it('passes when every CodeRabbit thread is resolved, and ignores threads others started', () => {
+    const both = approvals(
+      [review(CODERABBIT, 'COMMENTED'), review(OWNER, 'APPROVED')],
+      [thread(true), thread(true, 'coderabbitai', true), thread(false, OWNER)],
+    );
+    expect(decide(facts({ author: 'external', ...both })).state).toBe('success');
+  });
+
+  it('fails an unresolved CodeRabbit thread, an outdated one included', () => {
+    const reviews = [review(CODERABBIT, 'APPROVED'), review(OWNER, 'APPROVED')];
+    expect(decide(facts({ author: 'external', ...approvals(reviews, [thread(false)]) }))).toEqual({
+      state: 'failure',
+      description: 'external: CodeRabbit has 1 unresolved thread',
+    });
+    expect(
+      decide(
+        facts({
+          author: 'external',
+          ...approvals(reviews, [thread(false, 'coderabbitai', true), thread(false)]),
+        }),
+      ).description,
+    ).toBe('external: CodeRabbit has 2 unresolved threads');
+  });
+
+  it('fails when CodeRabbit reviewed only an older commit', () => {
     const old = approvals([review(CODERABBIT, 'APPROVED', OLD), review(OWNER, 'APPROVED', OLD)]);
-    expect(old).toEqual({ coderabbitApproved: false, ownerApproved: false });
-    expect(decide(facts({ author: 'external', ...old })).state).toBe('failure');
+    expect(old).toEqual({ coderabbit: { review: 'none', unresolved: 0 }, ownerApproved: false });
+    const ownerNow = approvals([review(CODERABBIT, 'COMMENTED', OLD), review(OWNER, 'APPROVED')]);
+    expect(decide(facts({ author: 'external', ...ownerNow })).description).toBe(
+      'external: needs CodeRabbit to review the head commit',
+    );
+  });
+
+  it("fails when CodeRabbit's latest review of the head requests changes", () => {
+    const reviews = [
+      review(CODERABBIT, 'COMMENTED', HEAD, BEFORE),
+      review(CODERABBIT, 'CHANGES_REQUESTED', HEAD, AFTER),
+      review(OWNER, 'APPROVED'),
+    ];
+    expect(decide(facts({ author: 'external', ...approvals(reviews) })).description).toBe(
+      'external: CodeRabbit requests changes on the head commit',
+    );
+    // A later review on the head replaces it.
+    const later = [...reviews, review(CODERABBIT, 'COMMENTED', HEAD, '2026-11-28T10:10:00Z')];
+    expect(decide(facts({ author: 'external', ...approvals(later) })).state).toBe('success');
   });
 
   it('an external pull request on a high-risk path needs the label too', () => {
-    const both = approvals([review(CODERABBIT, 'APPROVED'), review(OWNER, 'APPROVED')]);
+    const both = approvals([review(CODERABBIT, 'COMMENTED'), review(OWNER, 'APPROVED')]);
     expect(decide(facts({ author: 'external', risky: ['docker/Dockerfile'], ...both })).state).toBe(
       'failure',
     );
@@ -149,7 +210,7 @@ describe('decide', () => {
     });
   });
 
-  it("fails Renovate without the owner's approval, even with CodeRabbit's", () => {
+  it("fails Renovate without the owner's approval, even with CodeRabbit's review", () => {
     const coderabbit = approvals([review(CODERABBIT, 'APPROVED')]);
     expect(
       decide(
@@ -173,16 +234,22 @@ describe('decide', () => {
     const owner = approvals([review(OWNER, 'APPROVED')]);
     expect(decide(facts({ author: authorOf(fake, REPO), ...owner }))).toEqual({
       state: 'failure',
-      description: 'external: needs CodeRabbit to approve the head commit',
+      description: 'external: needs CodeRabbit to review the head commit',
     });
   });
 
   it('reports both rules when both fail, within 140 characters', () => {
-    const v = decide(facts({ author: 'external', risky: ['.github/CODEOWNERS', 'renovate.json'] }));
+    const v = decide(facts({ author: 'external', risky: ['renovate.json'] }));
     expect(v.description).toBe(
-      `changes .github/CODEOWNERS and 1 more: needs the ${LABEL} label; external: needs CodeRabbit and ${OWNER} to approve the head commit`,
+      `changes renovate.json: needs the ${LABEL} label; external: needs CodeRabbit to review and ${OWNER} to approve the head commit`,
     );
     expect(v.description.length).toBeLessThanOrEqual(140);
+    // A longer one is cut at 140 characters.
+    const long = decide(
+      facts({ author: 'external', risky: ['.github/CODEOWNERS', 'renovate.json'] }),
+    ).description;
+    expect(long).toHaveLength(140);
+    expect(long.endsWith('…')).toBe(true);
   });
 });
 
@@ -238,12 +305,40 @@ describe('riskyPaths', () => {
     ]);
   });
 
+  it('finds tool configs, agent and editor settings, git attributes and the plugin trust chain', () => {
+    const paths = [
+      'vitest.config.ts',
+      'apps/web/vite.config.ts',
+      'packages/sdk/tsdown.config.ts',
+      'playwright.config.mjs',
+      'AGENTS.md',
+      'apps/web/CLAUDE.md',
+      '.claude/settings.json',
+      '.vscode/tasks.json',
+      '.cursor/rules/x.mdc',
+      '.devcontainer/devcontainer.json',
+      '.mcp.json',
+      '.gitattributes',
+      'apps/web/.gitattributes',
+      '.gitmodules',
+      'apps/server/src/platform/signing-keys.ts',
+      'apps/server/src/platform/signing-keys.test.ts',
+      'apps/server/src/plugins/trust/signature.ts',
+      'apps/server/src/plugins/trust/official-keys.ts',
+    ];
+    expect(riskyPaths(paths.map((filename) => ({ filename })))).toEqual(paths);
+  });
+
   it('leaves app code, docs and tests alone', () => {
     expect(
       riskyPaths([
         { filename: 'apps/web/src/App.tsx' },
         { filename: 'docs/dev/ci-release.md' },
         { filename: 'README.md' },
+        { filename: 'apps/server/src/plugins/install.ts' },
+        { filename: 'apps/server/src/config.ts' },
+        { filename: 'docs/agents.md' },
+        { filename: 'apps/web/src/claude.md.ts' },
       ]),
     ).toEqual([]);
   });
@@ -259,11 +354,20 @@ describe('authorOf', () => {
     changed_files: 1,
   });
 
-  it('our own branch is the owner; a fork, a deleted fork or another author is external', () => {
+  it('the owner from any head, a fork included; another author is external', () => {
     expect(authorOf(pr(OWNER, REPO), REPO)).toBe('owner');
-    expect(authorOf(pr(OWNER, 'someone/transcoda'), REPO)).toBe('external');
-    expect(authorOf(pr(OWNER, null), REPO)).toBe('external');
+    expect(authorOf(pr(OWNER, `${OWNER}/transcoda`), REPO)).toBe('owner');
+    expect(authorOf(pr(OWNER, null), REPO)).toBe('owner');
     expect(authorOf(pr('someone', REPO), REPO)).toBe('external');
+  });
+
+  it('a look-alike of the owner stays external, from a fork or not', () => {
+    for (const login of [OWNER.toUpperCase(), `${OWNER}-bot`, ` ${OWNER}`, `${OWNER}[bot]`]) {
+      expect(authorOf(pr(login, `${login}/transcoda`), REPO), login).toBe('external');
+      expect(authorOf(pr(login, REPO), REPO), login).toBe('external');
+    }
+    expect(authorOf(pr(OWNER, 'someone/transcoda', 'Bot'), REPO)).toBe('external');
+    expect(authorOf(pr(OWNER, 'someone/transcoda', 'Organization'), REPO)).toBe('external');
   });
 
   it('Renovate only as the renovate[bot] app on a branch of this repository', () => {
@@ -275,7 +379,7 @@ describe('authorOf', () => {
   });
 });
 
-describe('labelAdded and headSeenAt', () => {
+describe('labelAdded', () => {
   const withLabel: Pull = {
     number: 1,
     state: 'open',
@@ -300,22 +404,99 @@ describe('labelAdded and headSeenAt', () => {
     expect(labelAdded({ ...withLabel, labels: [] }, [labeled(AFTER)])).toBeNull();
     expect(labelAdded(withLabel, [labeled(AFTER, 'some-app[bot]', 'Bot')])?.bot).toBe(true);
   });
+});
 
-  it('takes the earliest pr-gate status the workflow posted on the head commit', () => {
-    const status = (at: string, login = 'github-actions[bot]', context = 'pr-gate') => ({
-      context,
-      created_at: at,
-      creator: { login },
-    });
+describe('labelPredatesPush', () => {
+  it('removes only a label added no later than the push that started the run', () => {
+    expect(labelPredatesPush({ at: BEFORE }, PUSHED)).toBe(true);
+    expect(labelPredatesPush({ at: PUSHED }, PUSHED)).toBe(true);
+    // A run that starts late must not remove a label added after a newer push.
+    expect(labelPredatesPush({ at: AFTER }, PUSHED)).toBe(false);
+    expect(labelPredatesPush(null, PUSHED)).toBe(false);
+  });
+});
+
+describe('headSeenAt', () => {
+  const pr: Pull = {
+    number: 7,
+    state: 'open',
+    user: { login: OWNER, type: 'User' },
+    head: { sha: HEAD, ref: 'feature', repo: { full_name: REPO } },
+    labels: [],
+    changed_files: 1,
+  };
+  const run = (title: string, at: string, sha = HEAD, over: Partial<Run> = {}): Run => ({
+    display_title: title,
+    created_at: at,
+    head_sha: sha,
+    event: 'pull_request_target',
+    head_repository: { full_name: REPO },
+    ...over,
+  });
+
+  it("takes the newest push run of this pull request, not the commit's first sighting", () => {
+    // The head commit was this pull request's head before (BEFORE), then pushed again (PUSHED).
     expect(
-      headSeenAt([
-        status(AFTER),
-        status(PUSHED),
-        status(BEFORE, 'someone'),
-        status(BEFORE, undefined, 'x'),
-      ]),
+      headSeenAt(
+        [
+          run('PR gate #7 opened', BEFORE),
+          run('PR gate #7 synchronize', PUSHED),
+          run('PR gate #7 labeled', AFTER),
+        ],
+        pr,
+      ),
     ).toBe(PUSHED);
-    expect(headSeenAt([])).toBeNull();
+    expect(headSeenAt([run('PR gate #7 reopened', PUSHED)], pr)).toBe(PUSHED);
+    expect(headSeenAt([run('PR gate #7 base', PUSHED)], pr)).toBe(PUSHED);
+  });
+
+  it('ignores runs of other pull requests, forks, events and look-alike titles', () => {
+    for (const other of [
+      run('PR gate #8 synchronize', AFTER),
+      run('PR gate #70 synchronize', AFTER),
+      run('PR gate #7 synchronize', AFTER, HEAD, { head_repository: { full_name: 'x/transcoda' } }),
+      run('PR gate #7 synchronize', AFTER, HEAD, { event: 'workflow_dispatch' }),
+      run('PR gate #7 labeled', AFTER),
+      run('PR gate #7 edited', AFTER),
+      run('x PR gate #7 synchronize', AFTER),
+      run('PR gate #7 synchronize ', AFTER),
+    ]) {
+      expect(
+        headSeenAt([run('PR gate #7 synchronize', PUSHED), other], pr),
+        other.display_title,
+      ).toBe(PUSHED);
+    }
+  });
+
+  it('is unknown when the newest push run is for another commit, or there is none', () => {
+    expect(headSeenAt([run('PR gate #7 synchronize', PUSHED, OLD)], pr)).toBeNull();
+    expect(
+      headSeenAt(
+        [run('PR gate #7 synchronize', BEFORE), run('PR gate #7 synchronize', PUSHED, OLD)],
+        pr,
+      ),
+    ).toBeNull();
+    expect(headSeenAt([], pr)).toBeNull();
+  });
+
+  it("matches the titles pr-gate.yml's run-name gives", () => {
+    const workflow = readFileSync(
+      new URL('../.github/workflows/pr-gate.yml', import.meta.url),
+      'utf8',
+    );
+    expect(workflow).toContain("format('PR gate #{0} {1}', github.event.pull_request.number,");
+    expect(workflow).toContain("github.event.changes.base && 'base' || github.event.action");
+    // The label removal never waits in a concurrency group; evaluations queue per pull request.
+    const invalidate = workflow.slice(
+      workflow.indexOf('  invalidate:'),
+      workflow.indexOf('  evaluate:'),
+    );
+    expect(invalidate).not.toContain('concurrency');
+    expect(workflow).toContain('group: pr-gate-${{ github.event.pull_request.number');
+    for (const action of ['opened', 'reopened', 'synchronize', 'base']) {
+      expect(PUSH_TITLE.test(`PR gate #12 ${action}`), action).toBe(true);
+    }
+    expect(PUSH_TITLE.test('PR gate #12 labeled')).toBe(false);
   });
 });
 
@@ -344,6 +525,21 @@ describe('targets', () => {
         undefined,
       ).removeLabel,
     ).toBe(true);
+    expect(
+      targets('pull_request_target', { action: 'reopened', pull_request: { number: 7 } }, undefined)
+        .removeLabel,
+    ).toBe(true);
+    expect(
+      targets('pull_request_target', { action: 'opened', pull_request: { number: 7 } }, undefined)
+        .removeLabel,
+    ).toBe(true);
+    expect(
+      targets(
+        'pull_request_target',
+        { action: 'edited', changes: { title: {} }, pull_request: { number: 7 } },
+        undefined,
+      ).removeLabel,
+    ).toBe(false);
   });
 
   it('takes only a well-formed commit from a workflow_run event', () => {
@@ -362,5 +558,34 @@ describe('targets', () => {
       expect(() => targets('workflow_dispatch', {}, bad), bad).toThrow();
     }
     expect(() => targets('push', {}, undefined)).toThrow();
+  });
+});
+
+describe('inputsKey', () => {
+  const pr: Pull = {
+    number: 7,
+    state: 'open',
+    user: { login: 'someone', type: 'User' },
+    head: { sha: HEAD, repo: { full_name: 'someone/transcoda' } },
+    base: { ref: 'main' },
+    labels: [{ name: 'b' }, { name: 'a' }],
+    changed_files: 1,
+  };
+  const approval: Review = { id: 1, user: { login: OWNER }, state: 'APPROVED', commit_id: HEAD };
+  const reviews = [approval];
+  it('is the same for the same inputs, in any label order', () => {
+    expect(inputsKey({ ...pr, labels: [{ name: 'a' }, { name: 'b' }] }, reviews)).toBe(
+      inputsKey(pr, reviews),
+    );
+  });
+  it('changes with the base, the head, a label or a review', () => {
+    const key = inputsKey(pr, reviews);
+    expect(inputsKey({ ...pr, base: { ref: 'next' } }, reviews)).not.toBe(key);
+    expect(inputsKey({ ...pr, head: { ...pr.head, sha: 'f'.repeat(40) } }, reviews)).not.toBe(key);
+    expect(inputsKey({ ...pr, labels: [{ name: 'a' }] }, reviews)).not.toBe(key);
+    expect(
+      inputsKey(pr, [...reviews, { id: 2, user: null, state: 'COMMENTED', commit_id: HEAD }]),
+    ).not.toBe(key);
+    expect(inputsKey(pr, [{ ...approval, state: 'DISMISSED' }])).not.toBe(key);
   });
 });
