@@ -85,7 +85,7 @@ The plugins repository's nightly uses the same two actions.
 ## Toolchain pins
 
 - Node: `.node-version` is the source of truth. CI reads it through `node-version-file`. Keep `NODE_IMAGE`, root `engines` and `@types/node` on the same release; a Node bump moves all four together.
-- pnpm: `packageManager` in `package.json`, used through corepack locally and in the image, through `pnpm/action-setup` in CI.
+- pnpm: `packageManager` in `package.json`, used through corepack locally and in the image, through `pnpm/action-setup` in CI. It carries the npm tarball's SHA-512 as hex (`pnpm@<version>+sha512.<hex>`), which corepack checks before it runs that pnpm; `pnpm/action-setup` reads the version only. Renovate's `pnpm` pull request updates the version and the hash together. To compute it by hand: `curl -fsSL https://registry.npmjs.org/pnpm/-/pnpm-<version>.tgz | shasum -a 512`, which must match the `pnpm@<version>` integrity in `pnpm-lock.yaml`.
 - npm dependencies are exact pins (`save-exact=true` in `.npmrc`, `rangeStrategy: pin` in Renovate). `engine-strict=true`.
 - Every action is pinned by full commit SHA with the version in a comment; Renovate updates both. The Dockerfile syntax and the base image are pinned by digest, and corepack by its lockfile's integrity hash.
 - Workflows declare `permissions: contents: read` (Scorecard: `read-all`) at the top and grant write access per job only.
