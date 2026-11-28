@@ -56,6 +56,7 @@ jobs:
     outputs:
       tags: ${{ steps.meta.outputs.tags }}
       release: ${{ steps.release.outputs.release }}
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,28 +122,13 @@ jobs:
           subject-name: ghcr.io/transcoda/transcoda
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
-      # The image's packages as SPDX (read from the amd64 image; both arches install the same
-      # packages), attested the same way.
-      - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
-        with:
-          image: ghcr.io/transcoda/transcoda@${{ steps.build.outputs.digest }}
-          format: spdx-json
-          output-file: sbom.spdx.json
-          upload-artifact: false
-          upload-release-assets: false
-          dependency-snapshot: false
-      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
-        with:
-          subject-name: ghcr.io/transcoda/transcoda
-          subject-digest: ${{ steps.build.outputs.digest }}
-          sbom-path: sbom.spdx.json
-          push-to-registry: true
-      # A release also carries both as files (release-assets below). The provenance goes on twice:
+      # A release also carries the provenance and the SBOM as files (release-assets below; the SBOM
+      # comes from the sbom job). The provenance goes on twice:
       # the Sigstore bundle (the signed envelope with its certificate and transparency log entry,
       # what `gh attestation verify --bundle` reads), and the same signed DSSE envelope alone as
       # in-toto JSON Lines (`.intoto.jsonl`, one envelope per line), the file Scorecard's
       # Signed-Releases check looks for. Both hold the one SLSA provenance statement for the image.
-      - name: Keep the provenance and the SBOM for the release
+      - name: Keep the provenance for the release
         if: steps.release.outputs.release == 'true'
         env:
           BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
@@ -154,7 +140,6 @@ jobs:
           jq -c .dsseEnvelope "$BUNDLE" > "release-assets/transcoda-$GITHUB_REF_NAME.intoto.jsonl"
           jq -r .payload "release-assets/transcoda-$GITHUB_REF_NAME.intoto.jsonl" | base64 -d \
             | jq -e '.predicateType == "https://slsa.dev/provenance/v1"' >/dev/null
-          cp sbom.spdx.json "release-assets/transcoda-$GITHUB_REF_NAME.spdx.json"
       - if: steps.release.outputs.release == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -162,11 +147,71 @@ jobs:
           path: release-assets/
           retention-days: 1
 
+  # The image's packages as SPDX (read from the amd64 image; both arches install the same
+  # packages). A job of its own with a read-only token: the third-party SBOM action never runs
+  # next to the push credential or the OIDC token that signs. It hands the file on as an artifact.
+  sbom:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          image: ghcr.io/transcoda/transcoda@${{ needs.image.outputs.digest }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+          dependency-snapshot: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom.spdx.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # Signs the SBOM as an attestation of the image, pushed to GHCR next to it like the provenance.
+  # Runs only first-party actions and no repository code; checks out nothing.
+  sbom-attest:
+    needs: [image, sbom]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+      # The SBOM action's output is checked before it is signed: an SPDX 2.3 document.
+      - run: jq -e '.spdxVersion == "SPDX-2.3"' sbom.spdx.json >/dev/null
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ghcr.io/transcoda/transcoda
+          subject-digest: ${{ needs.image.outputs.digest }}
+          sbom-path: sbom.spdx.json
+          push-to-registry: true
+
   # Known vulnerabilities in main's new image, from its signed SBOM, into code scanning. A job of
   # its own: a failed scan (Grype's install, its database, the upload) stays a red job here and
   # never fails the image job or skips the checks below. vulnerability-scan.yml repeats it weekly.
   vulnerabilities:
-    needs: image
+    needs: [image, sbom-attest]
     if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
@@ -181,7 +226,7 @@ jobs:
   # Scorecard's Signed-Releases check. release.yml creates the release from the same tag; it takes
   # seconds against the image's minutes, but this waits for it all the same.
   release-assets:
-    needs: image
+    needs: [image, sbom-attest]
     if: needs.image.outputs.release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -192,6 +237,9 @@ jobs:
         with:
           name: release-assets
           path: release-assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
       - name: Attach them to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -199,6 +247,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -eu
+          mv sbom.spdx.json "release-assets/transcoda-$TAG.spdx.json"
           for _ in $(seq 1 30); do
             if gh release view "$TAG" >/dev/null 2>&1; then break; fi
             sleep 10

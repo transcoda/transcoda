@@ -2,6 +2,44 @@
 
 All notable changes to Transcoda, newest first. Generated from the notes in `.changes/` when a release is cut.
 
+## 0.9.0 — 2026-11-28
+
+#### Approve a result before it replaces your file
+
+A new **Approval** finish step holds a verified result until you look at it. The job's page shows what the new file keeps and what it loses next to the original, and nothing on disk changes until you press **Approve**. Waiting jobs have their own filter on the Jobs page. If nobody answers in time (7 days by default), the result is rejected and the original kept.
+
+![A job waiting for approval: the plan drops one audio track, Approve and Reject buttons, and a before-and-after table that marks the German audio track as removed](docs/releases/0.9.0/approval.png)
+
+#### Sonarr and Radarr: new files start at once, damaged files get a new copy
+
+Sonarr and Radarr can now start a job the moment they import or upgrade a file, instead of waiting for the next library check: add a webhook in their Connect settings that points at Transcoda. The steps are in the plugins guide.
+
+Each library also has a **Damaged files** page, listing every file whose latest check found it damaged. When the library's workflow has a Replace damaged file step, a **Replace** button asks Sonarr or Radarr for a new copy.
+
+#### Smaller fixes you may notice
+
+Plugin settings get normal fields instead of raw JSON boxes, Verify no longer calls a healthy file damaged when a network share is briefly busy, and errors in the web UI now show up in the server's log.
+
+### New
+
+- A new Approval finish step holds a verified result until you approve or reject it on the job page, so nothing is replaced without your OK. Waiting jobs have their own filter on the Jobs page; a result with no answer in time (7 days by default) is rejected and the original kept.
+- Each library has a Damaged files page, linked from the library: every file whose latest check found it damaged, when, and its job. When the library's workflow has a Replace damaged file step (Sonarr or Radarr plugin), a Replace button asks for a new copy.
+- Sonarr and Radarr can start a job the moment they import or upgrade a file: add a webhook in their Connect settings that points at Transcoda, with an API token as the password, and the file is queued at once instead of at the next library check. Only files inside a library are queued. The steps are in the plugins guide.
+- Errors in the web UI are now written to the Transcoda server's log and counted in the metrics (`transcoda_client_errors_total`), so you can see when a page fails. Reports go only to your own server, with file paths, titles and names taken out.
+
+### Improved
+
+- The example compose file in the repository now runs the newest release instead of the unreleased development build. If you copied it earlier and want only releases, set the image tag in your copy to latest or to a version number.
+- Plugin settings that may be left empty, or that offer a fixed set of choices, now get a normal field instead of a raw JSON box, and a plugin's connection settings can show a field only when another setting needs it. A problem the server finds inside a list setting now shows under that setting.
+
+### Fixed
+
+- When an encode reports damage in a source that starts with frames that cannot be decoded, Transcoda now checks the right part of the source before calling it damaged.
+- A job whose size gate wrote only the track changes no longer shows two size changes that seem to contradict each other. The sizes are the file that was written, and the re-encode's percent is marked as the reason it was discarded, on the job page, the run page and the Jobs list.
+- Cancel on the New workflow page now goes back to the workflows list instead of a "Page not found" screen.
+- The Recycle folder page lists files in name order (episode 9 before episode 10), and says "Deletes on" for the date a file will be removed instead of "Deleted on".
+- Verify no longer calls a healthy source damaged when a read of the output fails for a moment, for example on a busy network share, or when the source starts with frames that cannot be decoded.
+
 ## 0.8.0 — 2026-11-27
 
 #### Keep the track changes when the encode doesn't pay off
