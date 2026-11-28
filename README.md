@@ -36,6 +36,32 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 - **Works with your stack.** Official plugins for Sonarr, Radarr, Jellyfin, Bazarr, Seerr, TMDB, ntfy and Discord: branch on a show's original language, rescan after a file changes, get a push when a job is done. Plugins are signed and run sandboxed. [More plugins →](https://github.com/transcoda/transcoda-plugins)
 - **Automate it.** New files in a library are queued on their own: Transcoda watches the folder and checks it every 15 minutes (a network share that another machine writes to sends no notice, so it waits for that check). Scan a library in one click, let the queue run only in the hours you choose, or start a workflow from a webhook. A REST API (`/api/v1`, OpenAPI at `/api/openapi.json`) and an [MCP server](docs/mcp.md) let scripts and AI assistants check jobs and build workflows; activating a workflow always stays with a person.
 
+## How it compares
+
+|  | **Transcoda** | Tdarr | Unmanic | FileFlows |
+| --- | --- | --- | --- | --- |
+| Visual workflow editor | ✅ | ✅ | ➖ ordered plugin list | ✅ |
+| Dry run on one file: plan, result to play, nothing replaced | ✅ | ➖ "Require review" step | ❌ | ❌ |
+| Result checked before it replaces the original | ✅ always: duration, streams, decode test | ➖ steps you add | ➖ quality audit only | ➖ steps you add |
+| Original kept in a recycle folder, restore in one click | ✅ | ❌ | ➖ copy via plugin | ➖ keep-original option |
+| Approve each result before it's replaced | ✅ | ✅ | ❌ | ➖ via review folder |
+| Keep or remove tracks by language, set defaults | ✅ | ✅ | ➖ no default flag | ✅ |
+| Detects damaged source files | ✅ | ✅ | ❌ | ➖ |
+| GPU encoding | NVIDIA, Intel · AMD [planned](https://github.com/transcoda/transcoda/issues/233) | NVIDIA, Intel, AMD, Apple | NVIDIA, Intel, VA-API | NVIDIA, Intel, AMD, Apple |
+| Several machines share the work | ❌ [planned](https://github.com/transcoda/transcoda/issues/239) | ✅ 5 free | ✅ 3 free | 💲 paid |
+| Media servers | Jellyfin · Plex, Emby [planned](https://github.com/transcoda/transcoda/issues/313) | Plex | Jellyfin, Plex | Jellyfin, Plex, Emby |
+| Notifications | Discord, ntfy, webhook · Apprise [planned](https://github.com/transcoda/transcoda/issues/311) | Apprise, webhook; Discord paid | Discord, Pushbullet | Apprise, Discord, email, Telegram, … |
+| Plugins signed and sandboxed | ✅ | not documented | not documented | not documented |
+| Prometheus metrics | ✅ | ❌ | ❌ | not documented |
+| REST API · MCP server for AI assistants | ✅ · ✅ | ✅ · community | ✅ · ❌ | ✅ · ❌ |
+| Login | one admin account · more users [planned](https://github.com/transcoda/transcoda/issues/312) | users, roles, SSO | none; use a proxy | 💲 paid |
+| Runs on | Docker | Docker, Windows, macOS, Linux | Docker, pip, Windows, macOS | Docker, Windows, macOS, Linux |
+| Licence · price | GPL-3.0 · free, everything included | closed · free, Pro from $49.99/yr | GPL-3.0 · free, supporter tier | closed · free, from $59.99/yr |
+
+All four watch folders, run in set hours, keep the original when the result isn't smaller enough, and work with Sonarr and Radarr. Also planned: image subtitles to text and subtitle extraction ([#234](https://github.com/transcoda/transcoda/issues/234)).
+
+<sub>Checked 28 Nov 2026 against Tdarr 3.10, Unmanic 0.4.1 and FileFlows 26.11; sources for every cell in [docs/comparison.md](docs/comparison.md). Something wrong or out of date? [Open an issue](https://github.com/transcoda/transcoda/issues/new/choose).</sub>
+
 ## Start from an example
 
 New workflows can start from a ready-made example (Workflows → Examples). Each one opens with a note that says what it does and what to change.
@@ -132,6 +158,7 @@ The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server 
 - [MCP server for AI assistants](docs/mcp.md)
 - [Metrics for Prometheus, Grafana and Home Assistant](docs/metrics.md)
 - [Releases and versioning](docs/releasing.md) · [Changelog](CHANGELOG.md)
+- [How Transcoda compares with Tdarr, Unmanic and FileFlows](docs/comparison.md)
 - [Developer docs](docs/dev/)
 
 ## Contributing
