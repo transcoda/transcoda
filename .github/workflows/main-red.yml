@@ -1,8 +1,9 @@
 name: Main red
 
-# One issue (label `main-red`) per workflow whose push run on main fails; a comment for each further
-# failing run, and closed when that workflow passes on main again. GitHub reads `workflow_run`
-# workflows from the default branch only. No concurrency group: GitHub would cancel the pending runs.
+# One issue (label `main-red`) per workflow whose push or scheduled run on main fails; a comment
+# for each further failing run, and closed when that workflow passes on main again. GitHub reads
+# `workflow_run` workflows from the default branch only. No concurrency group: GitHub would cancel
+# the pending runs.
 
 on:
   workflow_run:
@@ -21,4 +22,4 @@ jobs:
       actions: read
       issues: write
     steps:
-      - uses: transcoda/.github/actions/main-red@690ae52154e1b41a4cbd3b33069f1e590daa011d # v1.1.1
+      - uses: transcoda/.github/actions/main-red@8a57c5ee5775201a0e904a3e4e45cc945160a27c # v1.2.0
