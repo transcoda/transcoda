@@ -1,5 +1,5 @@
-// The side branches where nothing may write: a size gate's else, Approval's Rejected, and the
-// steps behind a Render's or a Check source's Damaged when the source turns out damaged.
+// The side branches where nothing may write: a size gate's else, Approval's Rejected and Waiting,
+// and the steps behind a Render's or a Check source's Damaged when the source turns out damaged.
 import { finishPhaseRank } from '@transcoda/shared';
 import type { JobRow } from '../../db/repos/jobs/jobs.ts';
 import type { ApprovalAction, EngineFinishAction } from '../../nodes/core/approval.ts';
@@ -13,7 +13,12 @@ import {
 } from '../walk/walk.ts';
 import type { PipelineCore } from './core.ts';
 import { notify, pluginStep } from './steps.ts';
-import { recordDamagedBranch, recordElseBranch, recordRejectedBranch } from './trace.ts';
+import {
+  recordDamagedBranch,
+  recordElseBranch,
+  recordRejectedBranch,
+  recordWaitingBranch,
+} from './trace.ts';
 import {
   type End,
   type Prepared,
@@ -72,6 +77,48 @@ export async function takeRejected(
 }
 
 /**
+ * A result was parked by an Approval (or is about to expire: `reminder`): runs the notify steps
+ * behind its Waiting (outcome `waiting`, `approval` with the expiry). The first run records the
+ * branch on the job's walk. A step that fails or is cut short by a stop is a warning on the job,
+ * which keeps waiting. The current node and `p.runningNode` go back to the Approval afterwards.
+ */
+export async function takeWaiting(
+  core: PipelineCore,
+  job: JobRow,
+  ctl: JobControl,
+  p: Prepared,
+  gate: GateBranch,
+  action: ApprovalAction,
+  approval: { expiresAt: string; reminder: boolean },
+  afterBytes: number,
+): Promise<void> {
+  if (gate.waitingActions.length === 0) return;
+  if (!approval.reminder) recordWaitingBranch(core, job, ctl, p, gate);
+  const at = { nodeId: action.nodeId, workflowPath: action.workflowPath };
+  try {
+    const why = approval.reminder ? 'reminder: waiting for approval' : 'waiting for approval';
+    const warnings = await runNoWriteSteps(
+      core,
+      job,
+      ctl,
+      p,
+      gate.waitingActions,
+      afterBytes,
+      why,
+      {
+        approval,
+        where: 'Approval\u2019s Waiting',
+        owner: p,
+      },
+    );
+    p.warnings.push(...warnings);
+  } finally {
+    p.runningNode = at;
+    if (!ctl.signal.aborted) ctl.setCurrentNode(at);
+  }
+}
+
+/**
  * The source turned out damaged before anything was written (Render's Quality check on and its
  * Damaged wired, a real job): records the branch, moves the job's walk onto Damaged and runs
  * the notifications and other non-writing steps there, with nothing rendered or written: a
@@ -95,8 +142,9 @@ async function takeDamaged(
 }
 
 /**
- * Runs the steps of a side branch where nothing may write (a gate's `else`, Render's Damaged):
- * notifications (outcome `kept_original` with `why`) and plugin steps, in order. A step that
+ * Runs the steps of a side branch where nothing may write (a gate's `else`, Approval's Waiting,
+ * Render's Damaged): notifications (outcome `kept_original` with `why`, or
+ * `waiting_for_approval` with `side.approval`) and plugin steps, in order. A step that
  * fails or is cut short by a stop is a warning: the original is kept either way. Each step is
  * the current node while it works, and `owner`'s node at work (what a failure is traced on).
  * Returns the warnings for the job.
@@ -123,15 +171,27 @@ async function runNoWriteSteps(
   };
   let lastRank = -1;
   for (const action of actions) {
+    // A result that waits sends nothing more once the job is stopped: nothing is decided yet.
+    if (side.approval && ctl.signal.aborted) {
+      out.push(stoppedBefore(ctl));
+      break;
+    }
     const at = actionNode(action);
     if (owner) owner.runningNode = at;
     if (at !== null && !ctl.signal.aborted) ctl.setCurrentNode(at);
     try {
       if (action.kind === 'notify') {
-        await notify(core, job, p, action, afterBytes, null, {
-          outcome: 'kept_original',
-          reason: why,
-        });
+        await notify(
+          core,
+          job,
+          p,
+          action,
+          afterBytes,
+          null,
+          side.approval
+            ? { outcome: 'waiting_for_approval', approval: side.approval }
+            : { outcome: 'kept_original', reason: why },
+        );
       } else if (action.kind === 'plugin' && 'phase' in action) {
         if (finishPhaseRank(action.phase) < lastRank) {
           out.push(

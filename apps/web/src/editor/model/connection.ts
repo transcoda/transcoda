@@ -146,6 +146,9 @@ export type NextRule =
  */
 const GATE_TYPES: ReadonlySet<string> = new Set(['core:size-gate', 'core:approval']);
 const GATE_ELSE_PORT = 'else';
+/** Approval's Waiting (APPROVAL_WAITING_PORT on the server): notify steps only. */
+const APPROVAL_TYPE = 'core:approval';
+const APPROVAL_WAITING_PORT = 'waiting';
 /** The core write nodes (validate.ts WRITE_TYPES); both also declare the 'write' phase. */
 const WRITE_TYPES: ReadonlySet<string> = new Set(['core:replace-original', 'core:move-copy']);
 const WRITING_PHASES: readonly FinishPhase[] = ['gate', 'write'];
@@ -154,7 +157,7 @@ const WRITING_PHASES: readonly FinishPhase[] = ['gate', 'write'];
  * What may follow output `port` of node `nodeId`, mirroring validate.ts `checkPaths`
  * (FINISH_ORDER, ELSE_ONLY_NOTIFY): after a finish node only finish nodes of the same or a later
  * phase; after the size gate's Yes the write and later phases, after its No only the non-writing
- * phases; Render (the render phase) never comes after a finish node. A bypassed node runs no
+ * phases; after Approval's Waiting only the notify phase; Render (the render phase) never comes after a finish node. A bypassed node runs no
  * hook, so it counts as not a finish node; a finish node with no declared phase allows finish
  * nodes of any other phase. After a Damaged output (Render's or Check source's) and the finish
  * steps on that side: only non-writing phases, `damagedOnly` nodes included. Anything else:
@@ -179,6 +182,9 @@ export function nextNodeRule(
   if (def.kind !== 'finish' || node.bypassed === true) return { kind: 'any' };
   if (def.type === RENDER_TYPE) {
     return { kind: 'finish-after', minRank: finishPhaseRank('gate'), noWrite: false, afterTitle };
+  }
+  if (def.type === APPROVAL_TYPE && port === APPROVAL_WAITING_PORT) {
+    return { kind: 'finish-after', minRank: finishPhaseRank('notify'), noWrite: true, afterTitle };
   }
   if (GATE_TYPES.has(def.type)) {
     const noWrite = port === GATE_ELSE_PORT;
