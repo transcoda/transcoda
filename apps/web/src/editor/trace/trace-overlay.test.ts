@@ -632,3 +632,89 @@ describe("a plugin finish step's own answer (C2, #37)", () => {
     expect(o.nodes.get('rs')).toMatchObject({ status: 'done', reason: 'Radarr lists /m/a.mkv' });
   });
 });
+
+describe("Approval's Waiting", () => {
+  const nodeOf = (id: string, type: string) => ({
+    id,
+    type,
+    typeVersion: 1,
+    settings: {},
+    position: { x: 0, y: 0 },
+  });
+  const link = (from: string, to: string, port = 'file') => ({
+    id: `${from}-${to}`,
+    from: { node: from, port },
+    to: { node: to, port: 'file' },
+  });
+  /** in → ap; ap.pass → ro; ap.else → nr; ap.waiting → nw (notify steps). */
+  const graph = (): WorkflowGraph => ({
+    formatVersion: 2,
+    kind: 'workflow',
+    nodes: [
+      nodeOf('in', 'core:input-manual'),
+      nodeOf('ap', 'core:approval'),
+      nodeOf('ro', 'core:replace-original'),
+      nodeOf('nr', 'core:notify-webhook'),
+      nodeOf('nw', 'core:notify-webhook'),
+    ],
+    edges: [
+      link('in', 'ap'),
+      link('ap', 'ro', 'pass'),
+      link('ap', 'nr', 'else'),
+      link('ap', 'nw', 'waiting'),
+    ],
+    groups: [],
+  });
+  const step = (nodeId: string, port: string): WalkStep => ({ workflowPath: [], nodeId, port });
+  const built = [
+    entry(1, 'in', 'pass', 'file', 'start: Manual input'),
+    entry(2, 'ap', 'finish', 'pass', 'wait for a person to approve the result (up to 7 days)'),
+    entry(3, 'ro', 'finish', 'file', 'replace the original'),
+    entry(4, 'nr', 'finish', 'file', 'notify webhook (POST)'),
+    entry(5, 'nw', 'finish', 'file', 'notify webhook (POST)'),
+    entry(6, 'ap', 'finish', 'waiting', 'Approval: waiting for a person, at most 7 days'),
+  ];
+  // The engine's walk once Waiting ran: through Waiting and back to the Approval.
+  const waited = [step('in', 'file'), step('ap', 'waiting'), step('nw', 'file')];
+
+  it('while it waits: Waiting is taken, and so is the planned Approved chain', () => {
+    const o = buildTraceOverlay(
+      graph(),
+      {
+        trace: built,
+        steps: [...waited, step('ap', 'pass'), step('ro', 'file')],
+        jobState: 'verifying',
+        currentNode: { workflowPath: [], nodeId: 'ap' },
+      },
+      [],
+    );
+    expect(edge(o, 'ap-nw')).toMatchObject({ taken: true });
+    expect(edge(o, 'ap-ro')).toMatchObject({ taken: true });
+    expect(edge(o, 'ap-nr')).toMatchObject({ taken: false });
+    expect(status(o, 'nw')).toBe('done');
+    expect(o.currentNodeId).toBe('ap');
+  });
+
+  it('once rejected: Waiting and Rejected are taken, Approved is not; the Waiting step is not dimmed', () => {
+    const trace = [...built, entry(7, 'ap', 'finish', 'else', 'Approval: rejected by alice')];
+    const steps = [...waited, step('ap', 'else'), step('nr', 'file')];
+    const o = buildTraceOverlay(
+      graph(),
+      { trace, steps, jobState: 'kept_original', currentNode: undefined },
+      [],
+    );
+    expect(edge(o, 'ap-nw')).toMatchObject({ taken: true, untaken: false });
+    expect(edge(o, 'ap-nr')).toMatchObject({ taken: true, untaken: false });
+    expect(edge(o, 'ap-ro')).toMatchObject({ taken: false, untaken: true });
+    expect(status(o, 'nw')).toBe('done');
+    expect(status(o, 'nr')).toBe('done');
+    expect(status(o, 'ro')).toBe('untaken');
+    expect(o.nodes.get('ap')).toMatchObject({ port: 'else' });
+    const none = new Map();
+    const list = decisions(trace, graph(), catalogFixture, none, steps, none, true);
+    expect(list.filter((d) => d.untaken).map((d) => d.nodeId)).toEqual(['ro']);
+    expect(list.filter((d) => d.branch).map((d) => [d.nodeId, d.branch])).toEqual([
+      ['ap', 'else'],
+    ]);
+  });
+});

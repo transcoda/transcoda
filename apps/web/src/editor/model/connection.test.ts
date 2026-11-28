@@ -150,6 +150,7 @@ describe('connection rules', () => {
     ['core:size-gate', 'else', NON_WRITING, true],
     ['core:approval', 'pass', WRITE_AND_LATER, false],
     ['core:approval', 'else', NON_WRITING, true],
+    ['core:approval', 'waiting', ['core:notify-webhook'], true],
     ['example:library', 'file', NON_WRITING, false],
     ['example:media', 'file', ['core:notify-webhook', 'example:media'], false],
     ['core:notify-webhook', 'file', ['core:notify-webhook'], false],

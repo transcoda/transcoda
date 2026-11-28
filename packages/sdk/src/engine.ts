@@ -100,8 +100,10 @@ export interface FinishRunContext extends HookContextBase {
    * `originalPath`, `replacedTo` is null and `afterBytes` is the size of the discarded result.
    * `damaged`: the step sits on a Damaged side (the source has decode errors or is cut off);
    * nothing was rendered or written. See `damage`.
+   * `waiting` (since 1.5.0): the step sits behind Approval's Waiting; the result is parked until a
+   * person approves or rejects it on the job page, and nothing was written. See `approval`.
    */
-  outcome: 'replaced' | 'moved' | 'copied' | 'kept' | 'damaged';
+  outcome: 'replaced' | 'moved' | 'copied' | 'kept' | 'damaged' | 'waiting';
   containerChanged: boolean;
   problemsSoFar: string[];
   /**
@@ -115,6 +117,15 @@ export interface FinishRunContext extends HookContextBase {
    * `replacedTo` is null and `containerChanged` is false. Core always sends `null` elsewhere.
    */
   damage?: { reason: string; stream?: string } | null | undefined;
+  /**
+   * Set (only) behind Approval's Waiting (since 1.5.0): when the parked result expires (ISO 8601,
+   * UTC; with no answer by then it is rejected) and whether this run is the reminder a day before
+   * that (`true`) or the notice when it was parked (`false`). There `newPath` is `originalPath`,
+   * `replacedTo` is null, `afterBytes` is the parked result's size and `beforeBytes` the
+   * original's; `jobUrl` opens the job page, where a person approves or rejects it. Core always
+   * sends `null` elsewhere; optional so existing test contexts still compile.
+   */
+  approval?: { expiresAt: string; reminder: boolean } | null | undefined;
   /** The job's page in the UI (`TRANSCODA_PUBLIC_URL` + `/jobs/<id>`); null when no public URL is configured. */
   jobUrl: string | null;
   /** The job's workflow name, as the job page shows it. */
