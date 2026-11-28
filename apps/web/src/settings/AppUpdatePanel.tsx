@@ -1,55 +1,14 @@
-import type { AppUpdateOutput, ReleaseNotes } from '@transcoda/contract';
+import type { AppUpdateOutput } from '@transcoda/contract';
 import { useRef } from 'react';
 import { GroupLabel } from '../components/Headings.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { copyShortcut, copyText } from '../lib/clipboard.ts';
-import { fmtStamp } from '../lib/time.ts';
+import { ReleaseList } from './ReleaseList.tsx';
 
 export const UPDATE_COMMAND = 'docker compose pull transcoda && docker compose up -d transcoda';
 
-type Change = ReleaseNotes['entries'][number];
-
-/** Breaking first (it says what to change after updating), then new, improved, fixed. */
-const GROUPS: ReadonlyArray<{ type: Change['type']; label: string }> = [
-  { type: 'breaking', label: 'Before you update' },
-  { type: 'new', label: 'New' },
-  { type: 'improved', label: 'Improved' },
-  { type: 'fixed', label: 'Fixed' },
-];
-
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-
-function Release({ release }: { release: ReleaseNotes }) {
-  return (
-    <li className="app-update-release">
-      <h4>
-        <span className="mono">{release.version}</span>
-        {/* Dates are YYYY-MM-DD: shown in UTC, so no time zone moves them a day. */}
-        <span className="app-update-date">
-          {fmtStamp(`${release.date}T12:00:00Z`, { relative: false, timeZone: 'UTC' })}
-        </span>
-      </h4>
-      {GROUPS.map(({ type, label }) => {
-        const items = release.entries.filter((e) => e.type === type);
-        if (items.length === 0) return null;
-        return (
-          <div key={type} className={`app-update-group is-${type}`}>
-            <GroupLabel>
-              {type === 'breaking' ? <Icon name="alert" size={14} /> : null}
-              {label}
-            </GroupLabel>
-            <ul>
-              {items.map((e) => (
-                <li key={e.text}>{e.text}</li>
-              ))}
-            </ul>
-          </div>
-        );
-      })}
-    </li>
-  );
-}
 
 /**
  * About's update notice: which release is out, the command that updates a compose install (copy),
@@ -102,11 +61,7 @@ export function AppUpdatePanel({ status }: { status: AppUpdateOutput }) {
       {update.releases.length > 0 ? (
         <div className="app-update-notes">
           <GroupLabel>What's new</GroupLabel>
-          <ul className="app-update-releases">
-            {update.releases.map((r) => (
-              <Release key={r.version} release={r} />
-            ))}
-          </ul>
+          <ReleaseList releases={update.releases} />
           {update.olderReleases > 0 ? (
             <p className="muted">
               {plural(update.olderReleases, 'older version')} since yours:{' '}

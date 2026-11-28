@@ -6,7 +6,8 @@
 // refresh, user, bell, file-type) and the kind icons (kind-trigger is
 // lucide play, kind-condition git-branch, kind-action wand, kind-finish flag, kind-data database)
 // are lucide's (ISC licence) path data; plug-off is the handoff's plugin icon with a slash
-// (screen 05's "plugin missing" badge). undo and redo are lucide's undo-2 and redo-2.
+// (screen 05's "plugin missing" badge). undo and redo are lucide's undo-2 and redo-2, sparkles
+// (the top bar's "What's new") is lucide's.
 // The job state icons (state-running, state-queued, state-kept, state-noop, state-skipped) are
 // screen 07's; state-planned is the hourglass of a job waiting for its lane (the noop circle is dashed by its chip's CSS); menu is screen 08's. tidy (three cards
 // in a row, the canvas's "Tidy up") follows the same stroke style.
@@ -233,6 +234,9 @@ const PATHS = {
     </>
   ),
   bell: <path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 003.4 0" />,
+  sparkles: (
+    <path d="M9.94 15.5a2 2 0 00-1.44-1.44l-6.13-1.58a.5.5 0 010-.96L8.5 9.94A2 2 0 009.94 8.5l1.58-6.14a.5.5 0 01.96 0l1.58 6.14a2 2 0 001.44 1.44l6.14 1.58a.5.5 0 010 .96l-6.14 1.58a2 2 0 00-1.44 1.44l-1.58 6.14a.5.5 0 01-.96 0zM20 3v4M22 5h-4M4 17v2M5 18H3" />
+  ),
   'file-type': (
     <path d="M15 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V7zM14 2v4a2 2 0 002 2h4M9 13v-1h6v1M12 12v6M11 18h2" />
   ),

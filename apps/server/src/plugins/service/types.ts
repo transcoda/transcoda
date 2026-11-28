@@ -49,6 +49,7 @@ export interface PluginServiceDeps {
     | 'pluginInspect'
     | 'pluginIsolation'
     | 'nodeEnv'
+    | 'publicUrl'
   >;
   secretKey: Buffer;
   registry: NodeRegistry;

@@ -17,6 +17,11 @@ export const SIZE_GATE_ELSE_PORT = 'else';
  * (Rejected) keeps the original and runs the non-writing steps, as a size gate's `else` does.
  */
 export const APPROVAL_TYPE = 'core:approval';
+/**
+ * Approval's Waiting: the notify steps there run while the result waits for an answer (and once
+ * more as a reminder); nothing else may follow it (docs/dev/engine.md, "Approval").
+ */
+export const APPROVAL_WAITING_PORT = 'waiting';
 
 /** The finish steps with a Yes/No branch whose `else` keeps the original (size gate, approval). */
 export function isGateType(type: string): boolean {

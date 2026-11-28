@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   backups: vi.fn(),
   update: vi.fn(),
+  whatsNew: vi.fn(),
+  seen: vi.fn(),
 }));
 vi.mock('../api/client.ts', () => ({
   api: {
@@ -14,6 +16,7 @@ vi.mock('../api/client.ts', () => ({
       health: mocks.health,
       capabilities: mocks.capabilities,
       update: mocks.update,
+      whatsNew: { get: mocks.whatsNew, seen: mocks.seen },
       backups: { list: mocks.backups, create: vi.fn() },
     },
     settings: { get: mocks.get },
@@ -21,14 +24,27 @@ vi.mock('../api/client.ts', () => ({
 }));
 
 import { resetAppUpdate } from '../hooks/use-app-update.ts';
+import { resetWhatsNew } from '../hooks/use-whats-new.ts';
 import { renderAt } from '../testing/render.tsx';
 import { AboutSection } from './AboutSection.tsx';
 import { UPDATE_COMMAND } from './AppUpdatePanel.tsx';
 
 const NO_UPDATE = { current: '1.4.0', checking: true, checkedAt: null, update: null };
+const NOTES = {
+  current: '1.4.0',
+  releases: [
+    { version: '1.4.0', date: '2026-11-02', entries: [{ type: 'new', text: 'A new node.' }] },
+    { version: '1.3.0', date: '2026-10-20', entries: [{ type: 'fixed', text: 'Fewer hangs.' }] },
+  ],
+  unseen: 0,
+  changelogUrl: 'https://github.com/transcoda/transcoda/blob/main/CHANGELOG.md',
+};
 
 beforeEach(() => {
   resetAppUpdate();
+  resetWhatsNew();
+  mocks.whatsNew.mockReset().mockResolvedValue(NOTES);
+  mocks.seen.mockReset().mockResolvedValue(NOTES);
   mocks.update.mockReset().mockResolvedValue(NO_UPDATE);
   mocks.backups.mockReset().mockResolvedValue({ backups: [], keep: 5 });
   mocks.health.mockReset().mockResolvedValue({ status: 'ok', version: '1.4.0' });
@@ -74,13 +90,21 @@ describe('AboutSection', () => {
     expect(container.querySelector('.about-path')).toBeNull();
   });
 
-  it('puts the backups right under the versions, then the encoders, then the licences', async () => {
+  it("puts What's new and the backups under the versions, then the encoders, then the licences", async () => {
     const { container } = render(<AboutSection />);
     await screen.findByText('8.1.3-Jellyfin');
-    const order = [...(container.querySelector('.about')?.children ?? [])].map(
-      (el) => el.className,
-    );
-    expect(order).toEqual(['about-list', 'about-backups', 'about-caps', 'about-link']);
+    await screen.findByRole('button', { name: "What's new in 1.4.0" });
+    // The closed What's new dialog sits beside its button and takes no room.
+    const order = [...(container.querySelector('.about')?.children ?? [])]
+      .filter((el) => el.tagName !== 'DIALOG')
+      .map((el) => el.className);
+    expect(order).toEqual([
+      'about-list',
+      'about-link',
+      'about-backups',
+      'about-caps',
+      'about-link',
+    ]);
     // The codec summary sits inside "Show all encoders", not above it.
     const summary = screen.getByRole('list', { name: 'Encoders Transcoda uses' });
     expect(summary.closest('details')).toBeTruthy();
@@ -206,5 +230,42 @@ describe('AboutSection', () => {
     await screen.findByText('8.1.3-Jellyfin');
     await waitFor(() => expect(mocks.update).toHaveBeenCalled());
     expect(screen.queryByRole('region', { name: /is available/ })).toBeNull();
+  });
+
+  describe("what's new in this version", () => {
+    it('opens the notes of this version and the ones before it, seen or not', async () => {
+      renderAt('/settings/about', <AboutSection />);
+      fireEvent.click(await screen.findByRole('button', { name: "What's new in 1.4.0" }));
+      const dialog = await screen.findByRole('dialog', { name: "What's new in Transcoda 1.4.0" });
+      expect(
+        within(dialog)
+          .getAllByRole('heading', { level: 4 })
+          .map((h) => h.textContent?.slice(0, 5)),
+      ).toEqual(['1.4.0', '1.3.0']);
+      expect(within(dialog).getByText('Fewer hangs.')).toBeTruthy();
+      expect(
+        within(dialog).getByRole('link', { name: 'full changelog on GitHub' }).getAttribute('href'),
+      ).toBe(NOTES.changelogUrl);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      // Nothing was unseen, so nothing is marked.
+      expect(mocks.seen).not.toHaveBeenCalled();
+    });
+
+    it('closing them marks unseen notes seen', async () => {
+      mocks.whatsNew.mockResolvedValue({ ...NOTES, unseen: 1 });
+      renderAt('/settings/about', <AboutSection />);
+      fireEvent.click(await screen.findByRole('button', { name: "What's new in 1.4.0" }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+      expect(mocks.seen).toHaveBeenCalledTimes(1);
+    });
+
+    it('notes that cannot be read: no entry', async () => {
+      mocks.whatsNew.mockRejectedValue(new Error('down'));
+      renderAt('/settings/about', <AboutSection />);
+      await screen.findByText('8.1.3-Jellyfin');
+      await waitFor(() => expect(mocks.whatsNew).toHaveBeenCalled());
+      expect(screen.queryByRole('button', { name: /What's new/ })).toBeNull();
+    });
   });
 });

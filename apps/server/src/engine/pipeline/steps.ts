@@ -106,6 +106,14 @@ async function outputIdentityOf(
   }
 }
 
+/**
+ * A notify step off the written path: the original was kept (`reason` says why), or the result
+ * waits for approval (`approval`: when it expires, and whether this is the reminder).
+ */
+export type NotifySide =
+  | { outcome: 'kept_original'; reason: string }
+  | { outcome: 'waiting_for_approval'; approval: { expiresAt: string; reminder: boolean } };
+
 /** Sends the summary; a failure is a warning (with the URL redacted), never a job failure. */
 export async function notify(
   core: PipelineCore,
@@ -114,7 +122,7 @@ export async function notify(
   action: Extract<FinishAction, { kind: 'notify' }>,
   afterBytes: number,
   replacedTo: 'recycle' | 'deleted' | null,
-  kept?: { outcome: 'kept_original'; reason: string },
+  side?: NotifySide,
 ): Promise<void> {
   if (job.dryRun) throw new Error('a notify step reached a dry run');
   const where = redactUrl(action.url);
@@ -124,11 +132,12 @@ export async function notify(
     path: p.realPath,
     workflowId: job.workflowId,
     workflowVersion: job.workflowVersion,
-    outcome: kept?.outcome ?? 'done',
-    ...(kept ? { reason: kept.reason } : {}),
+    outcome: side?.outcome ?? 'done',
+    ...(side?.outcome === 'kept_original' ? { reason: side.reason } : {}),
     beforeBytes: p.fp.sizeBytes,
     afterBytes,
     replacedTo,
+    ...(side?.outcome === 'waiting_for_approval' ? { approval: side.approval } : {}),
   });
   try {
     const res = await fetch(action.url, {
@@ -221,11 +230,15 @@ export async function pluginStep(
       replacedTo: w.replacedTo,
       beforeBytes: p.fp.sizeBytes,
       afterBytes: w.afterBytes,
-      outcome: extra.damage ? 'damaged' : w.mode,
-      containerChanged: w.mode !== 'kept' && p.model.container !== p.probe.container,
+      outcome: extra.approval ? 'waiting' : extra.damage ? 'damaged' : w.mode,
+      // A parked result (Approval's Waiting) has its container already, though nothing is written.
+      containerChanged:
+        (w.mode !== 'kept' || extra.approval !== undefined) &&
+        p.model.container !== p.probe.container,
       problemsSoFar: [...w.problems],
       gate: extra.gate ?? null,
       damage: extra.damage ?? null,
+      approval: extra.approval ?? null,
       jobUrl: jobUrl(core.deps.config.publicUrl, job.id),
       workflowName: core.workflowName(job.workflowId),
     },

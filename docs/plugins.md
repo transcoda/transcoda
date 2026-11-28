@@ -66,7 +66,7 @@ On a server where Sonarr and Transcoda both see the library at `/data/shows` the
    | Field | Value |
    | --- | --- |
    | Notification triggers | **On File Import** and **On File Upgrade** (older versions call them On Import and On Upgrade). Leave the others off. |
-   | URL | `http://<transcoda>:8080/api/triggers/sonarr/import`, with the host and port Sonarr reaches Transcoda by, for example `http://transcoda:8080/api/triggers/sonarr/import`. |
+   | URL | `http://<transcoda>:8080/api/triggers/sonarr/import`, with the host and port Sonarr reaches Transcoda by, for example `http://transcoda:8080/api/triggers/sonarr/import`. The **Plugins** page shows it with a Copy button, under the Sonarr plugin's **Settings**, **Triggers**: built from `TRANSCODA_PUBLIC_URL` when that is set, otherwise from the address you opened Transcoda by. |
    | Method | `POST` |
    | Username | Anything, for example `sonarr`. It is not checked. |
    | Password | The token from step 1. |
@@ -247,6 +247,25 @@ On the job page, **Waiting for your approval** shows the size before and after a
 - **Reject**: the result is discarded and the original kept. The job ends **kept original** with "rejected by" and your user name, and only the steps wired to **Rejected** run. As after the size gate's No, only steps that write nothing may follow Rejected (notifications, Sonarr, Radarr, Jellyfin and other plugin finish steps).
 
 **Wait at most (days)** (1 to 30, default 7): with no answer by then, the result is rejected the same way ("not approved within 7 days"). Only a person signed in to Transcoda can approve or reject; API tokens and the MCP server cannot.
+
+**Waiting** is the third output: the steps wired to it say that a result waits for you. They run as soon as the result is parked, and once more a day before it expires (only when it waits longer than a day), marked as a reminder. Only notification steps can follow Waiting: **Notify webhook**, **Notify (ntfy)**, **Notify (Discord)** and other plugin steps of the *notify* phase; nothing there can write, since there is nothing to write yet. The job does not hold up the queue while they send, and you can approve or reject at once: the answer is acted on as soon as the notification has gone out. A notification that fails is a warning on the job, which keeps waiting. A dry run never waits, so it sends nothing from Waiting. Example: wire **Notify (ntfy)** to Waiting with the title `Waiting for approval`; with `TRANSCODA_PUBLIC_URL` set ([env.md](env.md)), a plugin step gets the job page's link, where you approve or reject.
+
+A plugin step on Waiting gets `outcome: 'waiting'` and `approval: { expiresAt, reminder }` in its context (from SDK 1.5.0; see [plugin-sdk.md](plugin-sdk.md#approvals-waiting-sdk-15)); `afterBytes` is the size of the result that waits.
+
+### What Notify webhook sends
+
+**Notify webhook** (`core:notify-webhook`) sends one JSON request (`POST` or `PUT`, given up after 10 seconds; a failure is a warning on the job):
+
+| Field | Value |
+| --- | --- |
+| `jobId`, `runId` | The job and its run. |
+| `path` | The file's path. |
+| `workflowId`, `workflowVersion` | The workflow version the job ran. |
+| `outcome` | `done` (the result was written), `kept_original` (behind a size gate's No or Approval's Rejected, or on a Damaged side) or `waiting_for_approval` (behind Approval's Waiting). |
+| `reason` | Only with `kept_original`: why the original was kept (`rejected by alice`, `saved only 2.9%, below 20%`). |
+| `beforeBytes`, `afterBytes` | The original's size and the result's (with `kept_original` and `waiting_for_approval`, the result that was discarded or that waits). |
+| `replacedTo` | `recycle` when the original went to the recycle folder, otherwise `null`. |
+| `approval` | Only with `waiting_for_approval`: `{ "expiresAt": "2026-01-08T00:00:00.000Z", "reminder": false }`, when the result is rejected for want of an answer (UTC), and `true` for the reminder a day before. |
 
 Results that wait take room in the transcode folder until they are answered. Together they may take at most 100 GB (`TRANSCODA_APPROVAL_MAX_GB` in [env.md](env.md)); a result that would go past that is discarded, and the job fails with a reason that says so and keeps the original. Waiting results do not survive a server restart: after a restart those jobs show as failed ("the server restarted while the result waited for approval"), with the original untouched. Run the file again to get a new result to approve.
 

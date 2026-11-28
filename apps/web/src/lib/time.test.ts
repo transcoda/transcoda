@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fmtAgo, fmtAgoLong, fmtAgoShort, fmtStamp } from './time.ts';
+import {
+  dateFieldOrder,
+  dateMonthNames,
+  fmtAgo,
+  fmtAgoLong,
+  fmtAgoShort,
+  fmtDate,
+  fmtStamp,
+} from './time.ts';
 
 const now = new Date('2026-10-16T12:00:00.000Z');
 const ago = (seconds: number) => new Date(now.getTime() - seconds * 1000).toISOString();
@@ -82,5 +90,29 @@ describe('fmtStamp (convention 13)', () => {
 
   it('a future time (clock skew) is a date, never "-3 min ago"', () => {
     expect(fmtStamp(at('2026-10-20T12:00:00Z'), opts)).toBe('Oct 20');
+  });
+});
+
+describe('the parts of fmtDate, for a date entry that matches it', () => {
+  it('dateFieldOrder is the order fmtDate writes day, month and year in', () => {
+    const order = dateFieldOrder();
+    expect([...order].sort()).toEqual(['day', 'month', 'year']);
+    const text = fmtDate(new Date(2027, 2, 15, 12).toISOString());
+    const at = {
+      day: text.indexOf('15'),
+      month: text.indexOf(dateMonthNames()[2] ?? '?'),
+      year: text.indexOf('2027'),
+    };
+    expect(Object.values(at).every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => at[a] - at[b])).toEqual(order);
+  });
+
+  it('dateMonthNames are the twelve months as fmtDate writes them', () => {
+    const names = dateMonthNames();
+    expect(names).toHaveLength(12);
+    expect(new Set(names).size).toBe(12);
+    names.forEach((name, i) => {
+      expect(fmtDate(new Date(2027, i, 15, 12).toISOString())).toContain(name);
+    });
   });
 });

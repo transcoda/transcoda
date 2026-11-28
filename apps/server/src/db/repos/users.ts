@@ -56,3 +56,15 @@ export function findUserById(db: Database, id: string): User | null {
 export function updatePasswordHash(db: Database, id: string, passwordHash: string): void {
   db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, id);
 }
+
+/** The newest release whose notes the person has seen; null before their first look. */
+export function getSeenVersion(db: Database, id: string): string | null {
+  const row = db.prepare('SELECT seen_version FROM users WHERE id = ?').get(id) as
+    | { seen_version: string | null }
+    | undefined;
+  return row?.seen_version ?? null;
+}
+
+export function setSeenVersion(db: Database, id: string, version: string): void {
+  db.prepare('UPDATE users SET seen_version = ? WHERE id = ?').run(version, id);
+}

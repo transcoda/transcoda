@@ -16,9 +16,18 @@ describe('contract', () => {
       'gpuLoad',
       'status',
       'update',
+      'whatsNew',
       'licences',
       'backups',
     ]);
+    expect(contract.system.whatsNew.get['~orpc'].route).toMatchObject({
+      method: 'GET',
+      path: '/system/whats-new',
+    });
+    expect(contract.system.whatsNew.seen['~orpc'].route).toMatchObject({
+      method: 'POST',
+      path: '/system/whats-new/seen',
+    });
     expect(Object.keys(contract.system.backups)).toEqual(['list', 'create']);
     expect(contract.system.backups.list['~orpc'].route).toMatchObject({
       method: 'GET',

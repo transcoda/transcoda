@@ -22,6 +22,7 @@ export function createRouter() {
       gpuLoad: system.gpuLoad,
       status: system.status,
       update: system.update,
+      whatsNew: { get: system.whatsNew, seen: system.whatsNewSeen },
       licences: system.licences,
       backups: {
         list: system.backupsList,

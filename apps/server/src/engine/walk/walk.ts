@@ -25,6 +25,7 @@ import {
 } from '@transcoda/shared';
 import {
   APPROVAL_TYPE,
+  APPROVAL_WAITING_PORT,
   CHECK_SOURCE_DAMAGED_PORT,
   CHECK_SOURCE_TYPE,
   isGateType,
@@ -40,12 +41,32 @@ import { migrationPath } from '../../workflows/upgrade.ts';
 import { behaviourHoldText, SIZE_GATE_SHARED_TEXT } from '../../workflows/validate/validate.ts';
 import { type AutoPick, modelChanges, modelFromProbe } from '../model/model.ts';
 import { inputFilesOf, picksOf, repointsSourceStream } from './model-diff.ts';
+import type {
+  DamagedBranch,
+  DataMemo,
+  DecidedPath,
+  GateBranch,
+  NodeRef,
+  PathStep,
+  SourceDamagedAt,
+  WalkFailure,
+  WalkResult,
+} from './types.ts';
 
 export { type ActionNode, actionNode } from './action-node.ts';
 export { alreadyProcessed } from './already-processed.ts';
 export { checkSource } from './check-source.ts';
 export { loadWorkflowForJob } from './load-workflow.ts';
 export { finishRunContext, jobUrl } from './plugin-context.ts';
+export type {
+  DamagedBranch,
+  DecidedPath,
+  GateBranch,
+  PathStep,
+  SourceDamagedAt,
+  WalkFailure,
+  WalkResult,
+} from './types.ts';
 
 /** The Encode video node, whose `auto` encoder picks the walk records (autoPicks). */
 const ENCODE_VIDEO_TYPE = 'core:encode-video';
@@ -80,109 +101,6 @@ export interface WalkInput {
   /** Handed to hooks as `ctx.plugin.job` (with `attempt`); absent: no job. */
   jobId?: string;
 }
-
-/** One node on the file's path and the file output it left by (null: it never left). */
-export interface PathStep {
-  /** Run-node ids from the top-level graph down to the node's graph; [] at top level. */
-  workflowPath: string[];
-  nodeId: string;
-  port: string | null;
-}
-
-export interface NodeRef extends PathStep {
-  graph: WorkflowGraph;
-}
-
-export type WalkFailure = {
-  kind: 'failed';
-  nodeId: string;
-  workflowPath: string[];
-  reason: string;
-  /** The path up to and including the failing node. */
-  path: PathStep[];
-  /**
-   * A hook failed in a way a second attempt may fix (the pipeline's retry-once rule): a plugin's
-   * retryable error, or a core node's (Check source could not read the file).
-   */
-  retryable: boolean;
-};
-
-/** Where the path left a Check source by Damaged, and what it found. */
-export interface SourceDamagedAt {
-  nodeId: string;
-  damage: { reason: string; stream?: string };
-}
-
-/** Data-node values by `dataKey` → `{ [outputPortId]: value }`. */
-type DataMemo = Map<string, Record<string, DataValue>>;
-
-export type DecidedPath = {
-  kind: 'decided';
-  /** Every node the file passes, in order (trigger, Run nodes, Start/End of sub-workflows included). */
-  nodes: NodeRef[];
-  /**
-   * Per size gate (by node id, top level only), the finish nodes behind its `else`, in order.
-   * They are not on `nodes`: the file leaves by `else` only when the gate fails.
-   */
-  elseNodes: Map<string, NodeRef[]>;
-  /**
-   * Per Render with Quality check on (by node id, top level only), the finish nodes behind its
-   * Damaged, in order. They are not on `nodes`: the file leaves by Damaged only when the source
-   * turns out damaged while rendering.
-   */
-  damagedNodes: Map<string, NodeRef[]>;
-  /**
-   * The path left a (top-level) Check source by Damaged: the finish nodes after it are on
-   * `nodes` and run without anything rendered or written. Null otherwise.
-   */
-  sourceDamagedAt: SourceDamagedAt | null;
-  /** Keyed by `${workflowPath.join('/')}/${nodeId}` of the data node. */
-  data: DataMemo;
-  /** The `seq` the build phase continues with. */
-  nextSeq: number;
-};
-
-/** What a size gate does when it fails: the actions behind its `else` and where they sit. */
-export interface GateBranch {
-  nodeId: string;
-  /** The gate's size-gate action in `actions`. */
-  actionIndex: number;
-  /** Notifications and other non-writing steps, in order; never replace or move-copy. */
-  elseActions: EngineFinishAction[];
-  elsePath: PathStep[];
-}
-
-/** What a Render does when the source turns out damaged: the steps behind its Damaged. */
-export interface DamagedBranch {
-  nodeId: string;
-  /** The Render's render action in `actions`. */
-  actionIndex: number;
-  /** Notifications and other non-writing steps, in order; never render, gate or write. */
-  actions: EngineFinishAction[];
-  path: PathStep[];
-}
-
-export type WalkResult =
-  | {
-      kind: 'built';
-      model: BuildModel;
-      actions: EngineFinishAction[];
-      gates: GateBranch[];
-      /**
-       * The Damaged side of the Render on the path; null when its Quality check is off, its
-       * Damaged is unconnected, or the path has no running Render.
-       */
-      damaged: DamagedBranch | null;
-      /**
-       * The path left a Check source by Damaged: `actions` are the (non-writing) finish steps
-       * after it; nothing is rendered. Null otherwise.
-       */
-      sourceDamagedAt: SourceDamagedAt | null;
-      path: PathStep[];
-      /** Video streams an `auto` Encode video put on an encoder; the main path only. */
-      autoPicks: AutoPick[];
-    }
-  | WalkFailure;
 
 /** Thrown inside the walk; turned into the WalkFailure result (with the path) at the phase boundary. */
 class WalkFailed extends Error {
@@ -222,10 +140,14 @@ function checksQuality(def: AnyNodeDefinition, n: NodeInstance): boolean {
 const NO_WRITE_WHERE = {
   else: 'the size gate\u2019s No branch',
   rejected: 'Approval\u2019s Rejected branch',
+  waiting: 'Approval\u2019s Waiting',
   damaged: 'Render\u2019s Damaged',
   source: 'Check source\u2019s Damaged',
 } as const;
 type NoWrite = keyof typeof NO_WRITE_WHERE;
+
+/** Only notify steps run while a result waits: nothing is written yet, nothing may act on it. */
+const WAITING_ONLY_NOTIFY = 'only notification steps can follow Approval\u2019s Waiting';
 
 /** A Check source in a sub-workflow (validation refuses one): its Damaged would lead back out. */
 const CHECK_SOURCE_NESTED_TEXT = 'Check source is not allowed in a sub-workflow';
@@ -255,6 +177,8 @@ class Walker {
   steps: NodeRef[] = [];
   /** The finish nodes behind each size gate's `else`, by gate node id. */
   readonly elseSteps = new Map<string, NodeRef[]>();
+  /** Per Approval, the notify steps behind its Waiting (see DecidedPath.waitingNodes). */
+  readonly waitingSteps = new Map<string, NodeRef[]>();
   /** The finish nodes behind each top-level Render's Damaged (Quality check on), by node id. */
   readonly damagedSteps = new Map<string, NodeRef[]>();
   /** Where each size gate's action starts in the actions the build collects. */
@@ -659,6 +583,12 @@ class Walker {
         n.id,
         await this.decideBranch(graph, path, n.id, SIZE_GATE_ELSE_PORT, where),
       );
+      if (n.type === APPROVAL_TYPE) {
+        this.waitingSteps.set(
+          n.id,
+          await this.decideBranch(graph, path, n.id, APPROVAL_WAITING_PORT, 'waiting'),
+        );
+      }
     } else if (path.length === 0 && checksQuality(def, n)) {
       // Render is not allowed in sub-workflows (validation); only a top-level one has a branch.
       this.damagedSteps.set(
@@ -755,7 +685,14 @@ class Walker {
     const starts = graph.edges.filter((e) => e.from.node === nodeId && e.from.port === port);
     if (starts.length === 0) return [];
     const refs = this.finishOrder(graph, path, starts, new Set([nodeId]), (n) =>
-      this.fail(n.id, path, 'pass', `only finish steps can follow ${NO_WRITE_WHERE[where]}`),
+      this.fail(
+        n.id,
+        path,
+        'pass',
+        where === 'waiting'
+          ? WAITING_ONLY_NOTIFY
+          : `only finish steps can follow ${NO_WRITE_WHERE[where]}`,
+      ),
     );
     for (const ref of refs) {
       const n = graph.nodes.find((x) => x.id === ref.nodeId) as NodeInstance;
@@ -800,6 +737,9 @@ class Walker {
         this.note(nodeId, path, phase, port, this.bypassReason(n));
         if (def.kind === 'finish') this.finished.set(dataKey(path, nodeId), []);
         continue;
+      }
+      if (run.noWrite === 'waiting' && (def.kind !== 'finish' || def.finishPhase !== 'notify')) {
+        this.fail(nodeId, path, 'finish', WAITING_ONLY_NOTIFY);
       }
       if (
         run.noWrite !== undefined &&
@@ -957,6 +897,7 @@ export async function walkDecide(
       kind: 'decided' as const,
       nodes: walker.steps,
       elseNodes: walker.elseSteps,
+      waitingNodes: walker.waitingSteps,
       damagedNodes: walker.damagedSteps,
       sourceDamagedAt: walker.sourceDamagedAt,
       data: memo,
@@ -1004,11 +945,24 @@ export async function walkBuild(
         prefix: decided.nodes,
         noWrite: gate?.type === APPROVAL_TYPE ? 'rejected' : 'else',
       });
+      // Approval's Waiting: notify steps only, built like the else side.
+      const waitingRefs = decided.waitingNodes.get(nodeId) ?? [];
+      const waiting =
+        waitingRefs.length === 0
+          ? { actions: [] }
+          : await walker.build(waitingRefs, {
+              model,
+              actions: [],
+              prefix: decided.nodes,
+              noWrite: 'waiting',
+            });
       gates.push({
         nodeId,
         actionIndex,
         elseActions: built.actions,
         elsePath: refs.map(step),
+        waitingActions: waiting.actions,
+        waitingPath: waitingRefs.map(step),
       });
     }
     // The steps behind Render's Damaged, likewise; a path renders once (validation), so the first.

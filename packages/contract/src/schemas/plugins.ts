@@ -78,11 +78,24 @@ export const PluginIntegrationSchema = z.object({
   requires: z.object({ product: z.string(), minVersion: z.string() }).nullable(),
 });
 
+/** How a trigger's caller presents its API token: as the Basic auth password, or in a header. */
+export const PluginTriggerAuthSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('basic') }),
+  z.object({ kind: z.literal('header'), header: z.string() }),
+]);
+export type PluginTriggerAuth = z.infer<typeof PluginTriggerAuthSchema>;
+
 export const PluginTriggerSchema = z.object({
   id: z.string(),
   title: z.string(),
   description: z.string(),
   icon: z.string(),
+  /** The webhook's path (`/api/triggers/<plugin>/<trigger>`); callers POST to it. */
+  path: z.string(),
+  /** The whole webhook URL, from `TRANSCODA_PUBLIC_URL`; null when that is not set. */
+  url: z.string().nullable(),
+  /** Null: the plugin announced an auth this Transcoda does not know, so the webhook never runs. */
+  auth: PluginTriggerAuthSchema.nullable(),
 });
 
 export const PluginDetailSchema = PluginSummarySchema.extend({

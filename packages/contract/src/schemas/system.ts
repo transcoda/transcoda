@@ -197,3 +197,23 @@ export const AppUpdateOutputSchema = z.object({
     .nullable(),
 });
 export type AppUpdateOutput = z.infer<typeof AppUpdateOutputSchema>;
+
+/**
+ * The release notes bundled with the running version (no GitHub call), and which of them are new
+ * to the signed-in person since they last looked. A first look, a downgrade or a build whose version
+ * cannot be read shows none as new.
+ */
+export const WhatsNewOutputSchema = z.object({
+  /** The running version. */
+  current: z.string(),
+  /**
+   * Notes of the running version and the ones before it, newest first: every unseen one, and at
+   * least the last few (Settings → About shows them again).
+   */
+  releases: z.array(ReleaseNotesSchema),
+  /** How many of `releases`, from the top, the person has not seen yet. */
+  unseen: z.number().int().nonnegative(),
+  /** The full changelog on GitHub, for the older ones. */
+  changelogUrl: z.string(),
+});
+export type WhatsNewOutput = z.infer<typeof WhatsNewOutputSchema>;

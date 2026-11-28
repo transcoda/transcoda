@@ -1,5 +1,6 @@
 import type { PluginDetail, PluginSummary, WorkflowRef } from '@transcoda/contract';
 import { PLUGIN_NAME_PATTERN, type PluginState } from '@transcoda/shared';
+import { TriggerAuthSchema, triggerPath } from './triggers.ts';
 import type { Installed, Provenance, WorkflowTypes } from './types.ts';
 
 // What the Plugins page lists: a plugin's summary and detail rows, the workflows that use it, and
@@ -19,6 +20,8 @@ export interface RowParts {
   provenance(name: string): Provenance | undefined;
   /** Which node types each workflow uses; null before `start()` or when the lookup fails. */
   workflowIndex(): WorkflowTypes | null;
+  /** TRANSCODA_PUBLIC_URL (an origin without a trailing slash), for the triggers' webhook URLs. */
+  publicUrl: string | null;
 }
 
 export function summaryOf(
@@ -60,12 +63,18 @@ export function detailOf(rec: Installed, parts: RowParts): PluginDetail {
           requires: i.requires ?? null,
         }
       : null,
-    triggers: rec.triggers.map((t) => ({
-      id: t.id,
-      title: t.title,
-      description: t.description,
-      icon: t.icon,
-    })),
+    triggers: rec.triggers.map((t) => {
+      const path = triggerPath(rec.name, t.id);
+      return {
+        id: t.id,
+        title: t.title,
+        description: t.description,
+        icon: t.icon,
+        path,
+        url: parts.publicUrl === null ? null : `${parts.publicUrl}${path}`,
+        auth: authOf(t.auth),
+      };
+    }),
     provenance: {
       sha256: rec.sha256,
       attestation: known?.attestation ?? null,
@@ -73,6 +82,15 @@ export function detailOf(rec: Installed, parts: RowParts): PluginDetail {
       signedBy: rec.signedBy,
     },
   };
+}
+
+/** A trigger's auth as the Plugins page shows it; null when core does not know it (never callable). */
+function authOf(auth: unknown): PluginDetail['triggers'][number]['auth'] {
+  const parsed = TriggerAuthSchema.safeParse(auth);
+  if (!parsed.success) return null;
+  return 'header' in parsed.data
+    ? { kind: 'header', header: parsed.data.header }
+    : { kind: 'basic' };
 }
 
 export function usageIn(
