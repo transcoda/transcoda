@@ -713,8 +713,6 @@ describe("Approval's Waiting", () => {
     const none = new Map();
     const list = decisions(trace, graph(), catalogFixture, none, steps, none, true);
     expect(list.filter((d) => d.untaken).map((d) => d.nodeId)).toEqual(['ro']);
-    expect(list.filter((d) => d.branch).map((d) => [d.nodeId, d.branch])).toEqual([
-      ['ap', 'else'],
-    ]);
+    expect(list.filter((d) => d.branch).map((d) => [d.nodeId, d.branch])).toEqual([['ap', 'else']]);
   });
 });
