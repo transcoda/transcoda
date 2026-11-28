@@ -11,6 +11,7 @@ import { useLocation, useRoute } from 'wouter';
 import { useAuth } from '../auth/use-auth.ts';
 import { Icon, type IconName } from '../components/Icon.tsx';
 import { Mark, Wordmark } from '../components/Logo.tsx';
+import { PageErrorBoundary } from '../components/PageErrorBoundary.tsx';
 import { useAppUpdate } from '../hooks/use-app-update.ts';
 import { useJobsCounts } from '../jobs/use-jobs-list.ts';
 import { GuardedLink, guardedRun } from '../lib/navigation.tsx';
@@ -107,7 +108,8 @@ function useTopbarHeight(ref: RefObject<HTMLElement | null>, present: boolean): 
  * nav becomes a drawer under it, holding the signed-in user and Sign out. `rail` (the editor,
  * screen 05, desktop only) drops the top bar — the editor header carries the way back — and
  * collapses the nav to a 56 px icon rail whose items keep their names (visually hidden, plus a
- * tooltip); the mark links home and sign out sits at the end.
+ * tooltip); the mark links home and sign out sits at the end. Each page sits in an error boundary,
+ * so a page that fails to draw shows a message with Reload in place of itself.
  */
 
 export function Shell({
@@ -167,6 +169,8 @@ export function Shell({
   const onLogout = () => guardedRun(() => void logOut());
 
   const name = user?.username ?? '';
+  // A page that fails to draw shows a message with Reload; the frame and the nav stay.
+  const page = <PageErrorBoundary resetKey={location}>{children}</PageErrorBoundary>;
   const nav = (
     <>
       <NavLink href="/" icon="workflows" rail={rail} section="/workflows/*">
@@ -237,7 +241,7 @@ export function Shell({
             ) : null}
           </nav>
           <main id={MAIN_CONTENT_ID} tabIndex={-1} className="shell-main">
-            {children}
+            {page}
           </main>
         </div>
       </div>
@@ -306,7 +310,7 @@ export function Shell({
           {phone ? <div className="nav-account">{account}</div> : null}
         </nav>
         <main id={MAIN_CONTENT_ID} tabIndex={-1} className="shell-main">
-          {children}
+          {page}
         </main>
       </div>
       {tmdb && !rail ? (
