@@ -14,6 +14,7 @@ export function finishRunContext(
     problemsSoFar: string[];
     gate: FinishRunContext['gate'];
     damage: FinishRunContext['damage'];
+    approval: FinishRunContext['approval'];
     jobUrl: string | null;
     workflowName: string;
   },

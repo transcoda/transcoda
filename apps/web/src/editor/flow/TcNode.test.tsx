@@ -128,11 +128,13 @@ describe('portLabel', () => {
 
 describe('namesFileOutputs', () => {
   const port = (id: string, type = 'file'): PortSpec => ({ id, label: id, type }) as PortSpec;
-  it('is true only with more than one file output that is not a Yes / No branch', () => {
+  it('is true with more than one file output that is not a Yes / No branch, or one beside a branch', () => {
     expect(namesFileOutputs([port('out')])).toBe(false);
     expect(namesFileOutputs([port('pass'), port('else')])).toBe(false);
     expect(namesFileOutputs([port('out'), port('lang', 'data:language')])).toBe(false);
     expect(namesFileOutputs([port('ok'), port('damaged')])).toBe(true);
+    expect(namesFileOutputs([port('pass'), port('else'), port('waiting')])).toBe(true);
+    expect(namesFileOutputs([port('pass'), port('lang', 'data:language')])).toBe(false);
   });
 });
 

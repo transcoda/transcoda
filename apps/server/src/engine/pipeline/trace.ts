@@ -2,6 +2,7 @@
 // branch, a Render's Damaged, a plugin step's own answer, and the node a stop or failure cut.
 import { RENDER_DAMAGED_PORT, type TraceEntry } from '@transcoda/shared';
 import { appendTrace, type JobRow, nextTraceSeq } from '../../db/repos/jobs/jobs.ts';
+import { APPROVAL_WAITING_PORT } from '../../nodes/availability.ts';
 import type { ApprovalAction } from '../../nodes/core/approval.ts';
 import type { JobControl } from '../queue/scheduler.ts';
 import type { DamagedBranch, GateBranch } from '../walk/walk.ts';
@@ -205,7 +206,10 @@ export function recordRejectedBranch(
   if (gate) moveWalkToElse(core, job, ctl, p, gate);
 }
 
-/** The job's walk from `gate` on takes its `else` (the pass steps after it were never taken). */
+/**
+ * The job's walk from `gate` on takes its `else` (the pass steps after it were never taken). An
+ * Approval whose Waiting ran is on the walk twice (see recordWaitingBranch): the last one leaves.
+ */
 function moveWalkToElse(
   core: PipelineCore,
   job: JobRow,
@@ -213,16 +217,40 @@ function moveWalkToElse(
   p: Prepared,
   gate: GateBranch,
 ): void {
-  const at = p.walkPath.findIndex((s) => s.workflowPath.length === 0 && s.nodeId === gate.nodeId);
+  const at = p.walkPath.findLastIndex(
+    (s) => s.workflowPath.length === 0 && s.nodeId === gate.nodeId,
+  );
   if (at >= 0) {
-    core.update(job, ctl, {
-      walkPath: [
-        ...p.walkPath.slice(0, at),
-        { workflowPath: [], nodeId: gate.nodeId, port: 'else' },
-        ...gate.elsePath,
-      ].map(stepOf),
-    });
+    p.walkPath = [
+      ...p.walkPath.slice(0, at),
+      { workflowPath: [], nodeId: gate.nodeId, port: 'else' },
+      ...gate.elsePath,
+    ].map(stepOf);
+    core.update(job, ctl, { walkPath: p.walkPath });
   }
+}
+
+/**
+ * An Approval parked its result and runs the steps behind Waiting: the job's walk takes Waiting
+ * to them and comes back to the Approval, which the file then leaves by Approved (or later
+ * Rejected): `…, Approval (waiting), <Waiting steps>, Approval (pass), <Approved steps>`.
+ */
+export function recordWaitingBranch(
+  core: PipelineCore,
+  job: JobRow,
+  ctl: JobControl,
+  p: Prepared,
+  gate: GateBranch,
+): void {
+  const at = p.walkPath.findIndex((s) => s.workflowPath.length === 0 && s.nodeId === gate.nodeId);
+  if (at < 0 || gate.waitingPath.length === 0) return;
+  p.walkPath = [
+    ...p.walkPath.slice(0, at),
+    { workflowPath: [], nodeId: gate.nodeId, port: APPROVAL_WAITING_PORT },
+    ...gate.waitingPath,
+    ...p.walkPath.slice(at),
+  ].map(stepOf);
+  core.update(job, ctl, { walkPath: p.walkPath });
 }
 
 /**

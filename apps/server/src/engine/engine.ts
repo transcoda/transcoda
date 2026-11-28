@@ -304,13 +304,24 @@ export class EngineService {
     return this.approvals.answer(jobId, { kind: 'rejected', by }) ? 'ok' : 'not-waiting';
   }
 
-  /** Rejects the parked results past their time (every minute); returns how many. */
+  /**
+   * Rejects the parked results past their time (every minute); returns how many. A result that
+   * waits more than a day gets its reminder (the steps behind Approval's Waiting, once more) once
+   * it expires within a day.
+   */
   expireApprovals(): number {
-    const now = this.deps.now().toISOString();
+    const now = this.deps.now();
+    const nowIso = now.toISOString();
     let expired = 0;
     for (const row of listApprovals(this.db)) {
-      if (row.expiresAt > now) continue;
-      if (this.approvals.answer(row.jobId, { kind: 'expired' })) expired += 1;
+      if (row.expiresAt <= nowIso) {
+        if (this.approvals.answer(row.jobId, { kind: 'expired' })) expired += 1;
+        continue;
+      }
+      const expires = Date.parse(row.expiresAt);
+      if (expires - Date.parse(row.parkedAt) > DAY_MS && expires - now.getTime() <= DAY_MS) {
+        this.approvals.remind(row.jobId);
+      }
     }
     return expired;
   }
