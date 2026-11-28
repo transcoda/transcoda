@@ -58,6 +58,8 @@ const WRITE_AND_LATER = [
   'example:media',
 ];
 const NON_WRITING = ['core:notify-webhook', 'example:library', 'example:media'];
+/** After a gate's Yes: the same phase (another gate, Approval) as well as the later ones (#279). */
+const GATE_AND_LATER = ['core:size-gate', 'core:approval', ...WRITE_AND_LATER];
 
 describe('connection rules', () => {
   it('checkConnection accepts a free matching input and names the refusal otherwise', () => {
@@ -146,9 +148,10 @@ describe('connection rules', () => {
   it.each([
     ['core:replace-original', 'file', WRITE_AND_LATER, false],
     ['core:move-copy', 'file', WRITE_AND_LATER, false],
-    ['core:size-gate', 'pass', WRITE_AND_LATER, false],
+    ['core:render', 'done', GATE_AND_LATER, false],
+    ['core:size-gate', 'pass', GATE_AND_LATER, false],
     ['core:size-gate', 'else', NON_WRITING, true],
-    ['core:approval', 'pass', WRITE_AND_LATER, false],
+    ['core:approval', 'pass', GATE_AND_LATER, false],
     ['core:approval', 'else', NON_WRITING, true],
     ['example:library', 'file', NON_WRITING, false],
     ['example:media', 'file', ['core:notify-webhook', 'example:media'], false],
@@ -174,7 +177,7 @@ describe('connection rules', () => {
     });
     expect(
       nextNodeRule(single('core:size-gate', { label: 'Big files' }), 'src', 'else', phased),
-    ).toEqual({ kind: 'finish-after', minRank: 3, noWrite: true, afterTitle: 'Big files' });
+    ).toEqual({ kind: 'finish-after', minRank: 1, noWrite: true, afterTitle: 'Big files' });
   });
 
   it("after the size gate's No a finish node with no declared phase is not offered", () => {
@@ -196,7 +199,7 @@ describe('connection rules', () => {
   it('a finish node with no declared phase is followed by finish nodes of any phase', () => {
     const loose = buildCatalog([...phased.nodes, pluginFinish('example:loose', 'Loose')]);
     const rule = nextNodeRule(single('example:loose'), 'src', 'file', loose);
-    expect(rule).toMatchObject({ kind: 'finish-after', minRank: 0, noWrite: false });
+    expect(rule).toMatchObject({ kind: 'finish-after', minRank: -1, noWrite: false });
     const listed = compatibleTargets(loose, 'file', 'workflow', rule).map((n) => n.type);
     expect(listed.sort()).toEqual(
       ['core:approval', 'core:size-gate', ...WRITE_AND_LATER, 'example:loose'].sort(),
@@ -355,7 +358,7 @@ describe('connection rules', () => {
       expect(listed(viaNotify, 'nw', 'file')).toEqual(['core:notify-webhook']);
       expect(nextNodeRule(graph(true), 'r', 'done', damagedCatalog)).toEqual({
         kind: 'finish-after',
-        minRank: 1,
+        minRank: 0,
         noWrite: false,
         afterTitle: 'Render',
       });

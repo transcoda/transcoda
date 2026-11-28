@@ -2,8 +2,9 @@ import type { NodeInfo } from '@transcoda/contract';
 import {
   CHECK_SOURCE_DAMAGED_PORT,
   CHECK_SOURCE_TYPE,
-  type FinishPhase,
+  finishPathAfter,
   finishPhaseRank,
+  finishStepFits,
   type PortRef,
   portShown,
   RENDER_DAMAGED_PORT,
@@ -127,10 +128,11 @@ function hiddenOutputReason(out: PortSpec, def: NodeInfo | undefined): string {
 export type NextRule =
   | { kind: 'any' }
   /**
-   * After a finish node: finish nodes whose phase rank is >= `minRank` (a node with no declared
-   * phase always fits); `noWrite` after a gate's else output (the size gate's No, Approval's Rejected): no 'gate' or 'write'
-   * phase. `afterTitle`: the source node as the canvas names it, for the hint. `damaged`: on a
-   * Damaged side (only non-writing steps, and `damagedOnly` nodes fit there only).
+   * After a finish node: the finish nodes `finishStepFits` accepts on a path whose highest phase
+   * passed has rank `minRank` (-1: none) and, with `noWrite` (a gate's else output: the size gate's
+   * No, Approval's Rejected), where nothing may render, gate or write. `afterTitle`: the source
+   * node as the canvas names it, for the hint. `damaged`: on a Damaged side (`damagedOnly` nodes
+   * fit there only).
    */
   | {
       kind: 'finish-after';
@@ -141,24 +143,13 @@ export type NextRule =
     };
 
 /**
- * Mirrors the server's isGateType / SIZE_GATE_ELSE_PORT (apps/server/src/nodes/availability.ts):
- * the size gate and Approval, whose `else` (No, Rejected) leads only to non-writing steps.
- */
-const GATE_TYPES: ReadonlySet<string> = new Set(['core:size-gate', 'core:approval']);
-const GATE_ELSE_PORT = 'else';
-/** The core write nodes (validate.ts WRITE_TYPES); both also declare the 'write' phase. */
-const WRITE_TYPES: ReadonlySet<string> = new Set(['core:replace-original', 'core:move-copy']);
-const WRITING_PHASES: readonly FinishPhase[] = ['gate', 'write'];
-
-/**
- * What may follow output `port` of node `nodeId`, mirroring validate.ts `checkPaths`
- * (FINISH_ORDER, ELSE_ONLY_NOTIFY): after a finish node only finish nodes of the same or a later
- * phase; after the size gate's Yes the write and later phases, after its No only the non-writing
- * phases; Render (the render phase) never comes after a finish node. A bypassed node runs no
- * hook, so it counts as not a finish node; a finish node with no declared phase allows finish
- * nodes of any other phase. After a Damaged output (Render's or Check source's) and the finish
- * steps on that side: only non-writing phases, `damagedOnly` nodes included. Anything else:
- * `{ kind: 'any' }`.
+ * What may follow output `port` of node `nodeId`: the path past it as the validator walks it
+ * (`finishPathAfter`, from @transcoda/shared, which a server test checks against validate.ts
+ * `checkPaths`). After a finish node only finish nodes of the same or a later phase, so after a
+ * gate's Yes another gate or Approval too; after a gate's No only the non-writing phases; Render
+ * never comes after a finish node. A bypassed node runs no hook, so it counts as not a finish
+ * node. After a Damaged output (Render's or Check source's) and the finish steps on that side:
+ * only non-writing phases, `damagedOnly` nodes included. Anything else: `{ kind: 'any' }`.
  */
 export function nextNodeRule(
   g: WorkflowGraph,
@@ -177,37 +168,18 @@ export function nextNodeRule(
     return { kind: 'finish-after', minRank, noWrite: true, afterTitle, damaged: true };
   }
   if (def.kind !== 'finish' || node.bypassed === true) return { kind: 'any' };
-  if (def.type === RENDER_TYPE) {
-    return { kind: 'finish-after', minRank: finishPhaseRank('gate'), noWrite: false, afterTitle };
-  }
-  if (GATE_TYPES.has(def.type)) {
-    const noWrite = port === GATE_ELSE_PORT;
-    const minRank = finishPhaseRank(noWrite ? 'library-manager' : 'write');
-    return { kind: 'finish-after', minRank, noWrite, afterTitle };
-  }
-  const minRank = def.finishPhase ? finishPhaseRank(def.finishPhase) : 0;
-  return { kind: 'finish-after', minRank, noWrite: false, afterTitle };
+  const path = finishPathAfter(def, port);
+  return { kind: 'finish-after', minRank: path.rank, noWrite: path.noWrite, afterTitle };
 }
 
 function fitsRule(n: NodeInfo, rule: NextRule): boolean {
   // A `damagedOnly` node (a plugin's "Replace damaged file") belongs on a Damaged side only.
   if (n.damagedOnly === true && (rule.kind === 'any' || rule.damaged !== true)) return false;
   if (rule.kind === 'any') return true;
-  if (n.kind !== 'finish') return false;
-  const phase = n.finishPhase ?? null;
-  // A path renders once, before its finish steps (RENDER_TWICE): Render never follows one.
-  if (phase === 'render') return false;
-  // After a gate's else only a node that declares a non-writing phase may follow.
-  if (
-    rule.noWrite &&
-    (phase === null ||
-      GATE_TYPES.has(n.type) ||
-      WRITE_TYPES.has(n.type) ||
-      WRITING_PHASES.includes(phase))
-  ) {
-    return false;
-  }
-  return phase === null || finishPhaseRank(phase) >= rule.minRank;
+  // Stricter than the validator on purpose: where nothing may write, offer only a step that
+  // declares a phase (plugin finish steps must declare one, so this only guards odd catalogues).
+  if (rule.noWrite && !n.finishPhase) return false;
+  return finishStepFits(n, { rank: rule.minRank, noWrite: rule.noWrite });
 }
 
 /**

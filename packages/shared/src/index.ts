@@ -16,6 +16,13 @@ export * from './plugins/host-flags.ts';
 export * from './plugins/protocol.ts';
 export * from './plugins/types.ts';
 export { isTokenScope, TOKEN_SCOPES, type TokenScope } from './scopes.ts';
+export {
+  type FinishPath,
+  type FinishStepFacts,
+  finishPathAfter,
+  finishStepFits,
+  rendersGatesOrWrites,
+} from './workflows/finish-order.ts';
 export * from './workflows/graph.ts';
 export * from './workflows/issues.ts';
 export { LIBRARY_INPUT_TYPE, libraryInputOf } from './workflows/library-input.ts';
