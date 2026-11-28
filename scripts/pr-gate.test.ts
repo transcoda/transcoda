@@ -4,6 +4,7 @@ import {
   approvedOnHead,
   authorOf,
   CODERABBIT,
+  coderabbitOnHead,
   decide,
   type Facts,
   headSeenAt,
@@ -15,9 +16,11 @@ import {
   type Pull,
   RENOVATE,
   type Review,
+  type ReviewThread,
   type Run,
   riskyPaths,
   targets,
+  unresolvedCodeRabbitThreads,
 } from './pr-gate.ts';
 
 const REPO = 'transcoda/transcoda';
@@ -33,7 +36,7 @@ const facts = (over: Partial<Facts> = {}): Facts => ({
   label: null,
   headSeenAt: PUSHED,
   author: 'owner',
-  coderabbitApproved: false,
+  coderabbit: { review: 'none', unresolved: 0 },
   ownerApproved: false,
   ...over,
 });
@@ -44,8 +47,16 @@ const review = (login: string, state: string, commit = HEAD, at = AFTER): Review
   commit_id: commit,
   submitted_at: at,
 });
-const approvals = (reviews: Review[]) => ({
-  coderabbitApproved: approvedOnHead(reviews, HEAD, CODERABBIT),
+const thread = (resolved: boolean, login = 'coderabbitai', outdated = false): ReviewThread => ({
+  isResolved: resolved,
+  isOutdated: outdated,
+  comments: { nodes: [{ author: { login } }] },
+});
+const approvals = (reviews: Review[], threads: ReviewThread[] = []) => ({
+  coderabbit: {
+    review: coderabbitOnHead(reviews, HEAD),
+    unresolved: unresolvedCodeRabbitThreads(threads),
+  },
   ownerApproved: approvedOnHead(reviews, HEAD, OWNER),
 });
 
@@ -87,44 +98,89 @@ describe('decide', () => {
     );
   });
 
-  it('fails an external pull request with only CodeRabbit approving', () => {
-    const v = decide(facts({ author: 'external', ...approvals([review(CODERABBIT, 'APPROVED')]) }));
+  it("fails an external pull request CodeRabbit reviewed without the owner's approval", () => {
+    const v = decide(
+      facts({ author: 'external', ...approvals([review(CODERABBIT, 'COMMENTED')]) }),
+    );
     expect(v).toEqual({
       state: 'failure',
       description: `external: needs ${OWNER} to approve the head commit`,
     });
   });
 
-  it('fails an external pull request with only the owner approving', () => {
+  it('fails an external pull request CodeRabbit has not reviewed', () => {
     const v = decide(facts({ author: 'external', ...approvals([review(OWNER, 'APPROVED')]) }));
     expect(v).toEqual({
       state: 'failure',
-      description: 'external: needs CodeRabbit to approve the head commit',
+      description: 'external: needs CodeRabbit to review the head commit',
     });
   });
 
-  it('fails an external pull request with no approval', () => {
+  it('fails an external pull request with no review', () => {
     expect(decide(facts({ author: 'external' })).description).toBe(
-      `external: needs CodeRabbit and ${OWNER} to approve the head commit`,
+      `external: needs CodeRabbit to review and ${OWNER} to approve the head commit`,
     );
   });
 
-  it('passes an external pull request both approved on the head commit', () => {
-    const both = approvals([review(CODERABBIT, 'APPROVED'), review(OWNER, 'APPROVED')]);
-    expect(decide(facts({ author: 'external', ...both }))).toEqual({
-      state: 'success',
-      description: `no high-risk paths; CodeRabbit and ${OWNER} approved`,
-    });
+  it("passes an external pull request CodeRabbit reviewed with no threads, with the owner's approval", () => {
+    for (const state of ['COMMENTED', 'APPROVED']) {
+      const both = approvals([review(CODERABBIT, state), review(OWNER, 'APPROVED')]);
+      expect(decide(facts({ author: 'external', ...both })), state).toEqual({
+        state: 'success',
+        description: `no high-risk paths; CodeRabbit reviewed, ${OWNER} approved`,
+      });
+    }
   });
 
-  it('fails an external pull request both approved on an older commit', () => {
+  it('passes when every CodeRabbit thread is resolved, and ignores threads others started', () => {
+    const both = approvals(
+      [review(CODERABBIT, 'COMMENTED'), review(OWNER, 'APPROVED')],
+      [thread(true), thread(true, 'coderabbitai', true), thread(false, OWNER)],
+    );
+    expect(decide(facts({ author: 'external', ...both })).state).toBe('success');
+  });
+
+  it('fails an unresolved CodeRabbit thread, an outdated one included', () => {
+    const reviews = [review(CODERABBIT, 'APPROVED'), review(OWNER, 'APPROVED')];
+    expect(decide(facts({ author: 'external', ...approvals(reviews, [thread(false)]) }))).toEqual({
+      state: 'failure',
+      description: 'external: CodeRabbit has 1 unresolved thread',
+    });
+    expect(
+      decide(
+        facts({
+          author: 'external',
+          ...approvals(reviews, [thread(false, 'coderabbitai', true), thread(false)]),
+        }),
+      ).description,
+    ).toBe('external: CodeRabbit has 2 unresolved threads');
+  });
+
+  it('fails when CodeRabbit reviewed only an older commit', () => {
     const old = approvals([review(CODERABBIT, 'APPROVED', OLD), review(OWNER, 'APPROVED', OLD)]);
-    expect(old).toEqual({ coderabbitApproved: false, ownerApproved: false });
-    expect(decide(facts({ author: 'external', ...old })).state).toBe('failure');
+    expect(old).toEqual({ coderabbit: { review: 'none', unresolved: 0 }, ownerApproved: false });
+    const ownerNow = approvals([review(CODERABBIT, 'COMMENTED', OLD), review(OWNER, 'APPROVED')]);
+    expect(decide(facts({ author: 'external', ...ownerNow })).description).toBe(
+      'external: needs CodeRabbit to review the head commit',
+    );
+  });
+
+  it("fails when CodeRabbit's latest review of the head requests changes", () => {
+    const reviews = [
+      review(CODERABBIT, 'COMMENTED', HEAD, BEFORE),
+      review(CODERABBIT, 'CHANGES_REQUESTED', HEAD, AFTER),
+      review(OWNER, 'APPROVED'),
+    ];
+    expect(decide(facts({ author: 'external', ...approvals(reviews) })).description).toBe(
+      'external: CodeRabbit requests changes on the head commit',
+    );
+    // A later review on the head replaces it.
+    const later = [...reviews, review(CODERABBIT, 'COMMENTED', HEAD, '2026-11-28T10:10:00Z')];
+    expect(decide(facts({ author: 'external', ...approvals(later) })).state).toBe('success');
   });
 
   it('an external pull request on a high-risk path needs the label too', () => {
-    const both = approvals([review(CODERABBIT, 'APPROVED'), review(OWNER, 'APPROVED')]);
+    const both = approvals([review(CODERABBIT, 'COMMENTED'), review(OWNER, 'APPROVED')]);
     expect(decide(facts({ author: 'external', risky: ['docker/Dockerfile'], ...both })).state).toBe(
       'failure',
     );
@@ -152,7 +208,7 @@ describe('decide', () => {
     });
   });
 
-  it("fails Renovate without the owner's approval, even with CodeRabbit's", () => {
+  it("fails Renovate without the owner's approval, even with CodeRabbit's review", () => {
     const coderabbit = approvals([review(CODERABBIT, 'APPROVED')]);
     expect(
       decide(
@@ -176,16 +232,22 @@ describe('decide', () => {
     const owner = approvals([review(OWNER, 'APPROVED')]);
     expect(decide(facts({ author: authorOf(fake, REPO), ...owner }))).toEqual({
       state: 'failure',
-      description: 'external: needs CodeRabbit to approve the head commit',
+      description: 'external: needs CodeRabbit to review the head commit',
     });
   });
 
   it('reports both rules when both fail, within 140 characters', () => {
-    const v = decide(facts({ author: 'external', risky: ['.github/CODEOWNERS', 'renovate.json'] }));
+    const v = decide(facts({ author: 'external', risky: ['renovate.json'] }));
     expect(v.description).toBe(
-      `changes .github/CODEOWNERS and 1 more: needs the ${LABEL} label; external: needs CodeRabbit and ${OWNER} to approve the head commit`,
+      `changes renovate.json: needs the ${LABEL} label; external: needs CodeRabbit to review and ${OWNER} to approve the head commit`,
     );
     expect(v.description.length).toBeLessThanOrEqual(140);
+    // A longer one is cut at 140 characters.
+    const long = decide(
+      facts({ author: 'external', risky: ['.github/CODEOWNERS', 'renovate.json'] }),
+    ).description;
+    expect(long).toHaveLength(140);
+    expect(long.endsWith('…')).toBe(true);
   });
 });
 

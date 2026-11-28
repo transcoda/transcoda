@@ -3,9 +3,12 @@
 //    and agent configs, the plugin trust chain) needs the `risk-approved` label, added by a
 //    maintainer after the head commit was pushed to this pull request. Every push (and a reopen
 //    or a new base) removes the label, so an approved change cannot be changed afterwards.
-// 2. An external pull request (from a fork, or by anyone but OWNER) needs approving reviews on its
-//    current head commit from both CodeRabbit and OWNER. A later push makes both stale. Renovate's
-//    own pull requests (the renovate[bot] app, on a branch of this repository) need only OWNER's.
+// 2. An external pull request (from a fork, or by anyone but OWNER) needs OWNER's approving review
+//    on its current head commit, and CodeRabbit's review of that commit with none of CodeRabbit's
+//    review threads left unresolved (CodeRabbit cannot approve here: its auto-approval is a paid
+//    feature, and it reads its config from the fork's branch). A later push makes both stale.
+//    Renovate's own pull requests (the renovate[bot] app, on a branch of this repository) need
+//    only OWNER's approval.
 // Runs from main's copy only (pull_request_target, workflow_run, workflow_dispatch on main), reads
 // the pull request through the API and never checks out or runs its code. Rules and setup:
 // docs/dev/ci-release.md, "The pr-gate check".
@@ -17,6 +20,8 @@ export const OWNER = 'jhadenfeldt';
 export const LABEL = 'risk-approved';
 export const CONTEXT = 'pr-gate';
 export const CODERABBIT = 'coderabbitai[bot]';
+/** CodeRabbit's login in GraphQL, which leaves out the `[bot]` suffix. */
+const CODERABBIT_GRAPHQL = 'coderabbitai';
 export const RENOVATE = 'renovate[bot]';
 /** pr-gate.yml: its runs, named by its `run-name`, record when each push reached a pull request. */
 export const WORKFLOW = 'pr-gate.yml';
@@ -163,6 +168,40 @@ export function approvedOnHead(reviews: Review[], headSha: string, login: string
   return verdicts.at(-1)?.state === 'APPROVED';
 }
 
+/**
+ * CodeRabbit's review of the head commit: `none` when it has not reviewed that commit, `changes`
+ * when its latest review there requests changes, `reviewed` otherwise (commented or approved).
+ */
+export type CodeRabbitReview = 'none' | 'changes' | 'reviewed';
+
+export function coderabbitOnHead(reviews: Review[], headSha: string): CodeRabbitReview {
+  const latest = reviews
+    .filter(
+      (r) =>
+        r.user?.login === CODERABBIT &&
+        r.commit_id === headSha &&
+        ['COMMENTED', 'APPROVED', 'CHANGES_REQUESTED'].includes(r.state),
+    )
+    .sort((a, b) => (a.submitted_at ?? '').localeCompare(b.submitted_at ?? ''))
+    .at(-1);
+  if (!latest) return 'none';
+  return latest.state === 'CHANGES_REQUESTED' ? 'changes' : 'reviewed';
+}
+
+export interface ReviewThread {
+  isResolved: boolean;
+  isOutdated: boolean;
+  comments: { nodes: { author: { login: string } | null }[] };
+}
+
+/** CodeRabbit's unresolved review threads: started by CodeRabbit, outdated ones included. */
+export function unresolvedCodeRabbitThreads(threads: ReviewThread[]): number {
+  return threads.filter((t) => {
+    const login = t.comments.nodes[0]?.author?.login;
+    return !t.isResolved && (login === CODERABBIT_GRAPHQL || login === CODERABBIT);
+  }).length;
+}
+
 export interface Facts {
   /** High-risk paths the pull request changes. */
   risky: string[];
@@ -173,8 +212,9 @@ export interface Facts {
   /** When the head commit was pushed to this pull request; now when that is unknown. */
   headSeenAt: string;
   author: Author;
-  /** Approving reviews on the head commit. */
-  coderabbitApproved: boolean;
+  /** CodeRabbit's review of the head commit, and its unresolved threads on the pull request. */
+  coderabbit: { review: CodeRabbitReview; unresolved: number };
+  /** OWNER's approving review on the head commit. */
   ownerApproved: boolean;
 }
 
@@ -196,11 +236,19 @@ export function decide(f: Facts): Verdict {
       problems.push(`${LABEL} predates the last push: add it again`);
   }
   if (f.author === 'external') {
-    const missing = [f.coderabbitApproved ? '' : 'CodeRabbit', f.ownerApproved ? '' : OWNER].filter(
-      Boolean,
-    );
-    if (missing.length > 0)
-      problems.push(`external: needs ${missing.join(' and ')} to approve the head commit`);
+    const { review, unresolved } = f.coderabbit;
+    const needs = [
+      review === 'none' ? 'CodeRabbit to review' : '',
+      f.ownerApproved ? '' : `${OWNER} to approve`,
+    ].filter(Boolean);
+    const missing = [
+      needs.length > 0 ? `needs ${needs.join(' and ')} the head commit` : '',
+      review === 'changes' ? 'CodeRabbit requests changes on the head commit' : '',
+      unresolved > 0
+        ? `CodeRabbit has ${unresolved} unresolved thread${unresolved === 1 ? '' : 's'}`
+        : '',
+    ].filter(Boolean);
+    if (missing.length > 0) problems.push(`external: ${missing.join(', ')}`);
   }
   if (f.author === 'renovate' && !f.ownerApproved) {
     problems.push(`Renovate: needs ${OWNER} to approve the head commit`);
@@ -209,7 +257,7 @@ export function decide(f: Facts): Verdict {
     const notes = [
       f.risky.length > 0 || f.truncated ? `${LABEL} by ${f.label?.by}` : 'no high-risk paths',
     ];
-    if (f.author === 'external') notes.push(`CodeRabbit and ${OWNER} approved`);
+    if (f.author === 'external') notes.push(`CodeRabbit reviewed, ${OWNER} approved`);
     if (f.author === 'renovate') notes.push(`${OWNER} approved`);
     return { state: 'success', description: notes.join('; ') };
   }
@@ -270,6 +318,49 @@ async function allRuns(call: Api, path: string): Promise<Run[]> {
   return out;
 }
 
+const THREADS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { isResolved isOutdated comments(first: 1) { nodes { author { login } } } }
+      }
+    }
+  }
+}`;
+
+/** Every review thread on the pull request, through GraphQL (REST does not show resolution). */
+async function reviewThreads(call: Api, repo: string, number: number): Promise<ReviewThread[]> {
+  const [owner, name] = repo.split('/');
+  const out: ReviewThread[] = [];
+  let after: string | null = null;
+  do {
+    const res = await call('/graphql', {
+      method: 'POST',
+      body: { query: THREADS_QUERY, variables: { owner, name, number, after } },
+    });
+    if (!res.ok) throw new Error(`review threads: ${res.status} ${await res.text()}`);
+    const body = (await res.json()) as {
+      errors?: unknown;
+      data?: {
+        repository?: {
+          pullRequest?: {
+            reviewThreads: {
+              pageInfo: { hasNextPage: boolean; endCursor: string | null };
+              nodes: ReviewThread[];
+            };
+          };
+        };
+      };
+    };
+    const page = body.data?.repository?.pullRequest?.reviewThreads;
+    if (body.errors || !page) throw new Error(`review threads: ${JSON.stringify(body.errors)}`);
+    out.push(...page.nodes);
+    after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+  } while (after);
+  return out;
+}
+
 async function maintainer(call: Api, repo: string, login: string): Promise<boolean> {
   const res = await call(`/repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`);
   if (!res.ok) return false;
@@ -302,6 +393,9 @@ async function gate(call: Api, repo: string, number: number, removeLabel: boolea
     allRuns(call, `/repos/${repo}/actions/workflows/${WORKFLOW}/runs?${runsQuery}`),
   ]);
   const added = labelAdded(pr, events);
+  const author = authorOf(pr, repo);
+  // Only an external pull request needs CodeRabbit; its threads cost a GraphQL call per 100.
+  const threads = author === 'external' ? await reviewThreads(call, repo, number) : [];
   const facts: Facts = {
     risky: riskyPaths(files),
     truncated: files.length < pr.changed_files,
@@ -311,8 +405,11 @@ async function gate(call: Api, repo: string, number: number, removeLabel: boolea
       maintainer: !added.bot && (await maintainer(call, repo, added.by)),
     },
     headSeenAt: headSeenAt(runs, pr) ?? new Date().toISOString(),
-    author: authorOf(pr, repo),
-    coderabbitApproved: approvedOnHead(reviews, sha, CODERABBIT),
+    author,
+    coderabbit: {
+      review: coderabbitOnHead(reviews, sha),
+      unresolved: unresolvedCodeRabbitThreads(threads),
+    },
     ownerApproved: approvedOnHead(reviews, sha, OWNER),
   };
   const verdict = decide(facts);
