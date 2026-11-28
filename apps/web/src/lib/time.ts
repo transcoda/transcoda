@@ -9,6 +9,24 @@ const dayMonthFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 
 
 export const fmtDate = (iso: string) => dateFmt.format(new Date(iso));
 
+type DateField = 'day' | 'month' | 'year';
+const isDateField = (t: string): t is DateField => t === 'day' || t === 'month' || t === 'year';
+
+/** The order `fmtDate` writes day, month and year in ("Mar 15, 2027": month, day, year). */
+export const dateFieldOrder = (): DateField[] =>
+  dateFmt
+    .formatToParts(new Date(2000, 0, 15))
+    .map((p) => p.type)
+    .filter(isDateField);
+
+/** The twelve months as `fmtDate` writes them inside a date ("Jan" … "Dec"). */
+export const dateMonthNames = (): string[] =>
+  Array.from(
+    { length: 12 },
+    (_, i) =>
+      dateFmt.formatToParts(new Date(2000, i, 15)).find((p) => p.type === 'month')?.value ?? '',
+  );
+
 /** Day and short month without the year ("12 Oct" in en-GB). */
 export const fmtDayMonth = (iso: string) => dayMonthFmt.format(new Date(iso));
 
