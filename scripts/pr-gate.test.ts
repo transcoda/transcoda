@@ -241,12 +241,40 @@ describe('riskyPaths', () => {
     ]);
   });
 
+  it('finds tool configs, agent and editor settings, git attributes and the plugin trust chain', () => {
+    const paths = [
+      'vitest.config.ts',
+      'apps/web/vite.config.ts',
+      'packages/sdk/tsdown.config.ts',
+      'playwright.config.mjs',
+      'AGENTS.md',
+      'apps/web/CLAUDE.md',
+      '.claude/settings.json',
+      '.vscode/tasks.json',
+      '.cursor/rules/x.mdc',
+      '.devcontainer/devcontainer.json',
+      '.mcp.json',
+      '.gitattributes',
+      'apps/web/.gitattributes',
+      '.gitmodules',
+      'apps/server/src/platform/signing-keys.ts',
+      'apps/server/src/platform/signing-keys.test.ts',
+      'apps/server/src/plugins/trust/signature.ts',
+      'apps/server/src/plugins/trust/official-keys.ts',
+    ];
+    expect(riskyPaths(paths.map((filename) => ({ filename })))).toEqual(paths);
+  });
+
   it('leaves app code, docs and tests alone', () => {
     expect(
       riskyPaths([
         { filename: 'apps/web/src/App.tsx' },
         { filename: 'docs/dev/ci-release.md' },
         { filename: 'README.md' },
+        { filename: 'apps/server/src/plugins/install.ts' },
+        { filename: 'apps/server/src/config.ts' },
+        { filename: 'docs/agents.md' },
+        { filename: 'apps/web/src/claude.md.ts' },
       ]),
     ).toEqual([]);
   });

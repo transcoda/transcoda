@@ -1,8 +1,8 @@
 // The `pr-gate` commit status on a pull request's head commit. Two rules:
-// 1. A change to a high-risk path (RISKY below: CI, release and build tooling, dependencies, the
-//    pinned plugin keys) needs the `risk-approved` label, added by a maintainer after the head
-//    commit was pushed to this pull request. Every push (and a reopen or a new base) removes the
-//    label, so an approved change cannot be changed afterwards.
+// 1. A change to a high-risk path (RISKY below: CI, release and build tooling, dependencies, tool
+//    and agent configs, the plugin trust chain) needs the `risk-approved` label, added by a
+//    maintainer after the head commit was pushed to this pull request. Every push (and a reopen
+//    or a new base) removes the label, so an approved change cannot be changed afterwards.
 // 2. An external pull request (from a fork, or by anyone but OWNER) needs approving reviews on its
 //    current head commit from both CodeRabbit and OWNER. A later push makes both stale. Renovate's
 //    own pull requests (the renovate[bot] app, on a branch of this repository) need only OWNER's.
@@ -37,7 +37,18 @@ export const RISKY: RegExp[] = [
   /^\.node-version$/,
   /^renovate\.json$/,
   /^\.coderabbit\.ya?ml$/,
+  // Tool configs that run as code (vite, vitest, playwright, tsdown) or steer one.
+  /(^|\/)[^/]+\.config\.[^/]+$/,
+  // What coding agents and editors read and run: instructions, settings, MCP servers, tasks.
+  /(^|\/)(AGENTS|CLAUDE)\.md$/,
+  /(^|\/)\.(claude|vscode|cursor|devcontainer)\//,
+  /(^|\/)\.mcp\.json$/,
+  // Git attributes (filters, diff and merge drivers) and submodules (code from elsewhere).
+  /(^|\/)\.git(attributes|modules)$/,
+  // The plugin trust chain: pinned keys, signature, catalog and blocklist checks.
   /^apps\/server\/src\/platform\/official-plugins\.ts$/,
+  /(^|\/)signing-keys[^/]*$/,
+  /^apps\/server\/src\/plugins\/trust\//,
 ];
 
 export interface PullFile {
