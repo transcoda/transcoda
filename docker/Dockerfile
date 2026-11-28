@@ -63,7 +63,14 @@ LABEL org.opencontainers.image.title="Transcoda" \
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates curl gnupg tini procps; \
-    curl -fsSL https://repo.jellyfin.org/jellyfin_team.gpg.key | gpg --dearmor -o /usr/share/keyrings/jellyfin.gpg; \
+    # Jellyfin's repository key, trusted only when it is the one key with the pinned fingerprint
+    # ("Jellyfin Team <team@jellyfin.org>"); keep it the same in docker/Dockerfile and e2e/Dockerfile.
+    curl -fsSL https://repo.jellyfin.org/jellyfin_team.gpg.key -o /tmp/jellyfin.asc; \
+    fpr="$(gpg --batch --show-keys --with-colons /tmp/jellyfin.asc \
+      | awk -F: '$1 == "pub" { n++; want = 1; next } want && $1 == "fpr" { print $10; want = 0 } END { exit n != 1 }')"; \
+    test "$fpr" = 4918AABC486CA052358D778D49023CD01DE21A7B; \
+    gpg --batch --dearmor -o /usr/share/keyrings/jellyfin.gpg /tmp/jellyfin.asc; \
+    rm /tmp/jellyfin.asc; \
     echo "deb [signed-by=/usr/share/keyrings/jellyfin.gpg] https://repo.jellyfin.org/debian bookworm main" \
       > /etc/apt/sources.list.d/jellyfin.list; \
     apt-get update; \
