@@ -81,15 +81,17 @@ export interface Pull {
 }
 
 /**
- * Who opened the pull request. `owner`: OWNER, from a branch of this repository. `renovate`: the
- * Renovate app (login exactly RENOVATE and a Bot account), from a branch of this repository.
- * Anything else, a fork or a look-alike name included, is `external`.
+ * Who opened the pull request. `owner`: OWNER (login exactly OWNER and a User account), from any
+ * head, a fork included: the owner can't approve their own pull request, and their own work needs
+ * no outside review. `renovate`: the Renovate app (login exactly RENOVATE and a Bot account), from
+ * a branch of this repository. Anything else, a look-alike name or Renovate from a fork included,
+ * is `external`.
  */
 export type Author = 'owner' | 'renovate' | 'external';
 
 export function authorOf(pr: Pull, repository: string): Author {
-  if (pr.head.repo?.full_name !== repository) return 'external';
   if (pr.user?.login === OWNER && pr.user.type === 'User') return 'owner';
+  if (pr.head.repo?.full_name !== repository) return 'external';
   if (pr.user?.login === RENOVATE && pr.user.type === 'Bot') return 'renovate';
   return 'external';
 }

@@ -354,11 +354,20 @@ describe('authorOf', () => {
     changed_files: 1,
   });
 
-  it('our own branch is the owner; a fork, a deleted fork or another author is external', () => {
+  it('the owner from any head, a fork included; another author is external', () => {
     expect(authorOf(pr(OWNER, REPO), REPO)).toBe('owner');
-    expect(authorOf(pr(OWNER, 'someone/transcoda'), REPO)).toBe('external');
-    expect(authorOf(pr(OWNER, null), REPO)).toBe('external');
+    expect(authorOf(pr(OWNER, `${OWNER}/transcoda`), REPO)).toBe('owner');
+    expect(authorOf(pr(OWNER, null), REPO)).toBe('owner');
     expect(authorOf(pr('someone', REPO), REPO)).toBe('external');
+  });
+
+  it('a look-alike of the owner stays external, from a fork or not', () => {
+    for (const login of [OWNER.toUpperCase(), `${OWNER}-bot`, ` ${OWNER}`, `${OWNER}[bot]`]) {
+      expect(authorOf(pr(login, `${login}/transcoda`), REPO), login).toBe('external');
+      expect(authorOf(pr(login, REPO), REPO), login).toBe('external');
+    }
+    expect(authorOf(pr(OWNER, 'someone/transcoda', 'Bot'), REPO)).toBe('external');
+    expect(authorOf(pr(OWNER, 'someone/transcoda', 'Organization'), REPO)).toBe('external');
   });
 
   it('Renovate only as the renovate[bot] app on a branch of this repository', () => {
