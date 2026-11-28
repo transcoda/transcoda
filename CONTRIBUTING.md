@@ -15,7 +15,39 @@ Issues labeled [`good first issue`](https://github.com/transcoda/transcoda/label
 
 This is the one place the development setup is described; the README links here.
 
-You need Node 26 (`>=26.13.1`, see `.node-version`), pnpm through corepack (Node 26 no longer bundles it) and ffmpeg for the capability probe and the test videos (`brew install ffmpeg` on a Mac; the Docker image uses jellyfin-ffmpeg instead).
+You need:
+
+- Node 26 (`>=26.13.1`). `.node-version` names the exact version; version managers such as fnm and mise read it.
+- pnpm through corepack. Node 26 no longer bundles corepack, so install it first (the commands below).
+- ffmpeg and ffprobe on your `PATH`, for the capability probe and the test videos. The test videos need the `libx264` encoder and either `libx265` or, on a Mac, `hevc_videotoolbox`.
+- Docker, only for `pnpm e2e:docker` and `pnpm test:docker`.
+
+### macOS
+
+Install Node from [nodejs.org](https://nodejs.org) or with a version manager, then ffmpeg with Homebrew: `brew install ffmpeg`. For Docker, use Docker Desktop or another Docker engine.
+
+### Linux
+
+Install Node from [nodejs.org](https://nodejs.org) or with a version manager. A distribution's own Node package is usually older than 26. If you use your distribution's Node, `npm install -g corepack` needs `sudo`.
+
+For ffmpeg, your distribution's package is fine if it has `libx264` and `libx265`. Run `ffmpeg -hide_banner -encoders | grep -E 'libx26[45]'` to check:
+
+- Debian, Ubuntu: `sudo apt install ffmpeg`.
+- Arch: `sudo pacman -S ffmpeg`.
+- Fedora: the default `ffmpeg-free` has neither encoder. Install `ffmpeg` from RPM Fusion instead.
+- Otherwise, use a static build from [ffmpeg.org/download.html](https://ffmpeg.org/download.html). Put its `ffmpeg` and `ffprobe` on your `PATH`.
+
+The Docker image uses [jellyfin-ffmpeg](https://github.com/jellyfin/jellyfin-ffmpeg) rather than upstream ffmpeg, and `pnpm test:docker` runs the tests against it. You don't need it locally. To try it with the dev server anyway, install it from Jellyfin's apt repository and set `TRANSCODA_FFMPEG_PATH=/usr/lib/jellyfin-ffmpeg/ffmpeg` ([`docs/env.md`](docs/env.md)). `pnpm fixtures` still uses the `ffmpeg` on your `PATH`.
+
+### Windows
+
+Native Windows isn't supported: the dev and Docker scripts need a POSIX shell, and the server expects Linux or macOS. Use [WSL 2](https://learn.microsoft.com/windows/wsl/install) with a Linux distribution such as Ubuntu, and follow the Linux steps inside it:
+
+- Clone into the Linux file system (for example `~/transcoda`), not under `/mnt/c`. Installs and file watching are much slower across that boundary.
+- For Docker, use Docker Desktop with WSL integration turned on for your distribution, or Docker Engine installed inside WSL.
+- WSL forwards `localhost`, so a browser on Windows reaches the dev server at the addresses below.
+
+### Run it
 
 ```sh
 git clone https://github.com/<you>/transcoda.git
