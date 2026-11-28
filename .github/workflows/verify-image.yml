@@ -1,0 +1,64 @@
+name: Verify image
+
+# Weekly, checks that the published release image still verifies the way SECURITY.md tells users
+# to check it: `latest`, the newest release's version tag and its <major>.<minor> tag each carry a
+# signed build provenance and SBOM from this repository's docker.yml, built from that release's
+# tag (refs/tags/v<version>), and all three tags name the same image. A failure means a tag points
+# at an image that was not built by the release workflow from the release tag: find out why before
+# anyone pulls it. Read-only: it changes nothing. A failing run on main opens a main-red issue
+# (main-red.yml).
+on:
+  schedule:
+    - cron: '37 6 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-image
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+      packages: read
+    steps:
+      - name: latest and the newest release verify against docker.yml and the release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          image=ghcr.io/transcoda/transcoda
+          tag="$(gh release view --json tagName --jq .tagName)"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::the latest release's tag $tag is not v<major>.<minor>.<patch>"; exit 1
+          fi
+          version="${tag#v}"
+          failed=0
+          digests=()
+          for ref in "$version" "${version%.*}" latest; do
+            digest="$(docker buildx imagetools inspect "$image:$ref" --format '{{json .Manifest}}' | jq -r .digest)"
+            digests+=("$digest")
+            echo "$image:$ref is $digest"
+            for predicate in https://slsa.dev/provenance/v1 https://spdx.dev/Document/v2.3; do
+              if gh attestation verify "oci://$image@$digest" --repo "$GH_REPO" \
+                --signer-workflow "$GH_REPO/.github/workflows/docker.yml" \
+                --source-ref "refs/tags/$tag" --predicate-type "$predicate" >/dev/null; then
+                echo "  $predicate: verified, built by docker.yml from refs/tags/$tag"
+              else
+                echo "::error::$image:$ref ($digest) has no $predicate attestation from docker.yml at refs/tags/$tag"
+                failed=1
+              fi
+            done
+          done
+          if [ "$(printf '%s\n' "${digests[@]}" | sort -u | wc -l)" -ne 1 ]; then
+            echo "::error::$version, ${version%.*} and latest name different images: ${digests[*]}"
+            failed=1
+          fi
+          exit "$failed"
