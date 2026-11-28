@@ -88,7 +88,8 @@ describe('FilePicker', () => {
     );
     show(onPick);
     const dialog = await screen.findByRole('dialog', { name: 'Dry run TV cleanup on a file' });
-    const select = within(dialog).getByRole('button', { name: /^Library/ });
+    // The Library select comes with the libraries' answer, after the dialog opens.
+    const select = await within(dialog).findByRole('button', { name: /^Library/ });
     fireEvent.click(select);
     expect(
       within(dialog)
@@ -145,7 +146,7 @@ describe('FilePicker', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Run Downsize v3 on a file' });
     expect(within(dialog).queryByText(/This is a dry run/)).toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Start dry run' })).toBeNull();
-    fireEvent.click(within(dialog).getByRole('button', { name: /^Library/ }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: /^Library/ }));
     fireEvent.click(within(dialog).getByRole('option', { name: 'Films' }));
     fireEvent.click(await within(dialog).findByRole('button', { name: /film\.mkv/ }));
     await waitFor(() =>

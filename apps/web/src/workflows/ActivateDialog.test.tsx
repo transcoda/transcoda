@@ -257,7 +257,8 @@ describe('ActivateDialog', () => {
     fireEvent.click(primary('Activate v6'));
     await waitFor(() => expect(onActivated).toHaveBeenCalled());
     expect(mocks.activate).toHaveBeenCalledWith({ id: 'wf1', version: 6, confirm: true });
-    expect(screen.getByText('TV cleanup: v6 is active')).toBeTruthy();
+    // onActivated is called before the toast is drawn.
+    expect(await screen.findByText('TV cleanup: v6 is active')).toBeTruthy();
     expect(onActivated.mock.calls[0]?.[0]).toMatchObject({ id: 'wf1' });
   });
 

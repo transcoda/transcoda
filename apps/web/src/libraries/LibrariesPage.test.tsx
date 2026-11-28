@@ -1066,8 +1066,8 @@ describe('LibrariesPage', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Browse folders' }));
       const picker = await screen.findByRole('dialog', { name: 'Choose a folder' });
       fireEvent.click(await within(picker).findByRole('button', { name: 'New' }));
-      await waitFor(() => expect(within(picker).getByText('data')).toBeTruthy());
-      fireEvent.click(await within(picker).findByRole('button', { name: 'Choose this folder' }));
+      await within(picker).findByText('New', { selector: '[aria-current="location"]' });
+      fireEvent.click(within(picker).getByRole('button', { name: 'Choose this folder' }));
       await waitFor(() => expect(input.value).toBe('/data/New'));
       expect(screen.queryByRole('dialog', { name: 'Choose a folder' })).toBeNull();
       expect(screen.getByRole('dialog', { name: 'New library' })).toBeTruthy();

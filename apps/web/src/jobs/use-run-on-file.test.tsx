@@ -89,7 +89,8 @@ afterEach(cleanup);
 async function pickFrom(libraryName: string, fileName: RegExp) {
   const picker = await screen.findByRole('dialog', { name: 'Run Downsize v3 on a file' });
   expect(within(picker).queryByText(/This is a dry run/)).toBeNull();
-  fireEvent.click(within(picker).getByRole('button', { name: /^Library/ }));
+  // The Library select comes with the libraries' answer, after the dialog opens.
+  fireEvent.click(await within(picker).findByRole('button', { name: /^Library/ }));
   fireEvent.click(within(picker).getByRole('option', { name: libraryName }));
   fireEvent.click(await within(picker).findByRole('button', { name: fileName }));
   return picker;

@@ -119,6 +119,8 @@ describe('RecyclePage', () => {
 
   it('the switcher loads another library', async () => {
     const view = await open();
+    // The switcher comes with the first answer: wait for it before changing what the next one says.
+    const select = await screen.findByRole('button', { name: /Library/ });
     mocks.recycle.list.mockResolvedValue(
       listing([], {
         library: {
@@ -132,7 +134,7 @@ describe('RecyclePage', () => {
         },
       }),
     );
-    fireEvent.click(screen.getByRole('button', { name: /Library/ }));
+    fireEvent.click(select);
     fireEvent.click(await screen.findByRole('option', { name: 'Films (0 files)' }));
     await waitFor(() => expect(mocks.recycle.list).toHaveBeenLastCalledWith({ libraryId: 'l2' }));
     expect(view.location()).toBe('/recycle?library=l2');

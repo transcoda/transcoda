@@ -51,11 +51,14 @@ describe('GeneralSection', () => {
     await waitFor(() =>
       expect(mocks.setAppearance).toHaveBeenCalledWith({ theme: 'system', serverName: 'Den' }),
     );
+    // A value other than the default says where it comes from. onSaved runs before the saved
+    // answer is drawn, so wait for the tag.
+    await waitFor(() =>
+      expect([...document.querySelectorAll('.setting-tag')].map((t) => t.textContent)).toEqual([
+        'Set here',
+      ]),
+    );
     expect(save().disabled).toBe(true);
-    // A value other than the default says where it comes from.
-    expect([...document.querySelectorAll('.setting-tag')].map((t) => t.textContent)).toEqual([
-      'Set here',
-    ]);
   });
 
   it('clearing a saved name sends null', async () => {
