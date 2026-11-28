@@ -2,6 +2,17 @@
 
 The plugin SDK (version `1.4.0`), on npm as [`@transcoda/sdk`](https://www.npmjs.com/package/@transcoda/sdk): `npm install --save-dev @transcoda/sdk zod`. Plugins bundle it, so it is a dev dependency; a bundle has no runtime `dependencies`. The author guide (manifest, limits, secrets, finish phases, dev mode, releasing, the security promise) is [`docs/plugin-sdk.md`](../../docs/plugin-sdk.md). `@transcoda/sdk/testing` holds the test helpers.
 
+## Verifying the package
+
+`@transcoda/sdk` is published only from this repository's `sdk-publish.yml`, through npm trusted publishing with provenance: npm holds a signed SLSA build provenance for every version, naming the repository, the workflow and the `sdk-v<version>` tag it was built from. To check what you installed:
+
+```sh
+npm audit signatures                         # every installed package: registry signatures and attestations
+npm view @transcoda/sdk@1.4.0 dist.attestations   # this version's provenance (predicate https://slsa.dev/provenance/v1)
+```
+
+`npm audit signatures` should report `@transcoda/sdk` under "verified attestations". The provenance it checks names `https://github.com/transcoda/transcoda`, `.github/workflows/sdk-publish.yml` and `refs/tags/sdk-v<version>`; a version without provenance, or with another repository or workflow, did not come from us. The only official package is `@transcoda/sdk` on npm; look-alike names (other scopes, `transcoda-sdk`) are not ours.
+
 ## Surface
 
 - `definePlugin({ name, version, sdk, integration?, icon?, nodes, triggers?, hooks?, setup? })` — identity; throws `TypeError` when `sdk` is missing, `nodes` is not an array, `icon` is not SVG markup of at most 16 KiB, a node type does not start with `<name>:` (the bare plugin name, not the npm name), or a finish node uses phase `render`, `gate` or `write` (only core renders and writes files).

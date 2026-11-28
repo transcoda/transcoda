@@ -8,6 +8,7 @@ import {
   checkPackageLock,
   checkPnpmLock,
   checkWorkspace,
+  registryTarball,
 } from './check-lockfile.ts';
 
 const repoRoot = join(fileURLToPath(import.meta.url), '..', '..');
@@ -57,6 +58,7 @@ describe('checkPnpmLock', () => {
     expect(checkPnpmLock(text)).toEqual([
       'line 4: https://evil.example.invalid/pkg-1.0.0.tgz is not on an allowed host',
       'line 4: tarball https://evil.example.invalid/pkg-1.0.0.tgz is not on an allowed host',
+      'line 4: tarball on a package that is not git-hosted',
     ]);
   });
 
@@ -73,9 +75,23 @@ describe('checkPnpmLock', () => {
     expect(problems).toMatch(/line 8: tarball file:pkg-1.0.0.tgz is not on an allowed host/);
   });
 
+  it('fails a tarball on a package that is not git-hosted, even on the registry', () => {
+    const text = lock(
+      '{integrity: sha512-abc==, tarball: https://registry.npmjs.org/evil/-/evil-1.0.0.tgz}',
+      `{integrity: sha512-def==, tarball: https://codeload.github.com/transcoda/.github/tar.gz/${SHA}}`,
+      `{gitHosted: false, integrity: sha512-def==, tarball: https://codeload.github.com/transcoda/.github/tar.gz/${SHA}}`,
+    );
+    expect(checkPnpmLock(text)).toEqual([
+      'line 4: tarball on a package that is not git-hosted',
+      'line 6: tarball on a package that is not git-hosted',
+      'line 8: tarball on a package that is not git-hosted',
+    ]);
+  });
+
   it('fails a resolution without an integrity hash, or one it cannot read', () => {
     const text = lock(`{tarball: https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz}`, '');
     expect(checkPnpmLock(text)).toEqual([
+      'line 4: tarball on a package that is not git-hosted',
       'line 4: resolution has no integrity hash',
       "line 6: a resolution or tarball key not in pnpm's one-line form",
     ]);
@@ -117,14 +133,56 @@ describe('checkPackageLock', () => {
       lockfileVersion: 3,
       packages: {
         '': { name: 'x' },
-        'node_modules/a': { resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz' },
-        'node_modules/b': { resolved: 'https://evil.example.invalid/b-1.0.0.tgz' },
+        'node_modules/a': {
+          version: '1.0.0',
+          resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz',
+        },
+        'node_modules/b': {
+          version: '1.0.0',
+          resolved: 'https://evil.example.invalid/b-1.0.0.tgz',
+        },
         'node_modules/c': {},
       },
     });
     expect(checkPackageLock(text)).toEqual([
       'node_modules/b: resolved https://evil.example.invalid/b-1.0.0.tgz is not on an allowed host',
       'node_modules/c: no resolved URL',
+    ]);
+  });
+
+  it("fails a registry URL that is not the entry's own name and version", () => {
+    const entry = (version: string, resolved: string) => ({ version, resolved });
+    const text = JSON.stringify({
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'x' },
+        'node_modules/corepack': entry(
+          '0.36.0',
+          'https://registry.npmjs.org/corepack/-/corepack-0.36.0.tgz',
+        ),
+        'node_modules/@scope/pkg': entry(
+          '2.0.0-rc.1',
+          'https://registry.npmjs.org/@scope/pkg/-/pkg-2.0.0-rc.1.tgz',
+        ),
+        'node_modules/a/node_modules/b': entry(
+          '1.0.0',
+          'https://registry.npmjs.org/b/-/b-1.0.0.tgz',
+        ),
+        'node_modules/alias': {
+          name: 'real',
+          ...entry('1.0.0', 'https://registry.npmjs.org/real/-/real-1.0.0.tgz'),
+        },
+        'node_modules/swapped': entry('1.0.0', 'https://registry.npmjs.org/evil/-/evil-1.0.0.tgz'),
+        'node_modules/older': entry('1.0.1', 'https://registry.npmjs.org/older/-/older-1.0.0.tgz'),
+        'node_modules/noversion': {
+          resolved: 'https://registry.npmjs.org/noversion/-/noversion-1.0.0.tgz',
+        },
+      },
+    });
+    expect(checkPackageLock(text)).toEqual([
+      'node_modules/swapped: resolved https://registry.npmjs.org/evil/-/evil-1.0.0.tgz is not https://registry.npmjs.org/swapped/-/swapped-1.0.0.tgz',
+      'node_modules/older: resolved https://registry.npmjs.org/older/-/older-1.0.0.tgz is not https://registry.npmjs.org/older/-/older-1.0.1.tgz',
+      'node_modules/noversion: resolved https://registry.npmjs.org/noversion/-/noversion-1.0.0.tgz is not a tarball of noversion at a plain version',
     ]);
   });
 
@@ -144,6 +202,27 @@ describe('checkPackageLock', () => {
     ).toEqual([
       'dependencies > a > b: resolved https://evil.example.invalid/b-1.0.0.tgz is not on an allowed host',
     ]);
+  });
+});
+
+describe('registryTarball', () => {
+  it('builds the URL for plain and scoped names, and refuses aliases, ranges and odd names', () => {
+    expect(registryTarball('corepack', '0.36.0')).toBe(
+      'https://registry.npmjs.org/corepack/-/corepack-0.36.0.tgz',
+    );
+    expect(registryTarball('@scope/pkg', '1.0.0')).toBe(
+      'https://registry.npmjs.org/@scope/pkg/-/pkg-1.0.0.tgz',
+    );
+    for (const [name, version] of [
+      ['corepack', 'npm:other@1.0.0'],
+      ['corepack', '^1.0.0'],
+      ['corepack', undefined],
+      ['../corepack', '1.0.0'],
+      ['Corepack', '1.0.0'],
+      ['@scope/', '1.0.0'],
+    ] as const) {
+      expect(registryTarball(name, version), `${name}@${version}`).toBeUndefined();
+    }
   });
 });
 
