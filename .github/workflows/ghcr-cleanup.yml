@@ -30,6 +30,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # Third-party, with packages: write: GitHub's own actions/delete-package-versions sees every
+      # untagged manifest as deletable, the per-platform manifests and attestations of tagged
+      # multi-arch images included, and has no age limit. This one walks the indexes first.
       # Deletes untagged images only. The action drops child manifests of
       # multi-arch indexes from its working set first, so the per-platform
       # manifests of tagged images (main, vX.Y.Z) are kept, and so are the
