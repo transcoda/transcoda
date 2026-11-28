@@ -131,6 +131,19 @@
   color: var(--st-needs-setting);
 }
 
+/* "What's new" (the top bar's entry and About): the same release list, in a dialog whose body is
+   muted by default; the notes read as text. */
+.whats-new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  color: var(--text);
+}
+
+.whats-new > p {
+  margin: 0;
+}
+
 .about-list {
   margin: 0;
   border-radius: var(--r-lg);
@@ -225,6 +238,15 @@
   color: var(--text);
   font-weight: 600;
   text-decoration: none;
+}
+
+/* "What's new" opens a dialog, so it is a button drawn as the row link. */
+button.about-link {
+  width: 100%;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
 }
 
 @media (hover: hover) {

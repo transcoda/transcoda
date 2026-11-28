@@ -19,6 +19,7 @@ import { usePhone } from '../lib/use-phone.ts';
 import { TmdbAttribution } from '../plugins/TmdbAttribution.tsx';
 import { usePluginsNav } from '../plugins/use-plugins-nav.ts';
 import { ActivityButton } from './ActivityButton.tsx';
+import { WhatsNewButton } from './WhatsNewButton.tsx';
 
 function NavLink({
   href,
@@ -278,6 +279,7 @@ export function Shell({
         </GuardedLink>
         {/* On a phone the name is only in the browser tab's title. */}
         {serverName && !phone ? <span className="server-name">{serverName}</span> : null}
+        {phone ? <WhatsNewButton phone /> : null}
         {phone ? <ActivityButton phone /> : null}
         {phone ? (
           <button
@@ -293,6 +295,7 @@ export function Shell({
           </button>
         ) : (
           <div className="topbar-end">
+            <WhatsNewButton phone={false} />
             <ActivityButton phone={false} />
             {account}
           </div>

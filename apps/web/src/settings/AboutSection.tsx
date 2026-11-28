@@ -1,13 +1,16 @@
+import { useState } from 'react';
 import { api } from '../api/client.ts';
 import { Icon } from '../components/Icon.tsx';
 import { Loading } from '../components/Loading.tsx';
 import { useAppUpdate } from '../hooks/use-app-update.ts';
 import { useAsync } from '../hooks/use-async.ts';
+import { useWhatsNew } from '../hooks/use-whats-new.ts';
 import { GuardedLink } from '../lib/navigation.tsx';
 import { AppUpdatePanel } from './AppUpdatePanel.tsx';
 import { BackupsPanel } from './BackupsPanel.tsx';
 import { useSettings } from './use-settings.ts';
 import { versionLink } from './version-link.ts';
+import { WhatsNewDialog } from './WhatsNewDialog.tsx';
 
 const notRead = 'Could not be read';
 
@@ -64,7 +67,7 @@ function Chips({ label, items }: { label: string; items: string[] }) {
 }
 
 /**
- * About: a newer release first (what it brings and how to update), then the Transcoda version (linked to its release or commit), Node and ffmpeg versions (ffmpeg's path when it is one), the database
+ * About: a newer release first (what it brings and how to update), then the Transcoda version (linked to its release or commit), Node and ffmpeg versions (ffmpeg's path when it is one), the way to this version's release notes, the database
  * backups, what ffmpeg can encode with (closed) and the way to the open-source licences.
  */
 export function AboutSection() {
@@ -72,6 +75,8 @@ export function AboutSection() {
   const caps = useAsync(() => api.system.capabilities(), []);
   const settings = useSettings();
   const appUpdate = useAppUpdate();
+  const whatsNew = useWhatsNew();
+  const [notesOpen, setNotesOpen] = useState(false);
 
   if (health.loading && caps.loading && !settings.data && !settings.error) return <Loading />;
 
@@ -80,6 +85,8 @@ export function AboutSection() {
   // The release on GitHub, or the commit of a -dev build (see versionLink).
   const link = versionLink(version);
   const ffmpeg = caps.data;
+  const notes = whatsNew.status;
+  const notesVersion = notes?.releases[0]?.version;
 
   return (
     <div className="about">
@@ -125,6 +132,24 @@ export function AboutSection() {
           )}
         </div>
       </dl>
+      {notes && notesVersion !== undefined ? (
+        // The notes bundled with this version, again: the top bar's entry goes once seen.
+        <>
+          <button type="button" className="about-link" onClick={() => setNotesOpen(true)}>
+            <span>{`What's new in ${notesVersion}`}</span>
+            <Icon name="chevron-right" />
+          </button>
+          <WhatsNewDialog
+            open={notesOpen}
+            status={notes}
+            onlyUnseen={false}
+            onClose={() => {
+              setNotesOpen(false);
+              whatsNew.markSeen();
+            }}
+          />
+        </>
+      ) : null}
       <BackupsPanel />
       {ffmpeg?.available ? (
         // What it encodes with is looked up rarely: the codec summary and the full lists, closed.
