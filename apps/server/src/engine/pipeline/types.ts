@@ -224,10 +224,14 @@ export type ResultInput = {
 /** What a step needs of the job's file (a prepared job, or one that ends in prepare). */
 export type StepFile = Pick<Prepared, 'fp' | 'realPath' | 'probe' | 'model' | 'warnings'>;
 
-/** What a plugin step on a side branch learns: a gate's numbers, or what is wrong with the source. */
+/**
+ * What a plugin step on a side branch learns: a gate's numbers, what is wrong with the source, or
+ * (behind Approval's Waiting) when the parked result expires and whether this is the reminder.
+ */
 export type StepExtra = {
   gate?: NonNullable<FinishRunContext['gate']>;
   damage?: { reason: string; stream?: string };
+  approval?: NonNullable<FinishRunContext['approval']>;
 };
 
 /** The reason of a job whose source turned out damaged. */

@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fmtDate } from '../lib/time.ts';
+import { dateFieldOrder, dateMonthNames, fmtDate } from '../lib/time.ts';
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), revoke: vi.fn() }));
 vi.mock('../api/client.ts', () => ({
@@ -168,35 +168,115 @@ describe('TokensSection', () => {
     expect(screen.queryByRole('button', { name: /^Actions for / })).toBeNull();
   });
 
-  it('sends expiry as local end of day, in a non-UTC zone', async () => {
-    expect(new Date('2026-10-20T12:00:00').getTimezoneOffset()).not.toBe(0);
-    mocks.create.mockResolvedValue({ ...row, token: 'tcd_x' });
-    render(<TokensSection />);
-    await screen.findByText('ci-bot');
-    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'n' } });
-    fireEvent.click(screen.getByLabelText('read'));
-    fireEvent.change(screen.getByLabelText(/Expires/), { target: { value: '2026-10-20' } });
-    // The chosen day as text, in the format the rest of the app uses.
-    expect(
-      screen.getByText(`Works until the end of ${fmtDate('2026-10-20T12:00:00')}.`),
-    ).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
-    await waitFor(() => expect(mocks.create).toHaveBeenCalled());
-    const expected = new Date('2026-10-20T23:59:59.999').toISOString();
-    expect(mocks.create).toHaveBeenCalledWith({ name: 'n', scopes: ['read'], expiresAt: expected });
-    expect(expected).not.toBe(new Date('2026-10-20T23:59:59.999Z').toISOString());
-  });
+  describe('Expires', () => {
+    // A fixed today; only Date is faked, so promises and timers still run.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 10, 28, 9, 30));
+    });
+    afterEach(() => vi.useRealTimers());
 
-  it('a date the app cannot read (a five-digit year) is an error, not a crash, and is not sent', async () => {
-    render(<TokensSection />);
-    await screen.findByText('ci-bot');
-    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'n' } });
-    fireEvent.click(screen.getByLabelText('read'));
-    fireEvent.change(screen.getByLabelText(/Expires/), { target: { value: '10000-10-20' } });
-    expect(screen.getByText('Enter a date with a four-digit year.')).toBeTruthy();
-    expect(screen.getByLabelText(/Expires/).getAttribute('aria-invalid')).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
-    expect(mocks.create).not.toHaveBeenCalled();
+    async function fill() {
+      mocks.create.mockResolvedValue({ ...row, token: 'tcd_x' });
+      render(<TokensSection />);
+      await screen.findByText('ci-bot');
+      fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'n' } });
+      fireEvent.click(screen.getByLabelText('read'));
+    }
+    const day = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12).toISOString();
+    const endOf = (y: number, m: number, d: number) =>
+      new Date(y, m - 1, d, 23, 59, 59, 999).toISOString();
+    async function createWith(expiresAt?: string) {
+      fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
+      await waitFor(() => expect(mocks.create).toHaveBeenCalled());
+      expect(mocks.create).toHaveBeenCalledWith({
+        name: 'n',
+        scopes: ['read'],
+        ...(expiresAt ? { expiresAt } : {}),
+      });
+    }
+
+    it('offers quick choices, Never by default, with no native date input', async () => {
+      await fill();
+      const group = screen.getByRole('radiogroup', { name: 'Expires' });
+      expect(
+        within(group)
+          .getAllByRole('radio')
+          .map((r) => r.textContent),
+      ).toEqual(['30 days', '90 days', '1 year', 'Never', 'Custom date']);
+      expect(screen.getByRole('radio', { name: 'Never' }).getAttribute('aria-checked')).toBe(
+        'true',
+      );
+      expect(document.querySelector('input[type="date"]')).toBeNull();
+      expect(screen.getByText('The token never expires.')).toBeTruthy();
+      await createWith();
+    });
+
+    it.each([
+      ['30 days', [2026, 12, 28]],
+      ['90 days', [2027, 2, 26]],
+      ['1 year', [2027, 11, 28]],
+    ] as const)('%s shows the exact day and sends the end of it', async (label, [y, m, d]) => {
+      await fill();
+      fireEvent.click(screen.getByRole('radio', { name: label }));
+      expect(screen.getByText(`Works until the end of ${fmtDate(day(y, m, d))}.`)).toBeTruthy();
+      await createWith(endOf(y, m, d));
+    });
+
+    it('a custom date starts from the day picked so far and sends the end of the day typed', async () => {
+      await fill();
+      fireEvent.click(screen.getByRole('radio', { name: '90 days' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Custom date' }));
+      expect((screen.getByLabelText('Day') as HTMLInputElement).value).toBe('26');
+      expect((screen.getByLabelText('Year') as HTMLInputElement).value).toBe('2027');
+      expect(screen.getByRole('button', { name: /^Month/ }).textContent).toBe(dateMonthNames()[1]);
+      fireEvent.change(screen.getByLabelText('Day'), { target: { value: '15' } });
+      fireEvent.click(screen.getByRole('button', { name: /^Month/ }));
+      fireEvent.click(screen.getByRole('option', { name: dateMonthNames()[2] ?? 'Mar' }));
+      expect(screen.getByText(`Works until the end of ${fmtDate(day(2027, 3, 15))}.`)).toBeTruthy();
+      await createWith(endOf(2027, 3, 15));
+      // The end of the local day, not of the UTC one (tests run in a non-UTC zone).
+      expect(endOf(2027, 3, 15)).not.toBe('2027-03-15T23:59:59.999Z');
+    });
+
+    it('lays out day, month and year in the order the app writes dates', async () => {
+      await fill();
+      fireEvent.click(screen.getByRole('radio', { name: 'Custom date' }));
+      const fields = screen.getByRole('group', { name: 'Expiry date' });
+      const labels = [...fields.querySelectorAll('label, .listbox-select-label')].map(
+        (l) => l.textContent,
+      );
+      const name = { day: 'Day', month: 'Month', year: 'Year' } as const;
+      expect(labels).toEqual(dateFieldOrder().map((p) => name[p]));
+    });
+
+    it('a custom day it cannot use is an error, blocks Create token and is not sent', async () => {
+      await fill();
+      fireEvent.click(screen.getByRole('radio', { name: 'Custom date' }));
+      fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2025' } });
+      expect(screen.getByRole('alert').textContent).toBe('Pick today or a later day.');
+      expect(screen.getByLabelText('Year').getAttribute('aria-invalid')).toBe('true');
+      const create = screen.getByRole('button', { name: 'Create token' }) as HTMLButtonElement;
+      expect(create.disabled).toBe(true);
+      expect(screen.getByText('Fix the expiry date')).toBeTruthy();
+      fireEvent.change(screen.getByLabelText('Year'), { target: { value: '20x7' } });
+      expect((screen.getByLabelText('Year') as HTMLInputElement).value).toBe('207');
+      expect(screen.getByRole('alert').textContent).toBe('Enter a four-digit year.');
+      fireEvent.submit(create.closest('form') as HTMLFormElement);
+      await act(async () => {});
+      expect(mocks.create).not.toHaveBeenCalled();
+    });
+
+    it('goes back to Never after a token is created', async () => {
+      await fill();
+      fireEvent.click(screen.getByRole('radio', { name: '1 year' }));
+      await createWith(endOf(2027, 11, 28));
+      await screen.findByText('tcd_x');
+      fireEvent.click(screen.getByRole('button', { name: "I've saved it" }));
+      expect(screen.getByRole('radio', { name: 'Never' }).getAttribute('aria-checked')).toBe(
+        'true',
+      );
+    });
   });
 
   it('sends scopes in TOKEN_SCOPES order regardless of click order', async () => {

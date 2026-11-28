@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useLocation } from 'wouter';
 
 const logout = vi.fn();
 const appearance = vi.hoisted(() => ({
@@ -33,6 +34,7 @@ vi.mock('../auth/use-auth.ts', () => ({
 
 import { resetAppUpdate } from '../hooks/use-app-update.ts';
 import { EventsProvider } from '../hooks/use-events.ts';
+import { clientErrors } from '../lib/client-errors/client-errors.ts';
 import { setBeforeNavigate } from '../lib/navigation.tsx';
 import { resetPluginsNav } from '../plugins/use-plugins-nav.ts';
 import { fakeEventSource } from '../testing/fake-event-stream.ts';
@@ -40,6 +42,13 @@ import { counts, fx } from '../testing/fixtures/jobs.ts';
 import { plugin } from '../testing/fixtures/plugins.ts';
 import { renderAt } from '../testing/render.tsx';
 import { Shell } from './Shell.tsx';
+
+/** A page that fails to draw at /jobs and draws everywhere else. */
+function FailsOnJobs() {
+  const [location] = useLocation();
+  if (location === '/jobs') throw new Error('cannot draw the jobs');
+  return <p>drawn</p>;
+}
 
 const NO_UPDATE = { current: '1.2.3', checking: true, checkedAt: null, update: null };
 const withAppUpdate = (version: string | null) =>
@@ -612,6 +621,38 @@ describe('Shell', () => {
       fireEvent.click(within(nav).getByRole('button', { name: 'Sign out' }));
       await waitFor(() => expect(logout).toHaveBeenCalled());
     });
+  });
+
+  describe('a page that fails to draw', () => {
+    beforeEach(() => {
+      vi.spyOn(clientErrors, 'capture').mockImplementation(() => undefined);
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    for (const rail of [false, true]) {
+      it(`shows a message with Reload and keeps the nav${rail ? ' (rail)' : ''}`, () => {
+        const view = renderAt(
+          '/jobs',
+          <Shell rail={rail}>
+            <FailsOnJobs />
+          </Shell>,
+        );
+        const main = screen.getByRole('main');
+        expect(within(main).getByRole('heading', { name: 'This page hit an error' })).toBeTruthy();
+        expect(within(main).getByRole('button', { name: 'Reload' })).toBeTruthy();
+        const nav = screen.getByRole('navigation', { name: 'Main' });
+        expect(within(nav).getByRole('link', { name: 'Libraries' })).toBeTruthy();
+        expect(clientErrors.capture).toHaveBeenCalledTimes(1);
+        expect(clientErrors.capture).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: 'render', message: 'cannot draw the jobs' }),
+        );
+        // Going elsewhere through the nav draws the page again.
+        view.navigate('/libraries');
+        expect(within(screen.getByRole('main')).getByText('drawn')).toBeTruthy();
+        expect(screen.queryByRole('heading', { name: 'This page hit an error' })).toBeNull();
+      });
+    }
   });
 
   it('wide windows have no Menu button', () => {

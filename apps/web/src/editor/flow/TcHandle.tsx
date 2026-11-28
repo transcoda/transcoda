@@ -9,10 +9,13 @@ import type { FlowState } from './use-flow-state.ts';
 /**
  * Whether a node's file outputs read their own names: true when it shows more than one file
  * output that is not a Yes / No branch (Check source's OK and Damaged, Render's Done and Damaged
- * with Quality check on). Pass the outputs the card shows, so a hidden one does not count.
+ * with Quality check on), or one beside a Yes / No branch (Approval's Waiting beside Approved and
+ * Rejected). Pass the outputs the card shows, so a hidden one does not count.
  */
 export function namesFileOutputs(outputs: readonly PortSpec[]): boolean {
-  return outputs.filter((p) => p.type === 'file' && branchWord(p.id) === null).length > 1;
+  const files = outputs.filter((p) => p.type === 'file');
+  const plain = files.filter((p) => branchWord(p.id) === null).length;
+  return plain > 1 || (plain === 1 && files.length > 1);
 }
 
 /**

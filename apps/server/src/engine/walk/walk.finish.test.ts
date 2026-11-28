@@ -293,6 +293,8 @@ describe('walk', () => {
             },
           ],
           elsePath: [{ workflowPath: [], nodeId: 'nw', port: 'file' }],
+          waitingActions: [],
+          waitingPath: [],
         },
       ]);
       expect(ids(result.path)).toEqual(['in', 'sg', 'ro', 'after']);
@@ -306,7 +308,14 @@ describe('walk', () => {
       const plain = await walk(deps, input(gated([], false)));
       if (plain.kind !== 'built') throw new Error(JSON.stringify(plain));
       expect(plain.gates).toEqual([
-        { nodeId: 'sg', actionIndex: 0, elseActions: [], elsePath: [] },
+        {
+          nodeId: 'sg',
+          actionIndex: 0,
+          elseActions: [],
+          elsePath: [],
+          waitingActions: [],
+          waitingPath: [],
+        },
       ]);
       const bypassed = gated();
       const sg = bypassed.nodes.find((n) => n.id === 'sg');
@@ -371,6 +380,8 @@ describe('walk', () => {
             { workflowPath: [], nodeId: 'em', port: null },
             { workflowPath: [], nodeId: 'en', port: null },
           ],
+          waitingActions: [],
+          waitingPath: [],
         },
       ]);
     });
@@ -449,6 +460,8 @@ describe('walk', () => {
             },
           ],
           elsePath: [{ workflowPath: [], nodeId: 'nw', port: 'file' }],
+          waitingActions: [],
+          waitingPath: [],
         },
       ]);
       expect(trace.filter((e) => e.nodeId === 'ap').map((e) => [e.phase, e.reason])).toEqual([
@@ -464,6 +477,64 @@ describe('walk', () => {
         kind: 'failed',
         nodeId: 'rb',
         reason: 'a step that writes the result cannot follow Approval\u2019s Rejected branch',
+      });
+    });
+
+    it('walks Waiting apart: its notify steps, in canvas order, never on the path', async () => {
+      const { deps, trace } = setup();
+      const graph = approved();
+      graph.nodes.push(notify('w1'), node('w2', 'test:note'));
+      graph.edges.push(
+        edge('ap', 'w2', { from: 'waiting' }),
+        edge('ap', 'w1', { from: 'waiting' }),
+      );
+      const decided = await walkDecide(deps, input(graph));
+      if (decided.kind !== 'decided') throw new Error(JSON.stringify(decided));
+      expect([...decided.waitingNodes].map(([ap, refs]) => [ap, ids(refs)])).toEqual([
+        ['ap', ['w1', 'w2']],
+      ]);
+      const result = await walk(deps, input(graph));
+      if (result.kind !== 'built') throw new Error(JSON.stringify(result));
+      expect(ids(result.path)).toEqual(['in', 'ap', 'ro', 'after']);
+      expect(result.actions.map((a) => a.kind)).toEqual(['approval', 'replace', 'notify']);
+      expect(
+        result.gates[0]?.waitingActions.map((a) => [a.kind, 'nodeId' in a && a.nodeId]),
+      ).toEqual([
+        ['notify', 'w1'],
+        ['plugin', 'w2'],
+      ]);
+      expect(result.gates[0]?.waitingPath.map((s) => s.nodeId)).toEqual(['w1', 'w2']);
+      // Built like the main path's steps, so the job page has their entries.
+      expect(trace.filter((e) => e.nodeId === 'w1').map((e) => [e.phase, e.reason])).toEqual([
+        ['finish', 'notify webhook (POST)'],
+      ]);
+    });
+
+    it.each([
+      ['a write step', () => node('wb', 'core:replace-original')],
+      ['a library manager step', () => node('wb', 'test:lib')],
+      ['a media server step', () => node('wb', 'test:media')],
+    ])('%s behind Waiting fails the walk', async (_what, make) => {
+      const { deps } = setup();
+      const graph = approved();
+      graph.nodes.push(make());
+      graph.edges.push(edge('ap', 'wb', { from: 'waiting' }));
+      expect(await walk(deps, input(graph))).toMatchObject({
+        kind: 'failed',
+        nodeId: 'wb',
+        reason: 'only notification steps can follow Approval\u2019s Waiting',
+      });
+    });
+
+    it('an action behind Waiting fails the walk', async () => {
+      const { deps } = setup();
+      const graph = approved();
+      graph.nodes.push(node('wa', 'test:act', { arg: 'x' }));
+      graph.edges.push(edge('ap', 'wa', { from: 'waiting' }));
+      expect(await walk(deps, input(graph))).toMatchObject({
+        kind: 'failed',
+        nodeId: 'wa',
+        reason: 'only notification steps can follow Approval\u2019s Waiting',
       });
     });
 

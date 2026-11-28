@@ -105,17 +105,31 @@ export async function clientErrorInterceptor<T>({
 }
 
 /**
+ * Reports an error React hit while drawing, once: it is marked, so the window listener skips it
+ * if it also reaches the window, and a second report of the same error is dropped. The page error
+ * boundary and `reactRootOptions` both report through it.
+ */
+export function reportRenderError(
+  error: unknown,
+  reporter: ClientErrorReporter = clientErrors,
+): void {
+  if (typeof error === 'object' && error !== null && reported.has(error)) return;
+  markReported(error);
+  reporter.capture(describeThrown('render', error));
+}
+
+/**
  * The React adapter: createRoot's error callback for a render error no error boundary caught
  * (React then unmounts the page). It reports the error and hands it on to the browser as React
- * would by default, so it still shows in the console.
+ * would by default, so it still shows in the console. A page's own error is caught by the page
+ * error boundary (`components/PageErrorBoundary.tsx`), which reports it and keeps the navigation.
  */
 export function reactRootOptions(
   reporter: ClientErrorReporter = clientErrors,
 ): Pick<RootOptions, 'onUncaughtError'> {
   return {
     onUncaughtError: (error) => {
-      markReported(error);
-      reporter.capture(describeThrown('render', error));
+      reportRenderError(error, reporter);
       if (typeof reportError === 'function') reportError(error);
     },
   };

@@ -89,7 +89,7 @@ engine/
   verify/        verify.ts (entry), media (ffprobe runs, stream durations), durations, stream
                  checks, decode checks, types; testing.ts
   walk/          walk.ts (entry), check-source, already-processed, load-workflow, plugin context,
-                 model diff (what a plugin build hook changed)
+                 model diff (what a plugin build hook changed), types (the walk's results)
   queue/         queue service, scheduler, catch-up, media pass, run hours
   pipeline/      pipeline.ts (entry), core, prepare, plan, encode, output, steps, branches, trace,
                  types; testing.ts (the harness)
