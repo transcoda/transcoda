@@ -14,7 +14,7 @@ import type { JsonValue } from '@transcoda/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { asSession, createToken, login, send } from '../../app/testing/http.ts';
-import { findJobResult, listTrace } from '../../db/repos/jobs/jobs.ts';
+import { findApproval, findJobResult, listTrace } from '../../db/repos/jobs/jobs.ts';
 import { mcpClient } from '../../mcp/testing.ts';
 import { filePort } from '../../nodes/core/common.ts';
 import type { RegisteredNode } from '../../nodes/registry.ts';
@@ -215,6 +215,53 @@ describe('pipeline: plugin finish steps and hooks', () => {
       gate: { savedPercent: 10, minSavingPercent: 50 },
     });
     expect((await stat(file())).size).toBe(1000);
+  });
+
+  it('Waiting: a plugin step behind Approval runs with outcome waiting, the expiry and the job page; a failure is a warning', async () => {
+    await t.deps.engine.stop();
+    await setup({ extra: entries(), hooks: hooksRunner(), publicUrl: 'https://t.example.net' });
+    runImpl = async () => ({ ok: false, message: 'room is closed' });
+    const wf = workflow(
+      mainGraph(
+        [
+          node('in', 'core:input-manual'),
+          toH264(),
+          node('ap', 'core:approval', { expireAfterDays: 2 }),
+          replaceNode(),
+          node('pw', 'example:note', { required: true }),
+        ],
+        [
+          edge('in', 'ev'),
+          edge('ev', 'ap'),
+          edge('ap', 'ro', { from: 'pass' }),
+          edge('ap', 'pw', { from: 'waiting' }),
+        ],
+      ),
+    );
+    const id = await queue(file(), wf);
+    await t.deps.engine.start();
+    await until('spawn', () => spawner.calls.length >= 1);
+    await spawner.complete({ bytes: 600 });
+    await until('waiting step', () => runCalls.length === 1);
+    expect(runCalls[0]).toMatchObject({
+      originalPath: file(),
+      newPath: file(),
+      replacedTo: null,
+      beforeBytes: 1000,
+      afterBytes: 600,
+      outcome: 'waiting',
+      containerChanged: false,
+      gate: null,
+      damage: null,
+      approval: { expiresAt: findApproval(t.db, id)?.expiresAt, reminder: false },
+      jobUrl: `https://t.example.net/jobs/${id}`,
+    });
+    expect(t.deps.engine.approve(id, 'alice')).toBe('ok');
+    const job = await settled(id);
+    expect(job).toMatchObject({ state: 'done', reason: null });
+    // The Waiting step's failure does not make the written job need attention.
+    expect(findJobResult(t.db, id)).toMatchObject({ problems: [], warnings: ['room is closed'] });
+    expect(runCalls).toHaveLength(1);
   });
 
   it('else: a failing plugin step is a warning (required or not) on the kept_original job', async () => {
