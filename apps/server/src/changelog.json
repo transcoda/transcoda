@@ -1,5 +1,55 @@
 [
   {
+    "version": "0.9.0",
+    "date": "2026-11-28",
+    "entries": [
+      {
+        "type": "new",
+        "text": "A new Approval finish step holds a verified result until you approve or reject it on the job page, so nothing is replaced without your OK. Waiting jobs have their own filter on the Jobs page; a result with no answer in time (7 days by default) is rejected and the original kept."
+      },
+      {
+        "type": "new",
+        "text": "Each library has a Damaged files page, linked from the library: every file whose latest check found it damaged, when, and its job. When the library's workflow has a Replace damaged file step (Sonarr or Radarr plugin), a Replace button asks for a new copy."
+      },
+      {
+        "type": "new",
+        "text": "Sonarr and Radarr can start a job the moment they import or upgrade a file: add a webhook in their Connect settings that points at Transcoda, with an API token as the password, and the file is queued at once instead of at the next library check. Only files inside a library are queued. The steps are in the plugins guide."
+      },
+      {
+        "type": "new",
+        "text": "Errors in the web UI are now written to the Transcoda server's log and counted in the metrics (`transcoda_client_errors_total`), so you can see when a page fails. Reports go only to your own server, with file paths, titles and names taken out."
+      },
+      {
+        "type": "improved",
+        "text": "The example compose file in the repository now runs the newest release instead of the unreleased development build. If you copied it earlier and want only releases, set the image tag in your copy to latest or to a version number."
+      },
+      {
+        "type": "improved",
+        "text": "Plugin settings that may be left empty, or that offer a fixed set of choices, now get a normal field instead of a raw JSON box, and a plugin's connection settings can show a field only when another setting needs it. A problem the server finds inside a list setting now shows under that setting."
+      },
+      {
+        "type": "fixed",
+        "text": "When an encode reports damage in a source that starts with frames that cannot be decoded, Transcoda now checks the right part of the source before calling it damaged."
+      },
+      {
+        "type": "fixed",
+        "text": "A job whose size gate wrote only the track changes no longer shows two size changes that seem to contradict each other. The sizes are the file that was written, and the re-encode's percent is marked as the reason it was discarded, on the job page, the run page and the Jobs list."
+      },
+      {
+        "type": "fixed",
+        "text": "Cancel on the New workflow page now goes back to the workflows list instead of a \"Page not found\" screen."
+      },
+      {
+        "type": "fixed",
+        "text": "The Recycle folder page lists files in name order (episode 9 before episode 10), and says \"Deletes on\" for the date a file will be removed instead of \"Deleted on\"."
+      },
+      {
+        "type": "fixed",
+        "text": "Verify no longer calls a healthy source damaged when a read of the output fails for a moment, for example on a busy network share, or when the source starts with frames that cannot be decoded."
+      }
+    ]
+  },
+  {
     "version": "0.8.0",
     "date": "2026-11-27",
     "entries": [
