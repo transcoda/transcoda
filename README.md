@@ -61,6 +61,8 @@ More in [`examples/workflows`](examples/workflows).
 
 The image bundles the server, the web UI and [jellyfin-ffmpeg](https://github.com/jellyfin/jellyfin-ffmpeg). Everything (UI, RPC, REST API) is served on port 8080.
 
+The only official image is `ghcr.io/transcoda/transcoda`; the only official npm package is `@transcoda/sdk`; the code lives in the [`transcoda`](https://github.com/transcoda) organization on GitHub. Anything else using the name is not ours ([`SECURITY.md`](SECURITY.md#official-sources)).
+
 ```yaml
 # docker-compose.yml (full example in docker/docker-compose.yml)
 services:
