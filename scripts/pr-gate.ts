@@ -75,6 +75,7 @@ export interface Pull {
   created_at?: string;
   user: { login: string; type: string } | null;
   head: { sha: string; ref?: string; repo: { full_name: string } | null };
+  base?: { ref: string };
   labels: { name: string }[];
   changed_files: number;
 }
@@ -158,6 +159,7 @@ export function headSeenAt(runs: Run[], pr: Pull): string | null {
 }
 
 export interface Review {
+  id?: number;
   user: { login: string } | null;
   state: string;
   commit_id: string | null;
@@ -419,10 +421,49 @@ async function postStatus(
  * pending, so an evaluation that fails half-way leaves a blocking status, never an earlier success.
  */
 async function gate(call: Api, repo: string, number: number): Promise<void> {
+  // An evaluation started by a review queues by head commit, not by pull request, so it can run
+  // beside one started by the pull request and post after it. After posting, each reads the pull
+  // request again: if its head, base, labels or reviews moved while it worked, it evaluates again,
+  // so the last status posted is never from older inputs.
+  for (let round = 1; ; round++) {
+    const seen = await evaluateOnce(call, repo, number);
+    if (seen === undefined) return;
+    const [pr, reviews] = await Promise.all([
+      json<Pull>(call, `/repos/${repo}/pulls/${number}`),
+      all<Review>(call, `/repos/${repo}/pulls/${number}/reviews`),
+    ]);
+    if (pr.state !== 'open' || inputsKey(pr, reviews) === seen) return;
+    if (round === 3) {
+      // Never leave a verdict from older inputs: block until the next event evaluates again.
+      await postStatus(call, repo, pr.head.sha, {
+        state: 'failure',
+        description: 'the pull request kept changing while it was evaluated; run pr-gate again',
+      });
+      throw new Error(`#${number} kept changing while it was evaluated`);
+    }
+    console.log(`#${number} changed while it was evaluated; evaluating again`);
+  }
+}
+
+/**
+ * What a verdict was read from, apart from the files (a push changes the head) and the review
+ * threads: two evaluations with the same key read the same pull request.
+ */
+export function inputsKey(pr: Pull, reviews: Review[]): string {
+  return JSON.stringify([
+    pr.head.sha,
+    pr.base?.ref ?? null,
+    pr.labels.map((l) => l.name).sort(),
+    reviews.map((r) => [r.id ?? null, r.state, r.commit_id]),
+  ]);
+}
+
+/** One evaluation; returns the key of the inputs it read, or nothing for a closed pull request. */
+async function evaluateOnce(call: Api, repo: string, number: number): Promise<string | undefined> {
   const pr = await json<Pull>(call, `/repos/${repo}/pulls/${number}`);
   if (pr.state !== 'open') {
     console.log(`#${number} is ${pr.state}; nothing to do`);
-    return;
+    return undefined;
   }
   const sha = pr.head.sha;
   await postStatus(call, repo, sha, { state: 'pending', description: 'evaluating' });
@@ -460,6 +501,7 @@ async function gate(call: Api, repo: string, number: number): Promise<void> {
   console.log(`#${number} at ${sha}: ${verdict.state}: ${verdict.description}`);
   console.log(JSON.stringify(facts));
   await postStatus(call, repo, sha, verdict);
+  return inputsKey(pr, reviews);
 }
 
 /**
@@ -481,8 +523,10 @@ export function targets(
     const pr = payload.pull_request as { number?: unknown } | undefined;
     const action = payload.action;
     const changes = payload.changes as { base?: unknown } | undefined;
-    // A push, a reopen (the branch may have moved while it was closed) or a new base.
+    // A push, an open, a reopen (the branch may have moved while it was closed) or a new base:
+    // the same list as the `invalidate` job's condition in pr-gate.yml.
     const pushed =
+      action === 'opened' ||
       action === 'synchronize' ||
       action === 'reopened' ||
       (action === 'edited' && changes?.base !== undefined);
