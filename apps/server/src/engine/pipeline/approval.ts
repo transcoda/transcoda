@@ -9,11 +9,12 @@ import {
   type JobRow,
   parkedBytes,
 } from '../../db/repos/jobs/jobs.ts';
+import { APPROVAL_WAITING_PORT } from '../../nodes/availability.ts';
 import type { ApprovalAction } from '../../nodes/core/approval.ts';
 import { jobProbeOf } from '../media/probe.ts';
 import type { JobControl } from '../queue/scheduler.ts';
 import type { GateBranch } from '../walk/walk.ts';
-import { takeRejected } from './branches.ts';
+import { takeRejected, takeWaiting } from './branches.ts';
 import type { PipelineCore } from './core.ts';
 import { traceFinish } from './trace.ts';
 import { abortPromise, type End, fail, final, type Prepared, Stop } from './types.ts';
@@ -31,15 +32,25 @@ export type ApprovalAnswer =
   | { kind: 'rejected'; by: string }
   | { kind: 'expired' };
 
+/** A waiting job: how to answer it, and its reminder until that has run (or none). */
+interface Waiter {
+  resolve: (answer: ApprovalAnswer) => void;
+  remind: (() => void) | null;
+}
+
 /** The jobs whose results wait for a person now, and the way to answer each (in memory). */
 export class ApprovalDesk {
-  private readonly waiting = new Map<string, (answer: ApprovalAnswer) => void>();
+  private readonly waiting = new Map<string, Waiter>();
 
-  /** The answer for `jobId`; throws Stop when the job is canceled or the server stops first. */
-  async wait(jobId: string, signal: AbortSignal): Promise<ApprovalAnswer> {
+  /**
+   * The answer for `jobId`; throws Stop when the job is canceled or the server stops first. The
+   * job is waiting (answerable) as soon as this is called, before its first await. `remind` runs
+   * at most once, on `remind(jobId)` while the job waits.
+   */
+  async wait(jobId: string, signal: AbortSignal, remind?: () => void): Promise<ApprovalAnswer> {
     const stopped = abortPromise(signal);
     const answered = new Promise<ApprovalAnswer>((resolve) => {
-      this.waiting.set(jobId, resolve);
+      this.waiting.set(jobId, { resolve, remind: remind ?? null });
     });
     try {
       const first = await Promise.race([answered, stopped.promise]);
@@ -53,10 +64,23 @@ export class ApprovalDesk {
 
   /** Answers a waiting job; false when it is not waiting (answered already, or never parked). */
   answer(jobId: string, answer: ApprovalAnswer): boolean {
-    const resolve = this.waiting.get(jobId);
-    if (!resolve) return false;
+    const waiter = this.waiting.get(jobId);
+    if (!waiter) return false;
     this.waiting.delete(jobId);
-    resolve(answer);
+    waiter.resolve(answer);
+    return true;
+  }
+
+  /**
+   * Runs a waiting job's reminder (the steps behind Approval's Waiting, once more); false when the
+   * job does not wait, has no reminder or had it already.
+   */
+  remind(jobId: string): boolean {
+    const waiter = this.waiting.get(jobId);
+    const remind = waiter?.remind ?? null;
+    if (!waiter || remind === null) return false;
+    waiter.remind = null;
+    remind();
     return true;
   }
 }
@@ -66,6 +90,9 @@ const daysText = (n: number): string => `${n} ${n === 1 ? 'day' : 'days'}`;
 /**
  * Parks the verified output and waits for the answer. Approved: the finish steps go on. Rejected
  * or expired: the output is discarded, the steps behind Rejected run and the original is kept.
+ * The notify steps behind Waiting run once the lane is released, while the answer can already
+ * come in, and once more as a reminder a day before the result expires (a wait of more than a
+ * day; see `ApprovalDesk.remind`). The answer is acted on after the steps that are running end.
  * A result that would take the parked results past `TRANSCODA_APPROVAL_MAX_GB` is not parked:
  * the job fails and the original stays. Throws Stop on a cancel (the parked row goes; the
  * pipeline removes the temp dir) or a shutdown (nothing is written; the startup sweep settles it).
@@ -88,11 +115,12 @@ export async function awaitApproval(
     return { kind: 'end', end: fail(final('workflow', why)) };
   }
   const now = core.deps.now();
+  const expiresAt = new Date(now.getTime() + action.expireAfterDays * DAY_MS).toISOString();
   insertApproval(db, {
     jobId: job.id,
     nodeId: action.nodeId,
     parkedAt: now.toISOString(),
-    expiresAt: new Date(now.getTime() + action.expireAfterDays * DAY_MS).toISOString(),
+    expiresAt,
     beforeBytes: p.fp.sizeBytes,
     afterBytes,
     plan: p.plan,
@@ -100,20 +128,40 @@ export async function awaitApproval(
   });
   job = core.update(job, ctl, { reason: WAITING_FOR_APPROVAL });
   const at = { nodeId: action.nodeId, workflowPath: action.workflowPath, source: 'core' } as const;
+  const waits = gate !== undefined && gate.waitingActions.length > 0;
   traceFinish(core, job, ctl, {
     ...at,
-    port: null,
+    port: waits ? APPROVAL_WAITING_PORT : null,
     reason: `Approval: waiting for a person, at most ${daysText(action.expireAfterDays)}`,
   });
   // Nothing runs for the job while it waits: the next file takes its lane.
   ctl.releaseLane?.();
+  // The steps behind Waiting, one run after the other; never rejects.
+  let steps: Promise<void> = Promise.resolve();
+  const runWaiting = (reminder: boolean) => {
+    if (!gate || !waits) return;
+    steps = steps.then(() =>
+      takeWaiting(core, job, ctl, p, gate, action, { expiresAt, reminder }, afterBytes).catch(
+        (err: unknown) => {
+          const text = `Approval\u2019s Waiting: ${err instanceof Error ? err.message : String(err)}`;
+          core.warnNode(job, p, at, text);
+        },
+      ),
+    );
+  };
+  // Waiting from here on (an answer is never lost), and then the steps behind Waiting.
+  const answered = desk.wait(job.id, ctl.signal, () => runWaiting(true));
+  runWaiting(false);
   let answer: ApprovalAnswer;
   try {
-    answer = await desk.wait(job.id, ctl.signal);
+    answer = await answered;
   } catch (err) {
+    await steps;
     if (ctl.stopReason() === 'cancel') deleteApproval(db, job.id);
     throw err;
   }
+  // A reminder or notice still sending finishes first: the answer's steps never overlap it.
+  await steps;
   deleteApproval(db, job.id);
   job = core.update(job, ctl, { reason: null });
   if (answer.kind === 'approved') {

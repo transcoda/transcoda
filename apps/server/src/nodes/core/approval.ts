@@ -1,7 +1,7 @@
 import { type AnyFinishAction, defineNode } from '@transcoda/sdk';
 import type { JsonValue } from '@transcoda/shared';
 import { z } from 'zod';
-import { APPROVAL_TYPE } from '../availability.ts';
+import { APPROVAL_TYPE, APPROVAL_WAITING_PORT } from '../availability.ts';
 import { filePort } from './common.ts';
 
 /** The longest an Approval step waits for an answer. */
@@ -39,7 +39,8 @@ export type EngineFinishAction = AnyFinishAction | ApprovalAction;
  * A finish step that parks the rendered and verified result until a person approves or rejects
  * it on the job page (docs/dev/engine.md, "Approval"). Approved continues the finish steps;
  * Rejected, or no answer in time, discards the result and keeps the original, and runs only the
- * non-writing steps wired to it. Nothing is written while it waits.
+ * non-writing steps wired to it. Nothing is written while it waits. The notify steps wired to
+ * Waiting run once the result is parked, and once more a day before it expires (a reminder).
  */
 export const approval = defineNode({
   type: APPROVAL_TYPE,
@@ -48,13 +49,15 @@ export const approval = defineNode({
   finishPhase: 'gate',
   title: 'Approval',
   description:
-    'Holds the result until a person approves it on the job page. Approved: the finish steps continue. Rejected, or no answer in time: the original is kept.',
+    'Holds the result until a person approves it on the job page. Approved: the finish steps continue. Rejected, or no answer in time: the original is kept. Waiting: notifications that a result waits, and a reminder a day before it expires.',
   icon: 'user-check',
   inputs: [filePort],
-  // The ids are the size gate's, so the walk and validation treat both gates alike.
+  // `pass` and `else` are the size gate's ids, so the walk and validation treat both gates alike.
+  // Waiting (only notify steps) runs while the result waits; the file goes on by the other two.
   outputs: [
     { id: 'pass', label: 'Approved', type: 'file' },
     { id: 'else', label: 'Rejected', type: 'file' },
+    { id: APPROVAL_WAITING_PORT, label: 'Waiting', type: 'file' },
   ],
   settings: ApprovalSettingsSchema,
   async finish(_ctx, { expireAfterDays }) {

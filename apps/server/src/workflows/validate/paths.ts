@@ -14,6 +14,7 @@ import {
 } from '@transcoda/shared';
 import {
   APPROVAL_TYPE,
+  APPROVAL_WAITING_PORT,
   isGateType,
   SIZE_GATE_ELSE_PORT,
   SIZE_GATE_TYPE,
@@ -33,6 +34,14 @@ const ELSE_ONLY_NOTIFY_TEXT =
 
 const REJECTED_ONLY_NOTIFY_TEXT =
   'After Approval\u2019s \u201cRejected\u201d, only notifications and other non-writing finish steps can follow.';
+
+const WAITING_ONLY_NOTIFY_TEXT =
+  'After Approval\u2019s \u201cWaiting\u201d, only notification steps can follow: the result is not written yet.';
+
+/** Approval's Waiting runs while the result waits: only notify-phase finish steps fit there. */
+function notifies(def: AnyNodeDefinition): boolean {
+  return def.kind === 'finish' && def.finishPhase === 'notify';
+}
 
 const DAMAGED_ONLY_NOTIFY_TEXT =
   'After Render\u2019s Damaged, only notifications and other non-writing finish steps can follow.';
@@ -83,12 +92,13 @@ function triggerOf(graph: WorkflowGraph, states: Map<string, NodeState>): NodeIn
  * they neither set the flags nor break the order; a bypassed Render is an error of its own.
  * - FINISH_ORDER: an action after a finish node, or a finish phase after a later one;
  * - ELSE_ONLY_NOTIFY / DAMAGED_ONLY_NOTIFY: a step that renders, gates or writes below `else` or
- *   Damaged;
+ *   Damaged; ELSE_ONLY_NOTIFY also for anything but a notify-phase finish step below Approval's
+ *   Waiting;
  * - RENDER_MISSING (on the finish node), RENDER_TWICE, RENDER_BYPASSED: exactly one running Render
  *   before the finish steps of every path;
  * - DAMAGED_ONLY: a `damagedOnly` finish node on a path that is not below a Damaged output;
  * - NO_WRITE_PATH (warning): a path that ends without a write, on the node where it ends (no file
- *   output connected), except below `else`, Damaged or Already processed's Yes. A node with one
+ *   output connected), except below `else`, Waiting, Damaged or Already processed's Yes. A node with one
  *   output connected and another open is not warned: the open one is a deliberate "nothing to
  *   do" end.
  * Returns the number of expansions.
@@ -129,6 +139,8 @@ export function checkPaths(
     afterElse: boolean;
     /** Below Approval's Rejected (also `afterElse`): its errors name Approval. */
     afterRejected: boolean;
+    /** Below Approval's Waiting: only notify steps, and the path needs no write (a dead end). */
+    afterWaiting: boolean;
     /** Below Render's Damaged: as below `else`; `damagedOnly` nodes belong here only. */
     afterDamaged: boolean;
     /** Below Check source's Damaged: as below Render's, and no Render is needed (or allowed). */
@@ -147,6 +159,7 @@ export function checkPaths(
       rendered: false,
       afterElse: false,
       afterRejected: false,
+      afterWaiting: false,
       afterDamaged: false,
       afterSourceDamaged: false,
       afterProcessed: false,
@@ -155,7 +168,7 @@ export function checkPaths(
   let visits = 0;
   for (let top = stack.pop(); top !== undefined; top = stack.pop()) {
     const { id } = top;
-    const key = `${id}:${flag(top.wrote)}${flag(top.finished)}${flag(top.rendered)}${flag(top.afterElse)}${flag(top.afterRejected)}${flag(top.afterDamaged)}${flag(top.afterSourceDamaged)}${flag(top.afterProcessed)}:${top.rank}`;
+    const key = `${id}:${flag(top.wrote)}${flag(top.finished)}${flag(top.rendered)}${flag(top.afterElse)}${flag(top.afterRejected)}${flag(top.afterWaiting)}${flag(top.afterDamaged)}${flag(top.afterSourceDamaged)}${flag(top.afterProcessed)}:${top.rank}`;
     const n = byId.get(id);
     if (!n || expanded.has(key)) continue;
     expanded.add(key);
@@ -163,7 +176,8 @@ export function checkPaths(
     const def = defOf(states.get(id));
     const name = title(n, def);
     let { wrote, finished, rank, by, rendered } = top;
-    const { afterElse, afterRejected, afterDamaged, afterSourceDamaged, afterProcessed } = top;
+    const { afterElse, afterRejected, afterWaiting, afterDamaged, afterSourceDamaged } = top;
+    const { afterProcessed } = top;
     const isRender = def?.type === RENDER_TYPE;
     if (isRender && n.bypassed === true) {
       report(
@@ -175,7 +189,12 @@ export function checkPaths(
       rendered = true;
     }
     if (def && n.bypassed !== true) {
-      if (afterSourceDamaged && (def.kind !== 'finish' || writesOrGates(def))) {
+      if (afterWaiting && !notifies(def)) {
+        report(
+          `waiting-only-notify:${id}`,
+          error('ELSE_ONLY_NOTIFY', WAITING_ONLY_NOTIFY_TEXT, { nodeId: id }),
+        );
+      } else if (afterSourceDamaged && (def.kind !== 'finish' || writesOrGates(def))) {
         report(
           `source-damaged-only-notify:${id}`,
           error('DAMAGED_ONLY_NOTIFY', SOURCE_DAMAGED_ONLY_NOTIFY_TEXT, { nodeId: id }),
@@ -218,7 +237,8 @@ export function checkPaths(
           error('DAMAGED_ONLY', `${name} can only follow a Damaged output`, { nodeId: id }),
         );
       }
-      if (def.kind !== 'finish' && finished) {
+      // Below Waiting the error above already says what may follow.
+      if (def.kind !== 'finish' && finished && !afterWaiting) {
         report(
           `order-finish:${id}`,
           error(
@@ -263,7 +283,14 @@ export function checkPaths(
     // Only a node with no file output connected ends the path here. An open output beside a
     // connected one ends "nothing to do" on purpose (Check source's OK after Already processed's
     // Yes: the file is fine, nothing to write); an open `else` or Damaged keeps the original.
-    if (connected.length === 0 && !wrote && !afterElse && !afterDamaged && !afterProcessed) {
+    if (
+      connected.length === 0 &&
+      !wrote &&
+      !afterElse &&
+      !afterWaiting &&
+      !afterDamaged &&
+      !afterProcessed
+    ) {
       report(
         `write:${id}`,
         warning('NO_WRITE_PATH', 'this path never writes the result', { nodeId: id }),
@@ -274,6 +301,8 @@ export function checkPaths(
       const branchElse = afterElse || (isGate && port === SIZE_GATE_ELSE_PORT);
       const branchRejected =
         afterRejected || (isGate && def?.type === APPROVAL_TYPE && port === SIZE_GATE_ELSE_PORT);
+      const branchWaiting =
+        afterWaiting || (isGate && def?.type === APPROVAL_TYPE && port === APPROVAL_WAITING_PORT);
       const branchSource =
         afterSourceDamaged || (checksSource && port === CHECK_SOURCE_DAMAGED_PORT);
       const branchDamaged =
@@ -292,6 +321,7 @@ export function checkPaths(
           rendered,
           afterElse: branchElse,
           afterRejected: branchRejected,
+          afterWaiting: branchWaiting,
           afterDamaged: branchDamaged,
           afterSourceDamaged: branchSource,
           afterProcessed: branchProcessed,

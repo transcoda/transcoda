@@ -1275,7 +1275,7 @@
       "version": 1,
       "kind": "finish",
       "title": "Approval",
-      "description": "Holds the result until a person approves it on the job page. Approved: the finish steps continue. Rejected, or no answer in time: the original is kept.",
+      "description": "Holds the result until a person approves it on the job page. Approved: the finish steps continue. Rejected, or no answer in time: the original is kept. Waiting: notifications that a result waits, and a reminder a day before it expires.",
       "icon": "user-check",
       "inputs": [
         {
@@ -1293,6 +1293,11 @@
         {
           "id": "else",
           "label": "Rejected",
+          "type": "file"
+        },
+        {
+          "id": "waiting",
+          "label": "Waiting",
           "type": "file"
         }
       ],
