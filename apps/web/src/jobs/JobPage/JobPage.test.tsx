@@ -265,7 +265,8 @@ describe('JobPage', () => {
       ].join('\n'),
     });
     await open();
-    const notes = screen.getByRole('region', { name: 'Notes from ffmpeg' });
+    // The notes come with the log, which is read after the job.
+    const notes = await screen.findByRole('region', { name: 'Notes from ffmpeg' });
     expect(await within(notes).findByText('2 notes, nothing blocking')).toBeTruthy();
     const cards = within(notes).getAllByRole('listitem');
     expect(cards.map((c) => c.querySelector('.ffmpeg-note-tag')?.textContent)).toEqual([
@@ -523,7 +524,8 @@ describe('JobPage', () => {
       .mockResolvedValueOnce({ log: 'frame=1' })
       .mockResolvedValue({ log: 'frame=1\nframe=2 (done)' });
     await open();
-    const notes = screen.getByRole('region', { name: 'Notes from ffmpeg' });
+    // The notes come with the log, which is read after the job.
+    const notes = await screen.findByRole('region', { name: 'Notes from ffmpeg' });
     expect((await within(notes).findByRole('alert')).textContent).toContain(
       "Couldn't load the log",
     );
@@ -657,7 +659,8 @@ describe('JobPage', () => {
   it("a paused job's node is lit but still, and says paused", async () => {
     mocks.jobs.get.mockResolvedValue(runningJobDetail({ state: 'building', paused: true }));
     await open();
-    const ca = screen.getByTestId('tc-node-ca');
+    // The flow draws its nodes after the page's first render.
+    const ca = await screen.findByTestId('tc-node-ca');
     expect(ca.classList.contains('is-paused')).toBe(true);
     expect(within(ca).getByText('Paused')).toBeTruthy();
     expect(screen.getByText('At: Cover and attachments')).toBeTruthy();
@@ -679,7 +682,8 @@ describe('JobPage', () => {
     // Every fetch answers a new object, as the API does.
     mocks.jobs.get.mockImplementation(async () => jobDetail());
     await open();
-    expect(mocks.workflows.get).toHaveBeenCalledTimes(1);
+    // The sub-workflow is asked for in an effect after the job is drawn.
+    await waitFor(() => expect(mocks.workflows.get).toHaveBeenCalledTimes(1));
     // The next update of the job (here the first connect's refetch) asks again.
     await act(async () => fake.last().push(queueSnapshot));
     await waitFor(() => expect(mocks.workflows.get).toHaveBeenCalledTimes(2));

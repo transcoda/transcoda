@@ -171,8 +171,11 @@ describe('LibraryHealthPage', () => {
   it('lists the damaged files, newest first, with what is wrong, when and a link to the job', async () => {
     open();
     expect(await screen.findByRole('heading', { level: 1, name: 'Damaged files' })).toBeTruthy();
-    expect(mocks.libraries.files).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'l1', damaged: true, sort: 'lastRun', desc: true }),
+    // The files are asked for once the library has loaded, after the heading shows.
+    await waitFor(() =>
+      expect(mocks.libraries.files).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'l1', damaged: true, sort: 'lastRun', desc: true }),
+      ),
     );
     const table = await screen.findByRole('table', { name: 'Damaged files' });
     const rows = within(table).getAllByRole('row').slice(1);

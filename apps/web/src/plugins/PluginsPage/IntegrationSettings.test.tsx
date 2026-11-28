@@ -383,8 +383,9 @@ describe('IntegrationSettings', () => {
     });
     fireEvent.click(saveButton());
     await waitFor(() => expect(mocks.plugins.settingsSave).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(saveButton().disabled).toBe(true));
-    expect(screen.getByText('No changes to save')).toBeTruthy();
+    // Save is disabled while the save runs too: wait for the saved answer to be drawn.
+    expect(await screen.findByText('No changes to save')).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
   });
 
   it('a test result whose message already names the version shows it once', async () => {

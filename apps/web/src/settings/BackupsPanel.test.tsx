@@ -95,9 +95,10 @@ describe('BackupsPanel', () => {
     render(<BackupsPanel />);
     const backUp = await screen.findByRole('button', { name: 'Back up now' });
     expect(backUp.className).toContain('btn-secondary');
-    expect(screen.getByRole('link', { name: `Download ${build.name}` }).className).toContain(
-      'btn-secondary',
-    );
+    // The button shows at once; the backups (and their links) come with the list's answer.
+    expect(
+      (await screen.findByRole('link', { name: `Download ${build.name}` })).className,
+    ).toContain('btn-secondary');
     expect(document.querySelector('.btn-ink-outline')).toBeNull();
   });
 

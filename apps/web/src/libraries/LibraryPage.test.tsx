@@ -126,6 +126,15 @@ async function renderPage(path = '/libraries/l1') {
   return view;
 }
 
+/**
+ * The titles mount with the heading and subscribe to the events in the same effects that ask for
+ * their first page. The first queue snapshot reloads only the views subscribed before it, so wait
+ * for that request before pushing it.
+ */
+async function titlesListening() {
+  await waitFor(() => expect(mocks.libraries.titles).toHaveBeenCalled());
+}
+
 async function push(e: EngineEvent) {
   await act(async () => fake.last().push(e));
 }
@@ -207,6 +216,7 @@ describe('LibraryPage', () => {
   it('refetches on a job.changed of this library and not of another', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     await renderPage();
+    await titlesListening();
     // The first connect reloads the list once (the page was fetched before the stream was up).
     await push(queueSnapshot);
     await waitFor(() => expect(mocks.libraries.titles.mock.calls.length).toBeGreaterThan(1));
@@ -225,6 +235,7 @@ describe('LibraryPage', () => {
   it('refetches on a library.changed of this library (media filled) and not of another', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     await renderPage();
+    await titlesListening();
     await push(queueSnapshot);
     await waitFor(() => expect(mocks.libraries.titles.mock.calls.length).toBeGreaterThan(1));
     await act(() => vi.advanceTimersByTimeAsync(REFETCH_COALESCE_MS));
@@ -242,6 +253,7 @@ describe('LibraryPage', () => {
   it('a progress-only job.changed does not refetch; a state change does', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     await renderPage();
+    await titlesListening();
     await push(queueSnapshot);
     await waitFor(() => expect(mocks.libraries.titles.mock.calls.length).toBeGreaterThan(1));
     await push(jobChanged('j1'));
@@ -266,6 +278,7 @@ describe('LibraryPage', () => {
   it('pausing or resuming a job refetches; progress while paused does not', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     await renderPage();
+    await titlesListening();
     await push(queueSnapshot);
     await waitFor(() => expect(mocks.libraries.titles.mock.calls.length).toBeGreaterThan(1));
     await push(jobChanged('j1'));
@@ -407,21 +420,22 @@ describe('LibraryPage', () => {
         expect.objectContaining({ sort: 'size', desc: false, offset: 0 }),
       ),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    // The pager comes back with the answer for the new sort.
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     await waitFor(() =>
       expect(mocks.libraries.files).toHaveBeenLastCalledWith(
         expect.objectContaining({ sort: 'size', offset: 100 }),
       ),
     );
-    // A new sort starts again at the first page.
-    fireEvent.click(screen.getByRole('button', { name: 'Size' }));
+    // A new sort starts again at the first page (the header, too, is back with the answer).
+    fireEvent.click(await screen.findByRole('button', { name: 'Size' }));
     await waitFor(() =>
       expect(mocks.libraries.files).toHaveBeenLastCalledWith(
         expect.objectContaining({ sort: 'size', desc: true, offset: 0 }),
       ),
     );
     // So does a search, and the search stays applied.
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     await waitFor(() =>
       expect(mocks.libraries.files).toHaveBeenLastCalledWith(
         expect.objectContaining({ offset: 100 }),

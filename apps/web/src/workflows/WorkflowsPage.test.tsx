@@ -703,7 +703,8 @@ describe('WorkflowsPage', () => {
       'Could not rename Movies: Could not reach the server',
     );
     await waitFor(() => expect(input.disabled).toBe(false));
-    expect(document.activeElement).toBe(input);
+    // Focus comes back in an effect after the input is enabled again.
+    await waitFor(() => expect(document.activeElement).toBe(input));
     expect(input.value).toBe('Films');
     expect(mocks.list).toHaveBeenCalledTimes(1);
   });
@@ -968,7 +969,10 @@ describe('WorkflowsPage', () => {
       await screen.findByRole('button', { name: 'Not active: activate v7 of TV cleanup' }),
     );
     const dialog = await screen.findByRole('dialog', { name: /Activate/ });
-    fireEvent.click(within(dialog).getByRole('button', { name: /^Activate/ }));
+    // Activate stays disabled until the dialog's own check has answered.
+    const activate = within(dialog).getByRole('button', { name: /^Activate/ }) as HTMLButtonElement;
+    await waitFor(() => expect(activate.disabled).toBe(false));
+    fireEvent.click(activate);
     expect(mocks.activate).toHaveBeenCalledWith({ id: 'w1', version: 7, confirm: true });
     await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(within(rowOf('TV cleanup')).getByText('Active v7')).toBeTruthy());
