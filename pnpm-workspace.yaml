@@ -4,3 +4,7 @@ packages:
 allowBuilds:
   esbuild: false
   better-sqlite3: false
+# A new version of any npm package must be 3 days old before pnpm installs it (resolving or
+# updating the lockfile), the same wait Renovate keeps. Our own packages are not affected: the SDK
+# is a workspace package here and @transcoda/dev-config comes from git, not from npm.
+minimumReleaseAge: 4320
