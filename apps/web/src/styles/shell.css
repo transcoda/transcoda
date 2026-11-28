@@ -138,6 +138,45 @@
   box-shadow: var(--focus-ring);
 }
 
+/* The "What's new" entry after an update: the activity button's pill, with the accent-tinted
+   sparkles of the About update notice. Icon only on a phone. */
+.whats-new-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-ui);
+  cursor: pointer;
+}
+
+.whats-new-button.is-phone {
+  justify-content: center;
+  padding: 0;
+}
+
+.whats-new-button .icon {
+  flex: none;
+  color: var(--accent-text);
+}
+
+@media (hover: hover) {
+  .whats-new-button:hover {
+    background: var(--raised);
+  }
+}
+
+.whats-new-button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .activity-ring {
   flex: none;
   fill: none;
@@ -331,6 +370,14 @@
     margin-left: auto;
   }
   .activity.is-phone + .topbar-menu {
+    margin-left: 0;
+  }
+  .whats-new-button.is-phone {
+    margin-left: auto;
+  }
+  /* `~`: the entry's closed dialog sits between it and the next item. */
+  .whats-new-button.is-phone ~ .activity.is-phone,
+  .whats-new-button.is-phone ~ .topbar-menu {
     margin-left: 0;
   }
 }

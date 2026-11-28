@@ -10,6 +10,7 @@ import {
   pruneBackups,
 } from '../../db/backup.ts';
 import { schemaVersion } from '../../db/migrate.ts';
+import { markWhatsNewSeen, whatsNewFor } from '../../system/whats-new.ts';
 import type { AppDeps } from '../context.ts';
 import { os, requireHumanSessionWith, requireScope } from '../middleware.ts';
 
@@ -45,6 +46,19 @@ export const status = os.system.status
 export const update = os.system.update
   .use(requireScope('read'))
   .handler(({ context }) => context.deps.appUpdate.status());
+
+export const whatsNew = os.system.whatsNew.get
+  .use(requireScope('read'))
+  .handler(({ context }) =>
+    whatsNewFor(context.deps.db, context.auth.user.id, context.deps.version),
+  );
+
+// Which notes a person has seen is their own UI state: a session only, never an API token.
+export const whatsNewSeen = os.system.whatsNew.seen
+  .use(requireHumanSessionWith('Release notes are marked seen in the UI'))
+  .handler(({ context }) =>
+    markWhatsNewSeen(context.deps.db, context.auth.user.id, context.deps.version),
+  );
 
 // Parsed once per app: the file is part of the build. A missing or unreadable file is not
 // remembered, so `pnpm licences` during development is picked up without a restart.

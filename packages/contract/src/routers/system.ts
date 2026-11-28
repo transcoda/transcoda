@@ -11,6 +11,7 @@ import {
   HealthInputSchema,
   HealthOutputSchema,
   StatusOutputSchema,
+  WhatsNewOutputSchema,
 } from '../schemas/system.ts';
 
 export const system = {
@@ -62,6 +63,27 @@ export const system = {
     })
     .errors(authedErrors)
     .output(AppUpdateOutputSchema),
+  whatsNew: {
+    get: oc
+      .route({
+        method: 'GET',
+        path: '/system/whats-new',
+        tags: ['system'],
+        summary: "The running version's release notes, and how many are new to you",
+      })
+      .errors(authedErrors)
+      .output(WhatsNewOutputSchema),
+    /** A person's browser session only: marks the running version's notes as seen. */
+    seen: oc
+      .route({
+        method: 'POST',
+        path: '/system/whats-new/seen',
+        tags: ['system'],
+        summary: "Mark the running version's release notes as seen (session only)",
+      })
+      .errors(mutationErrors)
+      .output(WhatsNewOutputSchema),
+  },
   licences: oc
     .route({
       method: 'GET',

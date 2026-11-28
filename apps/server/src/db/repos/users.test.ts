@@ -3,7 +3,14 @@ import type { Database } from '../open.ts';
 import { createTestDb } from '../testing.ts';
 import { findSession, insertSession } from './sessions.ts';
 import { findTokenByHash, insertToken } from './tokens.ts';
-import { countUsers, createUser, findUserById, findUserByUsername } from './users.ts';
+import {
+  countUsers,
+  createUser,
+  findUserById,
+  findUserByUsername,
+  getSeenVersion,
+  setSeenVersion,
+} from './users.ts';
 
 const now = new Date('2026-01-01T00:00:00.000Z');
 const later = (ms: number) => new Date(now.getTime() + ms).toISOString();
@@ -52,5 +59,15 @@ describe('users', () => {
     db.prepare('DELETE FROM users WHERE id = ?').run(u.id);
     expect(findSession(db, 's1')).toBeNull();
     expect(findTokenByHash(db, 'th')).toBeNull();
+  });
+
+  it('keeps the seen version per person; unset reads null', () => {
+    const a = createUser(db, { username: 'a', passwordHash: 'h' }, now);
+    const b = createUser(db, { username: 'b', passwordHash: 'h' }, now);
+    expect(getSeenVersion(db, a.id)).toBeNull();
+    setSeenVersion(db, a.id, '0.10.0');
+    expect(getSeenVersion(db, a.id)).toBe('0.10.0');
+    expect(getSeenVersion(db, b.id)).toBeNull();
+    expect(getSeenVersion(db, 'nobody')).toBeNull();
   });
 });
