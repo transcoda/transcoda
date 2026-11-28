@@ -114,6 +114,15 @@ export function labelAdded(
   return { at: added.created_at, by: added.actor?.login ?? '', bot: added.actor?.type !== 'User' };
 }
 
+/**
+ * Whether a push run should remove the label: only when the label was added no later than the push
+ * that started the run. A run that starts late (behind other runs) must not remove a label a
+ * maintainer added after a newer push.
+ */
+export function labelPredatesPush(added: { at: string } | null, pushedAt: string): boolean {
+  return added !== null && Date.parse(added.at) <= Date.parse(pushedAt);
+}
+
 export interface Run {
   display_title: string;
   created_at: string;
@@ -368,20 +377,55 @@ async function maintainer(call: Api, repo: string, login: string): Promise<boole
   return MAINTAINER_PERMISSIONS.includes(body.permission ?? '');
 }
 
-/** Evaluates one pull request and posts the status on its head commit. */
-async function gate(call: Api, repo: string, number: number, removeLabel: boolean): Promise<void> {
-  if (removeLabel) {
-    const res = await call(`/repos/${repo}/issues/${number}/labels/${LABEL}`, { method: 'DELETE' });
-    if (!res.ok && res.status !== 404)
-      throw new Error(`removing ${LABEL}: ${res.status} ${await res.text()}`);
-    if (res.ok) console.log(`#${number}: removed ${LABEL} after a push`);
+/**
+ * After a push (or an open, reopen or new base): removes the label when it was added no later
+ * than the push that started this run (`runId`, created by GitHub when the event happened).
+ */
+async function invalidate(call: Api, repo: string, number: number, runId: string): Promise<void> {
+  const [pr, events, run] = await Promise.all([
+    json<Pull>(call, `/repos/${repo}/pulls/${number}`),
+    all<IssueEvent>(call, `/repos/${repo}/issues/${number}/events`),
+    json<{ created_at: string }>(call, `/repos/${repo}/actions/runs/${encodeURIComponent(runId)}`),
+  ]);
+  const added = labelAdded(pr, events);
+  if (!added) return;
+  if (!labelPredatesPush(added, run.created_at)) {
+    console.log(
+      `#${number}: kept ${LABEL}, added at ${added.at}, after this push (${run.created_at})`,
+    );
+    return;
   }
+  const res = await call(`/repos/${repo}/issues/${number}/labels/${LABEL}`, { method: 'DELETE' });
+  if (!res.ok && res.status !== 404)
+    throw new Error(`removing ${LABEL}: ${res.status} ${await res.text()}`);
+  if (res.ok) console.log(`#${number}: removed ${LABEL} after a push`);
+}
+
+async function postStatus(
+  call: Api,
+  repo: string,
+  sha: string,
+  verdict: Verdict | { state: 'pending'; description: string },
+): Promise<void> {
+  const res = await call(`/repos/${repo}/statuses/${sha}`, {
+    method: 'POST',
+    body: { state: verdict.state, context: CONTEXT, description: verdict.description },
+  });
+  if (!res.ok) throw new Error(`posting the status: ${res.status} ${await res.text()}`);
+}
+
+/**
+ * Evaluates one pull request and posts the status on its head commit. It first marks the status
+ * pending, so an evaluation that fails half-way leaves a blocking status, never an earlier success.
+ */
+async function gate(call: Api, repo: string, number: number): Promise<void> {
   const pr = await json<Pull>(call, `/repos/${repo}/pulls/${number}`);
   if (pr.state !== 'open') {
     console.log(`#${number} is ${pr.state}; nothing to do`);
     return;
   }
   const sha = pr.head.sha;
+  await postStatus(call, repo, sha, { state: 'pending', description: 'evaluating' });
   // The pull request's own pr-gate runs: on its head branch, since it was opened.
   const runsQuery = new URLSearchParams({ event: 'pull_request_target' });
   if (pr.head.ref) runsQuery.set('branch', pr.head.ref);
@@ -415,11 +459,7 @@ async function gate(call: Api, repo: string, number: number, removeLabel: boolea
   const verdict = decide(facts);
   console.log(`#${number} at ${sha}: ${verdict.state}: ${verdict.description}`);
   console.log(JSON.stringify(facts));
-  const res = await call(`/repos/${repo}/statuses/${sha}`, {
-    method: 'POST',
-    body: { state: verdict.state, context: CONTEXT, description: verdict.description },
-  });
-  if (!res.ok) throw new Error(`posting the status: ${res.status} ${await res.text()}`);
+  await postStatus(call, repo, sha, verdict);
 }
 
 /**
@@ -460,8 +500,15 @@ export function targets(
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, PR_NUMBER } =
-    process.env;
+  const {
+    GITHUB_TOKEN,
+    GITHUB_REPOSITORY,
+    GITHUB_EVENT_NAME,
+    GITHUB_EVENT_PATH,
+    GITHUB_RUN_ID,
+    PR_NUMBER,
+    GATE_STEP,
+  } = process.env;
   if (!GITHUB_TOKEN || !GITHUB_REPOSITORY || !GITHUB_EVENT_NAME || !GITHUB_EVENT_PATH) {
     throw new Error(
       'run in GitHub Actions: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_EVENT_NAME and GITHUB_EVENT_PATH',
@@ -477,5 +524,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     numbers = open.filter((p) => p.head.sha === t.headSha).map((p) => p.number);
     if (numbers.length === 0) console.log(`no open pull request has head ${t.headSha}`);
   }
-  for (const n of numbers) await gate(call, GITHUB_REPOSITORY, n, t.removeLabel);
+  // Two steps, two jobs in pr-gate.yml: `invalidate` (push runs only, never queued behind
+  // anything) and `evaluate` (one at a time per pull request).
+  if (GATE_STEP === 'invalidate') {
+    if (!t.removeLabel || !GITHUB_RUN_ID) throw new Error('invalidate runs only for a push event');
+    for (const n of numbers) await invalidate(call, GITHUB_REPOSITORY, n, GITHUB_RUN_ID);
+  } else {
+    for (const n of numbers) await gate(call, GITHUB_REPOSITORY, n);
+  }
 }

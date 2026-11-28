@@ -36,31 +36,63 @@ on:
 
 permissions: {}
 
-# One queue per pull request, except for a push (or an open, reopen or new base): GitHub keeps one
-# pending run per group and cancels the older one, and a cancelled push run would leave the label
-# on. A push run gets a group of its own, so a later label or edit event cannot displace it.
-concurrency:
-  group: >-
-    ${{ (contains(fromJSON('["opened", "reopened", "synchronize"]'), github.event.action)
-    || (github.event.action == 'edited' && github.event.changes.base))
-    && format('pr-gate-push-{0}', github.run_id)
-    || format('pr-gate-{0}', github.event.pull_request.number || github.event.workflow_run.head_sha || inputs.pr) }}
-  cancel-in-progress: false
-
 jobs:
-  # Not named pr-gate: this job's own check run would then share the status's name, and a
-  # required `pr-gate` check could be met by the job finishing rather than by the verdict.
-  evaluate:
+  # After a push (or an open, reopen or new base): remove the label, unless a maintainer added it
+  # after this push. A job with no concurrency group, so nothing can cancel it while it waits: a
+  # group keeps one pending run and cancels the one before, and a cancelled removal would leave
+  # the label on.
+  invalidate:
     if: >-
-      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') &&
-      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request_review')
+      github.event_name == 'pull_request_target' &&
+      (contains(fromJSON('["opened", "reopened", "synchronize"]'), github.event.action) ||
+      (github.event.action == 'edited' && github.event.changes.base))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       # main's copy of the script.
       contents: read
-      # Remove the label after a push; read the pull request, its files and reviews.
+      # Remove the label; read the pull request.
       pull-requests: write
+      # Read when the label was added.
+      issues: read
+      # Read this run: when the push happened.
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Remove the label after a push
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GATE_STEP: invalidate
+        run: node scripts/pr-gate.ts
+
+  # Not named pr-gate: this job's own check run would then share the status's name, and a
+  # required `pr-gate` check could be met by the job finishing rather than by the verdict.
+  # One evaluation at a time per pull request, so an older one can never post its status after a
+  # newer one. A newer pending evaluation may replace an older pending one: it reads everything
+  # afresh, later.
+  evaluate:
+    needs: invalidate
+    if: >-
+      always() && needs.invalidate.result != 'failure' && needs.invalidate.result != 'cancelled' &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request_review')
+    concurrency:
+      group: pr-gate-${{ github.event.pull_request.number || github.event.workflow_run.head_sha || inputs.pr }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # main's copy of the script.
+      contents: read
+      # Read the pull request, its files and reviews (GraphQL: its review threads).
+      pull-requests: read
       # Read when the label was added.
       issues: read
       # Read this workflow's runs for the pull request: when its head commit was pushed.

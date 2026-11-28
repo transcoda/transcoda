@@ -11,6 +11,7 @@ import {
   type IssueEvent,
   LABEL,
   labelAdded,
+  labelPredatesPush,
   OWNER,
   PUSH_TITLE,
   type Pull,
@@ -395,6 +396,16 @@ describe('labelAdded', () => {
   });
 });
 
+describe('labelPredatesPush', () => {
+  it('removes only a label added no later than the push that started the run', () => {
+    expect(labelPredatesPush({ at: BEFORE }, PUSHED)).toBe(true);
+    expect(labelPredatesPush({ at: PUSHED }, PUSHED)).toBe(true);
+    // A run that starts late must not remove a label added after a newer push.
+    expect(labelPredatesPush({ at: AFTER }, PUSHED)).toBe(false);
+    expect(labelPredatesPush(null, PUSHED)).toBe(false);
+  });
+});
+
 describe('headSeenAt', () => {
   const pr: Pull = {
     number: 7,
@@ -465,6 +476,13 @@ describe('headSeenAt', () => {
     );
     expect(workflow).toContain("format('PR gate #{0} {1}', github.event.pull_request.number,");
     expect(workflow).toContain("github.event.changes.base && 'base' || github.event.action");
+    // The label removal never waits in a concurrency group; evaluations queue per pull request.
+    const invalidate = workflow.slice(
+      workflow.indexOf('  invalidate:'),
+      workflow.indexOf('  evaluate:'),
+    );
+    expect(invalidate).not.toContain('concurrency');
+    expect(workflow).toContain('group: pr-gate-${{ github.event.pull_request.number');
     for (const action of ['opened', 'reopened', 'synchronize', 'base']) {
       expect(PUSH_TITLE.test(`PR gate #12 ${action}`), action).toBe(true);
     }
