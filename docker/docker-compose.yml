@@ -1,6 +1,8 @@
 services:
   transcoda:
-    image: ${IMAGE:-ghcr.io/transcoda/transcoda:main}
+    # The newest release. `main` is the newest unreleased build, for testing only; pin a version
+    # (0.8.0) or a digest (@sha256:..., named in each release's notes) to choose when you update.
+    image: ${IMAGE:-ghcr.io/transcoda/transcoda:latest}
     container_name: transcoda
     ports:
       - "8080:8080"

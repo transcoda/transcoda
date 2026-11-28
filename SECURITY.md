@@ -10,6 +10,16 @@ Useful to include: the Transcoda version (Settings → About), what an attacker 
 
 Fixes go into the newest release only: update to the latest `0.x` release to get them. Security fixes ship as a patch release as soon as they are ready (see [`docs/releasing.md`](docs/releasing.md)).
 
+## Official sources
+
+Transcoda is published only through:
+
+- the container image `ghcr.io/transcoda/transcoda`;
+- the plugin SDK `@transcoda/sdk` on npm;
+- the GitHub organization [`transcoda`](https://github.com/transcoda) (this repository, [transcoda-plugins](https://github.com/transcoda/transcoda-plugins) with the signed plugin catalog, and [.github](https://github.com/transcoda/.github)).
+
+Images on Docker Hub or other registries, npm packages under other names or scopes, and forks are not ours, even when they carry the name. Report one that pretends to be official through private vulnerability reporting (above).
+
 ## Verifying the image
 
 Every image in `ghcr.io/transcoda/transcoda` built by this repository's Docker workflow has a signed build provenance (which commit and workflow built it) and an SBOM, both signed keylessly through Sigstore with the workflow's identity and stored next to the image:
