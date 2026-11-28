@@ -7,7 +7,7 @@ import { approval, approvalActionOf } from './approval.ts';
 import { decideCtx, finish } from './testing.ts';
 
 describe('approval node', () => {
-  it('is a gate-phase finish step whose file leaves by Approved (pass) or Rejected (else)', () => {
+  it('is a gate-phase finish step whose file leaves by Approved (pass) or Rejected (else), with Waiting for notifications', () => {
     expect(approval).toMatchObject({
       type: APPROVAL_TYPE,
       kind: 'finish',
@@ -17,6 +17,7 @@ describe('approval node', () => {
     expect(approval.outputs.map((p) => [p.id, p.label])).toEqual([
       ['pass', 'Approved'],
       ['else', 'Rejected'],
+      ['waiting', 'Waiting'],
     ]);
     expect(nodeMetadata(approval).finishPhase).toBe('gate');
   });

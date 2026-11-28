@@ -146,7 +146,9 @@ export type NextRule =
  * What may follow output `port` of node `nodeId`: the path past it as the validator walks it
  * (`finishPathAfter`, from @transcoda/shared, which a server test checks against validate.ts
  * `checkPaths`). After a finish node only finish nodes of the same or a later phase, so after a
- * gate's Yes another gate or Approval too; after a gate's No only the non-writing phases; Render
+ * gate's Yes another gate or Approval too; after a gate's No only the non-writing phases; after
+ * Approval's Waiting only the notify phase (the phase-less exclusion below covers its rule that
+ * only a step that declares the notify phase fits there); Render
  * never comes after a finish node. A bypassed node runs no hook, so it counts as not a finish
  * node. After a Damaged output (Render's or Check source's) and the finish steps on that side:
  * only non-writing phases, `damagedOnly` nodes included. Anything else: `{ kind: 'any' }`.

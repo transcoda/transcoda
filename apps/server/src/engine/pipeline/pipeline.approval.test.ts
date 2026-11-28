@@ -188,6 +188,172 @@ describe('pipeline: approval', () => {
     expect((await stat(file())).size).toBe(1000);
   });
 
+  describe('Waiting', () => {
+    const WAITING_URL = 'https://hooks.example.com/waiting';
+    /** in → ev → ap; ap.pass → ro; ap.waiting → a notify. */
+    const withWaiting = (expireAfterDays = 7) =>
+      mainGraph(
+        [
+          node('in', 'core:input-manual'),
+          toH264(),
+          approval(expireAfterDays),
+          replaceNode(),
+          node('wn', 'core:notify-webhook', { url: WAITING_URL, method: 'POST' }),
+        ],
+        [
+          edge('in', 'ev'),
+          edge('ev', 'ap'),
+          edge('ap', 'ro', { from: 'pass' }),
+          edge('ap', 'wn', { from: 'waiting' }),
+        ],
+      );
+    const waitingCalls = () =>
+      fetchMock.mock.calls
+        .filter((c) => String((c as unknown[])[0]) === WAITING_URL)
+        .map((c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)));
+
+    it('runs its notify steps once the result is parked, without the lane; Approve goes on as usual', async () => {
+      const id = await parked(workflow(withWaiting()));
+      await until('waiting notify', () => waitingCalls().length === 1);
+      expect(waitingCalls()[0]).toEqual({
+        jobId: id,
+        runId: expect.any(String),
+        path: file(),
+        workflowId: expect.any(String),
+        workflowVersion: expect.any(Number),
+        outcome: 'waiting_for_approval',
+        beforeBytes: 1000,
+        afterBytes: 600,
+        replacedTo: null,
+        approval: { expiresAt: '2026-01-08T00:00:00.000Z', reminder: false },
+      });
+      expect(row(id)).toMatchObject({ state: 'verifying', reason: 'waiting for approval' });
+      expect(t.deps.engine.scheduler.status().lanes).toEqual({ encode: null, quick: null });
+      expect((await stat(file())).size).toBe(1000);
+      expect(traceOf(id, 'ap').at(-1)).toEqual([
+        'waiting',
+        'Approval: waiting for a person, at most 7 days',
+      ]);
+      // The walk takes Waiting to its steps and comes back to the Approval.
+      expect(row(id).walkPath?.map((s) => [s.nodeId, s.port])).toEqual([
+        ['in', 'file'],
+        ['ev', 'file'],
+        ['render-1', 'done'],
+        ['ap', 'waiting'],
+        ['wn', 'file'],
+        ['ap', 'pass'],
+        ['ro', 'file'],
+      ]);
+
+      expect(t.deps.engine.approve(id, 'alice')).toBe('ok');
+      const job = await settled(id);
+      expect(job).toMatchObject({ state: 'done', reason: null });
+      expect((await stat(file())).size).toBe(600);
+      expect(waitingCalls()).toHaveLength(1);
+    });
+
+    it('an answer while the steps still run is not lost: it is acted on once they end', async () => {
+      let release: () => void = () => {};
+      fetchMock.mockImplementation(async (url: unknown) => {
+        if (String(url) === WAITING_URL) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        return new Response('ok');
+      });
+      const id = await parked(workflow(withWaiting()));
+      await until('waiting notify', () => waitingCalls().length === 1);
+      expect(t.deps.engine.approve(id, 'alice')).toBe('ok');
+      // Still sending: nothing is written yet.
+      await new Promise((r) => setTimeout(r, 20));
+      expect((await stat(file())).size).toBe(1000);
+      release();
+      const job = await settled(id);
+      expect(job).toMatchObject({ state: 'done', reason: null });
+      expect((await stat(file())).size).toBe(600);
+    });
+
+    it('a step that fails is a warning: the job keeps waiting, then Reject runs as usual', async () => {
+      fetchMock.mockImplementation(async (url: unknown) =>
+        String(url) === WAITING_URL ? new Response('no', { status: 500 }) : new Response('ok'),
+      );
+      const id = await parked(workflow(withWaiting()));
+      await until('waiting notify', () => waitingCalls().length === 1);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(row(id)).toMatchObject({ state: 'verifying', reason: 'waiting for approval' });
+      expect(findApproval(t.db, id)).not.toBeNull();
+      expect(t.deps.engine.reject(id, 'alice')).toBe('ok');
+      const job = await settled(id);
+      expect(job).toMatchObject({ state: 'kept_original', reason: 'rejected by alice' });
+      expect(findJobResult(t.db, id)?.warnings).toEqual([
+        'notify https://hooks.example.com/… answered 500',
+      ]);
+      // Rejected leaves from the Approval the walk came back to.
+      expect(row(id).walkPath?.map((s) => [s.nodeId, s.port])).toEqual([
+        ['in', 'file'],
+        ['ev', 'file'],
+        ['render-1', 'done'],
+        ['ap', 'waiting'],
+        ['wn', 'file'],
+        ['ap', 'else'],
+      ]);
+    });
+
+    it('reminds once, a day before the result expires; never after the answer', async () => {
+      const id = await parked(workflow(withWaiting(3)));
+      await until('waiting notify', () => waitingCalls().length === 1);
+      t.clock.advance(2 * 24 * 3_600_000 - 1);
+      expect(t.deps.engine.expireApprovals()).toBe(0);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(waitingCalls()).toHaveLength(1);
+      t.clock.advance(1);
+      t.deps.engine.expireApprovals();
+      await until('reminder', () => waitingCalls().length === 2);
+      expect(waitingCalls()[1]).toMatchObject({
+        outcome: 'waiting_for_approval',
+        approval: { expiresAt: '2026-01-04T00:00:00.000Z', reminder: true },
+      });
+      t.clock.advance(3_600_000);
+      t.deps.engine.expireApprovals();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(waitingCalls()).toHaveLength(2);
+      expect(row(id).state).toBe('verifying');
+
+      expect(t.deps.engine.approve(id, 'alice')).toBe('ok');
+      await settled(id);
+      t.clock.advance(3_600_000);
+      expect(t.deps.engine.expireApprovals()).toBe(0);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(waitingCalls()).toHaveLength(2);
+    });
+
+    it('no reminder for a one-day wait, nor after a cancel; expiry still rejects', async () => {
+      const id = await parked(workflow(withWaiting(1)));
+      await until('waiting notify', () => waitingCalls().length === 1);
+      t.clock.advance(3_600_000);
+      t.deps.engine.expireApprovals();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(waitingCalls()).toHaveLength(1);
+      t.clock.advance(23 * 3_600_000);
+      expect(t.deps.engine.expireApprovals()).toBe(1);
+      expect(await settled(id)).toMatchObject({ state: 'kept_original' });
+      expect(waitingCalls()).toHaveLength(1);
+
+      const second = await queue(file(), workflow(withWaiting(3)));
+      await until('spawn', () => spawner.calls.length >= 2);
+      await spawner.complete({ bytes: 600 });
+      await until('parked', () => findApproval(t.db, second) !== null);
+      await until('waiting notify', () => waitingCalls().length === 2);
+      expect(t.deps.engine.scheduler.cancelJob(second)).toBe('ok');
+      expect((await settled(second)).state).toBe('cancelled');
+      t.clock.advance(2 * 24 * 3_600_000);
+      t.deps.engine.expireApprovals();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(waitingCalls()).toHaveLength(2);
+    });
+  });
+
   describe('a restart while it waits', () => {
     let t2: TestApp | null = null;
     afterEach(async () => {

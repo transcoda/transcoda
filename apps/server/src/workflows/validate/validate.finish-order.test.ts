@@ -79,6 +79,7 @@ describe('the "+" search offer matches the validator', () => {
         ['core:size-gate', 'else'],
         ['core:approval', 'pass'],
         ['core:approval', 'else'],
+        ['core:approval', 'waiting'],
         [RENDER_TYPE, 'done'],
       ]),
     );

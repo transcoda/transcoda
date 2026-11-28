@@ -304,6 +304,79 @@ describe('validateWorkflow', () => {
         ]);
       });
 
+      const WAITING_TEXT =
+        'After Approval\u2019s \u201cWaiting\u201d, only notification steps can follow: the result is not written yet.';
+      const waitingTo = (id: string) => edge('ap', id, { from: 'waiting' });
+      const waitingPhase = (phase: FinishPhase) =>
+        defineNode({
+          type: `test:waiting-${phase}`,
+          version: 1,
+          kind: 'finish',
+          finishPhase: phase,
+          title: `Waiting ${phase}`,
+          description: 'd',
+          icon: 'x',
+          inputs: [filePort],
+          outputs: [filePort],
+          settings: z.object({}),
+        });
+
+      it('Waiting → notify steps is valid, warns of no path that never writes, and may stay open', () => {
+        const nw = node('nw', 'core:notify-webhook', { url: 'https://example.test/hook' });
+        const n2 = node('n2', 'core:notify-webhook', { url: 'https://example.test/two' });
+        // A chain and a shared output: every step a notify, the Waiting side a dead end.
+        expect(
+          validateWorkflow(
+            approval([nw, n2], [waitingTo('nw'), waitingTo('n2'), edge('nw', 'n2')]),
+            ctx(),
+          ),
+        ).toEqual([]);
+        const plugin = ctx({ registry: testRegistry(waitingPhase('notify')) });
+        expect(
+          validateWorkflow(
+            approval([node('pn', 'test:waiting-notify')], [waitingTo('pn')]),
+            plugin,
+          ),
+        ).toEqual([]);
+      });
+
+      it.each(['library-manager', 'media-server', 'write', 'gate'] as const)(
+        'a %s finish step behind Waiting is an error that names Waiting',
+        (phase) => {
+          const c = ctx({ registry: testRegistry(waitingPhase(phase)) });
+          const issues = validateWorkflow(
+            approval([node('wx', `test:waiting-${phase}`)], [waitingTo('wx')]),
+            c,
+          );
+          expect(issues).toContainEqual({
+            severity: 'error',
+            code: 'ELSE_ONLY_NOTIFY',
+            message: WAITING_TEXT,
+            nodeId: 'wx',
+          });
+          expect(codes(issues)).not.toContain('warning:NO_WRITE_PATH');
+        },
+      );
+
+      it('a write, an action, or a step after a notify behind Waiting is an error', () => {
+        expect(
+          validateWorkflow(
+            approval([node('rb', 'core:replace-original')], [waitingTo('rb')]),
+            ctx(),
+          ),
+        ).toEqual([
+          { severity: 'error', code: 'ELSE_ONLY_NOTIFY', message: WAITING_TEXT, nodeId: 'rb' },
+        ]);
+        const nw = node('nw', 'core:notify-webhook', { url: 'https://example.test/hook' });
+        const action = validateWorkflow(
+          approval([nw, node('kl', 'core:keep-languages')], [waitingTo('nw'), edge('nw', 'kl')]),
+          ctx(),
+        );
+        expect(action.filter((i) => i.nodeId === 'kl')).toEqual([
+          { severity: 'error', code: 'ELSE_ONLY_NOTIFY', message: WAITING_TEXT, nodeId: 'kl' },
+        ]);
+      });
+
       it('an approval after the write, or sharing an output, is refused like a size gate', () => {
         const late = mainGraph(
           [
