@@ -81,18 +81,82 @@
   gap: var(--sp-5);
 }
 
-.token-form-row {
+/* Name and the expiry choices line up at one width; on a phone both take the full width. */
+.field-name,
+.field-expires {
+  max-width: 560px;
+}
+
+.field-expires .field-label {
+  font-size: var(--fs-ui);
+  font-weight: 500;
+}
+
+/* "30 days · 90 days · 1 year · Never · Custom date" (#244): the segmented look of the Plugins
+   page's "Show" switch. On a phone the five choices wrap onto two lines. */
+.expiry-choices {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-5);
+  gap: var(--sp-1);
+  padding: var(--sp-1);
+  border-radius: var(--r-md);
+  background: var(--raised);
 }
 
-.field-name {
-  flex: 1 1 260px;
+.expiry-choices button {
+  flex: 1 0 auto;
+  min-height: 38px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.field-expires {
-  flex: 1 1 200px;
+.expiry-choices button[aria-checked="true"] {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.expiry-choices button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* The custom day: day, month and year in the order the app writes dates. */
+.expiry-date {
+  display: flex;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.expiry-day {
+  flex: 1 1 64px;
+  min-width: 0;
+}
+
+.expiry-month {
+  flex: 2 1 112px;
+  min-width: 0;
+}
+
+.expiry-year {
+  flex: 1.4 1 88px;
+  min-width: 0;
+}
+
+.expiry-day .input,
+.expiry-year .input {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
 }
 
 .scopes {
