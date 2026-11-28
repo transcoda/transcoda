@@ -8,6 +8,7 @@ import {
   installClientErrors,
   reactRootOptions,
   reportApiFailure,
+  reportRenderError,
 } from './client-errors.ts';
 import { ClientErrorReporter } from './reporter.ts';
 
@@ -195,6 +196,32 @@ describe('reactRootOptions', () => {
     expect(capture).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'render', message: 'render failed' }),
     );
+  });
+});
+
+describe('reportRenderError', () => {
+  it('reports an error once, though it also reaches the window or the root', () => {
+    const { r, capture } = fakeReporter();
+    uninstall = installClientErrors(window, r);
+    const error = new Error('page failed');
+    reportRenderError(error, r);
+    window.dispatchEvent(new ErrorEvent('error', { error }));
+    vi.stubGlobal('reportError', vi.fn());
+    try {
+      reactRootOptions(r).onUncaughtError?.(error, { componentStack: '' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'render', message: 'page failed' }),
+    );
+  });
+
+  it('reports a thrown value that is not an object', () => {
+    const { r, capture } = fakeReporter();
+    reportRenderError('bad', r);
+    expect(capture).toHaveBeenCalledWith({ kind: 'render', name: 'Error', message: 'bad' });
   });
 });
 

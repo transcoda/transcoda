@@ -1,0 +1,43 @@
+/* A page that failed to draw (PageErrorBoundary.tsx): what happened and Reload, inside the app
+   frame, so the navigation stays. The not-found state's frame; the failed verdict's colour on the
+   icon, with the heading as its word. */
+.page-error-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-12) var(--sp-6);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  text-align: center;
+}
+.page-error-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--sp-12);
+  height: var(--sp-12);
+  border-radius: var(--r-pill);
+  background: var(--st-failed-bg);
+  color: var(--st-failed-text);
+}
+.page-error-title {
+  font-size: var(--fs-h1);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.page-error-state p {
+  max-width: 420px;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--muted);
+}
+.page-error-state .btn {
+  margin-top: var(--sp-2);
+}
+@media (max-width: 639px) {
+  .page-error-state {
+    padding: var(--sp-10) var(--sp-4);
+  }
+}
