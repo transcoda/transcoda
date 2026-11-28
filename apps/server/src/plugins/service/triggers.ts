@@ -15,7 +15,7 @@ const MAX_PATH = 4096;
 /** How a trigger's caller presents its token: Basic auth (the password) or a named header. */
 export type TriggerAuth = { basic: true } | { header: string };
 
-const TriggerAuthSchema = z.union([
+export const TriggerAuthSchema = z.union([
   z.object({ basic: z.literal(true) }),
   z.object({ header: z.string().min(1).max(200) }),
 ]);
@@ -53,6 +53,11 @@ export type TriggerCall =
 export interface PluginTrigger {
   auth: TriggerAuth;
   call(request: TriggerRequest): Promise<TriggerCall>;
+}
+
+/** The webhook path core serves trigger `id` of plugin `name` at (`TRIGGER_PATH` in http/trigger.ts). */
+export function triggerPath(name: string, id: string): string {
+  return `/api/triggers/${encodeURIComponent(name)}/${encodeURIComponent(id)}`;
 }
 
 /** Trigger `id` of the installed plugin `rec`, or null when it has none by that id. */

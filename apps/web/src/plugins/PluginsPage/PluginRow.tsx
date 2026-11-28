@@ -12,6 +12,7 @@ import type { Entry } from './InstallDialog.tsx';
 import { IntegrationSettings } from './IntegrationSettings.tsx';
 import { NetworkHosts } from './NetworkHosts.tsx';
 import { type NodeChip, NodeChips, PluginTile } from './PluginTile.tsx';
+import { PluginTriggers } from './PluginTriggers.tsx';
 import {
   blockedText,
   disableConfirmText,
@@ -336,6 +337,7 @@ export function PluginRow({
             ) : (
               <div className="plugin-settings-actions">{actions}</div>
             )}
+            <PluginTriggers name={name} />
             <NodeChips nodes={nodes} label={`Nodes ${title} adds`} />
             {others.length > 0 ? (
               <div className="plugin-versions">

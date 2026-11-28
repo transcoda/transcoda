@@ -41,6 +41,7 @@ const ACRONYMS = new Set([
   'JSON',
   'MKV',
   'MP4',
+  'POST',
   'SDH',
   'SDK',
   'SHA',

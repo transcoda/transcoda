@@ -1,0 +1,66 @@
+/* Plugins page: a plugin's triggers in its open settings (the webhook URL to paste into Sonarr or
+   Radarr, with Copy, and what the call needs). The facts reuse the install dialog's .plugin-facts. */
+.plugin-triggers h4 {
+  margin: 0 0 var(--sp-1);
+  font-size: var(--fs-ui);
+  font-weight: 700;
+}
+.plugin-triggers-intro {
+  margin: 0 0 var(--sp-3);
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.plugin-triggers ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plugin-trigger {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.plugin-trigger + .plugin-trigger {
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.plugin-trigger-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-ui);
+  font-weight: 700;
+}
+.plugin-trigger-description,
+.plugin-trigger-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+/* The URL wraps anywhere (no sideways scroll on a phone); Copy sits beside it. */
+.plugin-trigger-url-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.plugin-trigger-url {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+.plugin-trigger .plugin-facts {
+  margin-top: var(--sp-1);
+}

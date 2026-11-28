@@ -178,6 +178,7 @@ export class PluginService {
       lastTest: (name) => this.settings.lastTest(name),
       provenance: (name) => this.provenance.get(name),
       workflowIndex: () => this.workflowIndex(),
+      publicUrl: deps.config.publicUrl,
     };
     this.ops = {
       deps,

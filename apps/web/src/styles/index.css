@@ -62,6 +62,7 @@
 @import "./job-page-result.css";
 @import "./job-page-log.css";
 @import "./plugins.css";
+@import "./plugin-triggers.css";
 @import "./tmdb.css";
 @import "./folder-picker.css";
 @import "./library-run-hours.css";

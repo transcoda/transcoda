@@ -66,7 +66,7 @@ On a server where Sonarr and Transcoda both see the library at `/data/shows` the
    | Field | Value |
    | --- | --- |
    | Notification triggers | **On File Import** and **On File Upgrade** (older versions call them On Import and On Upgrade). Leave the others off. |
-   | URL | `http://<transcoda>:8080/api/triggers/sonarr/import`, with the host and port Sonarr reaches Transcoda by, for example `http://transcoda:8080/api/triggers/sonarr/import`. |
+   | URL | `http://<transcoda>:8080/api/triggers/sonarr/import`, with the host and port Sonarr reaches Transcoda by, for example `http://transcoda:8080/api/triggers/sonarr/import`. The **Plugins** page shows it with a Copy button, under the Sonarr plugin's **Settings**, **Triggers**: built from `TRANSCODA_PUBLIC_URL` when that is set, otherwise from the address you opened Transcoda by. |
    | Method | `POST` |
    | Username | Anything, for example `sonarr`. It is not checked. |
    | Password | The token from step 1. |
