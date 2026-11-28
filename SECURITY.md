@@ -18,7 +18,12 @@ Transcoda is published only through:
 - the plugin SDK `@transcoda/sdk` on npm;
 - the GitHub organization [`transcoda`](https://github.com/transcoda) (this repository, [transcoda-plugins](https://github.com/transcoda/transcoda-plugins) with the signed plugin catalog, and [.github](https://github.com/transcoda/.github)).
 
-Images on Docker Hub or other registries, npm packages under other names or scopes, and forks are not ours, even when they carry the name. Report one that pretends to be official through private vulnerability reporting (above).
+We also hold these names so that nobody else can publish under them. None of them has anything to install:
+
+- `transcoda/transcoda` on Docker Hub: an empty repository that points to GHCR. It never has an image.
+- `transcoda` and `transcoda-sdk` on npm: placeholders with only a README. The SDK is `@transcoda/sdk`.
+
+Any other image on Docker Hub or another registry, any npm package under another name or scope, and any fork is not ours, even when it carries the name. Report one that pretends to be official through private vulnerability reporting (above).
 
 ## Verifying the image
 
