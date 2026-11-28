@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   approvedOnHead,
@@ -10,9 +11,11 @@ import {
   LABEL,
   labelAdded,
   OWNER,
+  PUSH_TITLE,
   type Pull,
   RENOVATE,
   type Review,
+  type Run,
   riskyPaths,
   targets,
 } from './pr-gate.ts';
@@ -275,7 +278,7 @@ describe('authorOf', () => {
   });
 });
 
-describe('labelAdded and headSeenAt', () => {
+describe('labelAdded', () => {
   const withLabel: Pull = {
     number: 1,
     state: 'open',
@@ -300,22 +303,82 @@ describe('labelAdded and headSeenAt', () => {
     expect(labelAdded({ ...withLabel, labels: [] }, [labeled(AFTER)])).toBeNull();
     expect(labelAdded(withLabel, [labeled(AFTER, 'some-app[bot]', 'Bot')])?.bot).toBe(true);
   });
+});
 
-  it('takes the earliest pr-gate status the workflow posted on the head commit', () => {
-    const status = (at: string, login = 'github-actions[bot]', context = 'pr-gate') => ({
-      context,
-      created_at: at,
-      creator: { login },
-    });
+describe('headSeenAt', () => {
+  const pr: Pull = {
+    number: 7,
+    state: 'open',
+    user: { login: OWNER, type: 'User' },
+    head: { sha: HEAD, ref: 'feature', repo: { full_name: REPO } },
+    labels: [],
+    changed_files: 1,
+  };
+  const run = (title: string, at: string, sha = HEAD, over: Partial<Run> = {}): Run => ({
+    display_title: title,
+    created_at: at,
+    head_sha: sha,
+    event: 'pull_request_target',
+    head_repository: { full_name: REPO },
+    ...over,
+  });
+
+  it("takes the newest push run of this pull request, not the commit's first sighting", () => {
+    // The head commit was this pull request's head before (BEFORE), then pushed again (PUSHED).
     expect(
-      headSeenAt([
-        status(AFTER),
-        status(PUSHED),
-        status(BEFORE, 'someone'),
-        status(BEFORE, undefined, 'x'),
-      ]),
+      headSeenAt(
+        [
+          run('PR gate #7 opened', BEFORE),
+          run('PR gate #7 synchronize', PUSHED),
+          run('PR gate #7 labeled', AFTER),
+        ],
+        pr,
+      ),
     ).toBe(PUSHED);
-    expect(headSeenAt([])).toBeNull();
+    expect(headSeenAt([run('PR gate #7 reopened', PUSHED)], pr)).toBe(PUSHED);
+    expect(headSeenAt([run('PR gate #7 base', PUSHED)], pr)).toBe(PUSHED);
+  });
+
+  it('ignores runs of other pull requests, forks, events and look-alike titles', () => {
+    for (const other of [
+      run('PR gate #8 synchronize', AFTER),
+      run('PR gate #70 synchronize', AFTER),
+      run('PR gate #7 synchronize', AFTER, HEAD, { head_repository: { full_name: 'x/transcoda' } }),
+      run('PR gate #7 synchronize', AFTER, HEAD, { event: 'workflow_dispatch' }),
+      run('PR gate #7 labeled', AFTER),
+      run('PR gate #7 edited', AFTER),
+      run('x PR gate #7 synchronize', AFTER),
+      run('PR gate #7 synchronize ', AFTER),
+    ]) {
+      expect(
+        headSeenAt([run('PR gate #7 synchronize', PUSHED), other], pr),
+        other.display_title,
+      ).toBe(PUSHED);
+    }
+  });
+
+  it('is unknown when the newest push run is for another commit, or there is none', () => {
+    expect(headSeenAt([run('PR gate #7 synchronize', PUSHED, OLD)], pr)).toBeNull();
+    expect(
+      headSeenAt(
+        [run('PR gate #7 synchronize', BEFORE), run('PR gate #7 synchronize', PUSHED, OLD)],
+        pr,
+      ),
+    ).toBeNull();
+    expect(headSeenAt([], pr)).toBeNull();
+  });
+
+  it("matches the titles pr-gate.yml's run-name gives", () => {
+    const workflow = readFileSync(
+      new URL('../.github/workflows/pr-gate.yml', import.meta.url),
+      'utf8',
+    );
+    expect(workflow).toContain("format('PR gate #{0} {1}', github.event.pull_request.number,");
+    expect(workflow).toContain("github.event.changes.base && 'base' || github.event.action");
+    for (const action of ['opened', 'reopened', 'synchronize', 'base']) {
+      expect(PUSH_TITLE.test(`PR gate #12 ${action}`), action).toBe(true);
+    }
+    expect(PUSH_TITLE.test('PR gate #12 labeled')).toBe(false);
   });
 });
 
@@ -344,6 +407,17 @@ describe('targets', () => {
         undefined,
       ).removeLabel,
     ).toBe(true);
+    expect(
+      targets('pull_request_target', { action: 'reopened', pull_request: { number: 7 } }, undefined)
+        .removeLabel,
+    ).toBe(true);
+    expect(
+      targets(
+        'pull_request_target',
+        { action: 'edited', changes: { title: {} }, pull_request: { number: 7 } },
+        undefined,
+      ).removeLabel,
+    ).toBe(false);
   });
 
   it('takes only a well-formed commit from a workflow_run event', () => {

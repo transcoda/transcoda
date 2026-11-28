@@ -1,5 +1,15 @@
 name: PR gate
 
+# The run title records which event started it. scripts/pr-gate.ts reads the titles of this pull
+# request's runs to learn when its head commit was pushed (`PR gate #<number> synchronize`), so
+# keep the format in step with PUSH_TITLE there. Only event fields GitHub sets go into it.
+run-name: >-
+  ${{ github.event_name == 'pull_request_target'
+  && format('PR gate #{0} {1}', github.event.pull_request.number,
+  github.event.action == 'edited' && github.event.changes.base && 'base' || github.event.action)
+  || github.event_name == 'workflow_run' && 'PR gate after a review'
+  || 'PR gate by hand' }}
+
 # Posts the `pr-gate` commit status on a pull request's head commit (scripts/pr-gate.ts): a
 # high-risk path needs the `risk-approved` label, added after the last push, and an external pull
 # request needs CodeRabbit's and the owner's approval on its head commit.
@@ -26,8 +36,15 @@ on:
 
 permissions: {}
 
+# One queue per pull request, except for a push (or an open, reopen or new base): GitHub keeps one
+# pending run per group and cancels the older one, and a cancelled push run would leave the label
+# on. A push run gets a group of its own, so a later label or edit event cannot displace it.
 concurrency:
-  group: pr-gate-${{ github.event.pull_request.number || github.event.workflow_run.head_sha || inputs.pr }}
+  group: >-
+    ${{ (contains(fromJSON('["opened", "reopened", "synchronize"]'), github.event.action)
+    || (github.event.action == 'edited' && github.event.changes.base))
+    && format('pr-gate-push-{0}', github.run_id)
+    || format('pr-gate-{0}', github.event.pull_request.number || github.event.workflow_run.head_sha || inputs.pr) }}
   cancel-in-progress: false
 
 jobs:
@@ -46,6 +63,8 @@ jobs:
       pull-requests: write
       # Read when the label was added.
       issues: read
+      # Read this workflow's runs for the pull request: when its head commit was pushed.
+      actions: read
       statuses: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

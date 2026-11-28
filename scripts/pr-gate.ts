@@ -1,8 +1,8 @@
 // The `pr-gate` commit status on a pull request's head commit. Two rules:
 // 1. A change to a high-risk path (RISKY below: CI, release and build tooling, dependencies, the
 //    pinned plugin keys) needs the `risk-approved` label, added by a maintainer after the head
-//    commit was pushed. Every push removes the label (pr-gate.yml), so an approved change cannot
-//    be changed afterwards.
+//    commit was pushed to this pull request. Every push (and a reopen or a new base) removes the
+//    label, so an approved change cannot be changed afterwards.
 // 2. An external pull request (from a fork, or by anyone but OWNER) needs approving reviews on its
 //    current head commit from both CodeRabbit and OWNER. A later push makes both stale. Renovate's
 //    own pull requests (the renovate[bot] app, on a branch of this repository) need only OWNER's.
@@ -18,7 +18,8 @@ export const LABEL = 'risk-approved';
 export const CONTEXT = 'pr-gate';
 export const CODERABBIT = 'coderabbitai[bot]';
 export const RENOVATE = 'renovate[bot]';
-const ACTIONS_BOT = 'github-actions[bot]';
+/** pr-gate.yml: its runs, named by its `run-name`, record when each push reached a pull request. */
+export const WORKFLOW = 'pr-gate.yml';
 const MAINTAINER_PERMISSIONS = ['admin', 'maintain', 'write'];
 
 /** Paths whose change needs the label: what runs in CI or ships in a release beyond the app code. */
@@ -55,8 +56,9 @@ export function riskyPaths(files: PullFile[]): string[] {
 export interface Pull {
   number: number;
   state: string;
+  created_at?: string;
   user: { login: string; type: string } | null;
-  head: { sha: string; repo: { full_name: string } | null };
+  head: { sha: string; ref?: string; repo: { full_name: string } | null };
   labels: { name: string }[];
   changed_files: number;
 }
@@ -96,22 +98,38 @@ export function labelAdded(
   return { at: added.created_at, by: added.actor?.login ?? '', bot: added.actor?.type !== 'User' };
 }
 
-export interface Status {
-  context: string;
+export interface Run {
+  display_title: string;
   created_at: string;
-  creator: { login: string } | null;
+  head_sha: string;
+  event: string;
+  head_repository: { full_name: string } | null;
 }
 
 /**
- * When this workflow first saw the head commit: its earliest own `pr-gate` status there. A push
- * runs the gate, so this is just after the push. Only this workflow's token can write it.
+ * The run titles pr-gate.yml's `run-name` gives the events that change what the pull request
+ * would merge: `PR gate #<number> <opened|reopened|synchronize|base>`.
  */
-export function headSeenAt(statuses: Status[]): string | null {
-  const ours = statuses
-    .filter((s) => s.context === CONTEXT && s.creator?.login === ACTIONS_BOT)
-    .map((s) => s.created_at)
-    .sort();
-  return ours[0] ?? null;
+export const PUSH_TITLE = /^PR gate #([1-9]\d*) (opened|reopened|synchronize|base)$/;
+
+/**
+ * When the head commit reached this pull request: the start of the newest pr-gate run for a push
+ * (or an open, reopen or new base) of this pull request. GitHub creates the run, with its time and
+ * commit, when the event happens, and only main's copy of the workflow names it. Null when the
+ * newest such run is for another commit (a push whose run is not listed yet) or there is none:
+ * the caller then takes now, so no earlier label counts.
+ */
+export function headSeenAt(runs: Run[], pr: Pull): string | null {
+  const newest = runs
+    .filter(
+      (r) =>
+        r.event === 'pull_request_target' &&
+        r.head_repository?.full_name === pr.head.repo?.full_name &&
+        Number(PUSH_TITLE.exec(r.display_title)?.[1]) === pr.number,
+    )
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .at(-1);
+  return newest?.head_sha === pr.head.sha ? newest.created_at : null;
 }
 
 export interface Review {
@@ -141,7 +159,7 @@ export interface Facts {
   truncated: boolean;
   /** The label as it is now, with whether its adder is a maintainer; null when it is not on. */
   label: { at: string; by: string; maintainer: boolean } | null;
-  /** When the gate first saw the head commit; now when it never has. */
+  /** When the head commit was pushed to this pull request; now when that is unknown. */
   headSeenAt: string;
   author: Author;
   /** Approving reviews on the head commit. */
@@ -228,6 +246,19 @@ async function all<T>(call: Api, path: string): Promise<T[]> {
   return out;
 }
 
+/** Every page of a workflow-runs listing (the runs sit under `workflow_runs`). */
+async function allRuns(call: Api, path: string): Promise<Run[]> {
+  const out: Run[] = [];
+  let next: string | undefined = `${path}&per_page=100`;
+  while (next) {
+    const res = await call(next);
+    if (!res.ok) throw new Error(`GET ${next}: ${res.status} ${await res.text()}`);
+    out.push(...((await res.json()) as { workflow_runs: Run[] }).workflow_runs);
+    next = /<([^>]+)>;\s*rel="next"/.exec(res.headers.get('link') ?? '')?.[1];
+  }
+  return out;
+}
+
 async function maintainer(call: Api, repo: string, login: string): Promise<boolean> {
   const res = await call(`/repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`);
   if (!res.ok) return false;
@@ -249,11 +280,15 @@ async function gate(call: Api, repo: string, number: number, removeLabel: boolea
     return;
   }
   const sha = pr.head.sha;
-  const [files, events, reviews, statuses] = await Promise.all([
+  // The pull request's own pr-gate runs: on its head branch, since it was opened.
+  const runsQuery = new URLSearchParams({ event: 'pull_request_target' });
+  if (pr.head.ref) runsQuery.set('branch', pr.head.ref);
+  if (pr.created_at) runsQuery.set('created', `>=${pr.created_at}`);
+  const [files, events, reviews, runs] = await Promise.all([
     all<PullFile>(call, `/repos/${repo}/pulls/${number}/files`),
     all<IssueEvent>(call, `/repos/${repo}/issues/${number}/events`),
     all<Review>(call, `/repos/${repo}/pulls/${number}/reviews`),
-    all<Status>(call, `/repos/${repo}/commits/${sha}/statuses`),
+    allRuns(call, `/repos/${repo}/actions/workflows/${WORKFLOW}/runs?${runsQuery}`),
   ]);
   const added = labelAdded(pr, events);
   const facts: Facts = {
@@ -264,7 +299,7 @@ async function gate(call: Api, repo: string, number: number, removeLabel: boolea
       by: added.by,
       maintainer: !added.bot && (await maintainer(call, repo, added.by)),
     },
-    headSeenAt: headSeenAt(statuses) ?? new Date().toISOString(),
+    headSeenAt: headSeenAt(runs, pr) ?? new Date().toISOString(),
     author: authorOf(pr, repo),
     coderabbitApproved: approvedOnHead(reviews, sha, CODERABBIT),
     ownerApproved: approvedOnHead(reviews, sha, OWNER),
@@ -298,7 +333,11 @@ export function targets(
     const pr = payload.pull_request as { number?: unknown } | undefined;
     const action = payload.action;
     const changes = payload.changes as { base?: unknown } | undefined;
-    const pushed = action === 'synchronize' || (action === 'edited' && changes?.base !== undefined);
+    // A push, a reopen (the branch may have moved while it was closed) or a new base.
+    const pushed =
+      action === 'synchronize' ||
+      action === 'reopened' ||
+      (action === 'edited' && changes?.base !== undefined);
     return { numbers: [num(pr?.number)], removeLabel: pushed };
   }
   if (eventName === 'workflow_run') {
