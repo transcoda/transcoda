@@ -201,6 +201,34 @@ jobs:
             sleep 10
           done
           gh release upload "$TAG" release-assets/* --clobber
+      # The release body names the image by digest, taken from the signed provenance just attached,
+      # with the command that checks it (SECURITY.md, "Verifying the image"). Once per release.
+      - name: Name the image digest in the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          digest="$(jq -r .payload "release-assets/transcoda-$TAG.intoto.jsonl" | base64 -d \
+            | jq -r '.subject[] | select(.name == "ghcr.io/transcoda/transcoda") | .digest.sha256')"
+          if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::no image digest in the provenance"; exit 1
+          fi
+          gh release view "$TAG" --json body --jq .body > notes.md
+          if grep -q '^\*\*Image digest:\*\*' notes.md; then
+            echo "the release notes already name the digest"; exit 0
+          fi
+          cat >> notes.md <<NOTES
+
+          **Image digest:** \`ghcr.io/transcoda/transcoda@sha256:$digest\`. Pin this digest instead of a tag to run exactly this build. To check it came from this release:
+
+          \`\`\`sh
+          gh attestation verify oci://ghcr.io/transcoda/transcoda@sha256:$digest --repo $GH_REPO \\
+            --signer-workflow $GH_REPO/.github/workflows/docker.yml --source-ref refs/tags/$TAG
+          \`\`\`
+          NOTES
+          gh release edit "$TAG" --notes-file notes.md
 
   # Runs after the push, so the image is already published when this runs: a failure is a red
   # workflow on an existing tag. Accepted; building to a local tag per arch first would double

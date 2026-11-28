@@ -6,7 +6,7 @@ name: Main red
 
 on:
   workflow_run:
-    workflows: [CI, Docker] # the `name:` of each workflow to watch
+    workflows: [CI, Docker, Verify image] # the `name:` of each workflow to watch
     types: [completed]
     branches: [main]
 

@@ -94,11 +94,14 @@ Then open `http://<host>:8080` and create the admin account. Add a library for a
 
 Image tags: `latest` (newest release), `0.1` (newest 0.1.x), `0.1.0` (exact), `main` (unreleased builds). See [`docs/releasing.md`](docs/releasing.md).
 
-Every image built by our GitHub Actions carries a signed build provenance and a package list (SBOM). To check that an image really came from this repository, with the [GitHub CLI](https://cli.github.com/):
+Every image built by our GitHub Actions carries a signed build provenance and a package list (SBOM). To check that a release image really came from this repository's Docker workflow, built from that release's tag, with the [GitHub CLI](https://cli.github.com/) (here for 0.8.0):
 
 ```sh
-gh attestation verify oci://ghcr.io/transcoda/transcoda:latest --repo transcoda/transcoda
+gh attestation verify oci://ghcr.io/transcoda/transcoda:0.8.0 --repo transcoda/transcoda \
+  --signer-workflow transcoda/transcoda/.github/workflows/docker.yml --source-ref refs/tags/v0.8.0
 ```
+
+Each release's notes name the image's digest (`ghcr.io/transcoda/transcoda@sha256:…`). For the most control, pin that digest in your compose file instead of a tag: a tag can move to a newer build, a digest can't. More in [`SECURITY.md`](SECURITY.md#verifying-the-image).
 
 <details>
 <summary>What the compose file sets up, and why</summary>

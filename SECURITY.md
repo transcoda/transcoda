@@ -12,13 +12,30 @@ Fixes go into the newest release only: update to the latest `0.x` release to get
 
 ## Verifying the image
 
-Every image in `ghcr.io/transcoda/transcoda` built by this repository's Docker workflow has a signed build provenance (which commit and workflow built it) and an SBOM, both signed keylessly through Sigstore with the workflow's identity and stored next to the image:
+Every image in `ghcr.io/transcoda/transcoda` built by this repository's Docker workflow has a signed build provenance (which commit and workflow built it) and an SBOM, both signed keylessly through Sigstore with the workflow's identity and stored next to the image.
+
+Check a release image with the [GitHub CLI](https://cli.github.com/). Name the workflow that must have signed it and the tag it must have been built from, not only the repository:
 
 ```sh
-gh attestation verify oci://ghcr.io/transcoda/transcoda:<tag> --repo transcoda/transcoda
-gh attestation verify oci://ghcr.io/transcoda/transcoda:<tag> --repo transcoda/transcoda \
-  --predicate-type https://spdx.dev/Document/v2.3
+gh attestation verify oci://ghcr.io/transcoda/transcoda:<version> --repo transcoda/transcoda \
+  --signer-workflow transcoda/transcoda/.github/workflows/docker.yml \
+  --source-ref refs/tags/v<version>
+gh attestation verify oci://ghcr.io/transcoda/transcoda:<version> --repo transcoda/transcoda \
+  --signer-workflow transcoda/transcoda/.github/workflows/docker.yml \
+  --source-ref refs/tags/v<version> --predicate-type https://spdx.dev/Document/v2.3
 ```
+
+`--repo` alone accepts any workflow in this repository, run from any branch. `--signer-workflow` accepts only the Docker workflow, and `--source-ref` only a build of that release's tag. A `main` build is checked with `--source-ref refs/heads/main`. `--deny-self-hosted-runners` adds nothing today: every image is built on GitHub-hosted runners.
+
+### Pinning by digest
+
+A tag such as `latest` or `0.8` moves to newer builds; a digest names exactly one image. Each GitHub Release names its image's digest (`ghcr.io/transcoda/transcoda@sha256:…`) once the image is built (releases made before this was added don't). To be sure you run exactly the image you checked, verify that digest and use it in your compose file:
+
+```yaml
+    image: ghcr.io/transcoda/transcoda@sha256:<digest>
+```
+
+The same `gh attestation verify` command works with `oci://ghcr.io/transcoda/transcoda@sha256:<digest>`. A pinned digest gets no updates: change it for each release. A weekly workflow (`verify-image.yml`) checks that `latest` and the newest release's tags still verify this way.
 
 Each GitHub Release also carries the provenance bundle (`transcoda-v<version>.sigstore.json`) and the SBOM (`transcoda-v<version>.spdx.json`) as files. Releases before 0.3.0 have neither. To check the image against the downloaded bundle:
 
