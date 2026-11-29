@@ -33,7 +33,7 @@ describe('HttpDelivery', () => {
   it('posts once and logs nothing when the far end takes it', async () => {
     tracker = await fakeTracker();
     const d = setup();
-    await d.post();
+    expect(await d.post()).toBe(true);
     expect(tracker.received).toEqual([
       expect.objectContaining({ method: 'POST', path: '/api/9/envelope/', body: 'body' }),
     ]);
@@ -59,7 +59,7 @@ describe('HttpDelivery', () => {
     tracker = await fakeTracker();
     tracker.answer = 500;
     const d = setup();
-    await d.post();
+    expect(await d.post()).toBe(false);
     await d.post();
     expect(d.log.warn).toHaveBeenCalledTimes(1);
     expect(d.log.warn).toHaveBeenCalledWith(expect.objectContaining({ status: 500 }));

@@ -1,9 +1,10 @@
 // POST /api/client-errors: the web UI's error reports (docs/dev/server-api.md, "Web UI error
 // reports"). A signed-in browser session only. The body is the session's CSRF token and up to 20
 // scrubbed events; each becomes a `client_error` log line and counts in
-// `transcoda_client_errors_total`. Nothing is stored. Nothing leaves the server unless
-// `TRANSCODA_ERROR_TRACKER_DSN` names a GlitchTip or Sentry: then each line the throttle lets
-// through is forwarded there too (sentry.ts), exactly as logged.
+// `transcoda_client_errors_total`. Nothing leaves the server unless a sink is set: with
+// `TRANSCODA_ERROR_TRACKER_DSN` each line the throttle lets through is forwarded to a GlitchTip or
+// Sentry too (sentry.ts), exactly as logged; with `TRANSCODA_ERROR_WEBHOOK_URL` each new kind of
+// error opens one issue through a webhook (webhook.ts), which keeps the groups it opened.
 import { join } from 'node:path';
 import { ClientErrorBatchSchema } from '@transcoda/shared';
 import type { Context } from 'hono';
@@ -17,6 +18,7 @@ import { createSentrySink } from './sentry.ts';
 import type { ClientErrorSink } from './sink.ts';
 import { SourceMaps } from './source-maps.ts';
 import { LogThrottle } from './throttle.ts';
+import { createWebhookSink } from './webhook.ts';
 
 /** A full batch of 20 events is far below this. */
 export const CLIENT_ERRORS_MAX_BYTES = 64_000;
@@ -41,7 +43,7 @@ const refuse = (c: Context, status: 400 | 401 | 403, code: string, message: stri
   c.json({ code, message }, status);
 
 /** Where reports go besides the log, each only when its environment variable is set. */
-function createSinks(deps: Pick<AppDeps, 'config' | 'now'>, log: Logger): ClientErrorSink[] {
+function createSinks(deps: Pick<AppDeps, 'config' | 'db' | 'now'>, log: Logger): ClientErrorSink[] {
   const sinks: ClientErrorSink[] = [];
   const tracker = deps.config.errorTracker;
   if (tracker !== null) {
@@ -51,12 +53,18 @@ function createSinks(deps: Pick<AppDeps, 'config' | 'now'>, log: Logger): Client
       host: tracker.host,
     });
   }
+  const webhook = deps.config.errorWebhook;
+  if (webhook !== null) {
+    sinks.push(createWebhookSink(webhook, { db: deps.db, log, now: deps.now }));
+    // The host only: the URL's path or query may hold a secret.
+    log.info({ msg: 'new client_error groups are sent to the error webhook', host: webhook.host });
+  }
   return sinks;
 }
 
 /** The route's handler; one per app, holding the log throttle and the parsed source maps. */
 export function createClientErrorsHandler(
-  deps: Pick<AppDeps, 'config' | 'allowedHosts' | 'secretKey' | 'metrics' | 'now'>,
+  deps: Pick<AppDeps, 'config' | 'db' | 'allowedHosts' | 'secretKey' | 'metrics' | 'now'>,
   log: Logger,
 ): (c: Context, resolved: ResolvedAuth) => Promise<Response> {
   const throttle = new LogThrottle(CLIENT_ERROR_LOG_LIMIT, () => deps.now().getTime());

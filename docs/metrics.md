@@ -124,7 +124,7 @@ min_over_time(transcoda_queue_paused[1h]) == 1
 
 ## Errors in the web UI
 
-When the web UI hits an error (a script error, a page that fails to draw, an API call that fails unexpectedly), the page sends it to the Transcoda server it came from, and only there: nothing goes to any other host, and there is no analytics. (The server can forward the reports to a GlitchTip or Sentry of your own, [below](#forwarding-to-glitchtip-or-sentry), only if you set it up.) The server writes each report to its log as a `client_error` line and counts it in `transcoda_client_errors_total`, so a Prometheus alert on `increase(transcoda_client_errors_total[1h]) > 0` tells you the UI is failing for someone.
+When the web UI hits an error (a script error, a page that fails to draw, an API call that fails unexpectedly), the page sends it to the Transcoda server it came from, and only there: nothing goes to any other host, and there is no analytics. (The server can forward the reports to a GlitchTip or Sentry of your own, [below](#forwarding-to-glitchtip-or-sentry), or open an issue per new error through a webhook of your own, [further below](#opening-an-issue-per-new-error), only if you set it up.) The server writes each report to its log as a `client_error` line and counts it in `transcoda_client_errors_total`, so a Prometheus alert on `increase(transcoda_client_errors_total[1h]) > 0` tells you the UI is failing for someone.
 
 A report holds the page's route pattern (`/jobs/:id`, never the address you opened), the Transcoda version, the kind of error, its message and stack with file paths, quoted text, addresses, hosts and ids taken out, and how often it happened. It never holds a file path, a library, show or movie title, or who was signed in. Reports come only from a signed-in session; at most 60 lines a minute are logged, and the count includes the rest.
 
@@ -138,6 +138,85 @@ If you run [GlitchTip](https://glitchtip.com) or a self-hosted [Sentry](https://
 What is sent is exactly the `client_error` line, after the same scrubbing: the route pattern (as the event's transaction and a `route` tag), the kind (a `kind` tag), the Transcoda version (as the release `transcoda@<version>`), the error's class name, message and stack (resolved to `src/…` files where the source maps allow) and the count. Nothing else: no user, no IP address, no address you opened, no browser details and no server name. The browser never talks to the tracker; the Transcoda server does, from inside your network.
 
 It is bounded like the log: only the 60 reports a minute that are logged are forwarded. Each one is sent once, with a 5-second timeout, and never retried. The first failure (tracker down, a wrong key, a timeout) is logged as a warning, and further ones are not until a report gets through again. When the tracker answers `429 Too Many Requests`, nothing is sent until its `Retry-After` has passed.
+
+### Opening an issue per new error
+
+Instead of (or as well as) a tracker that groups errors itself, the server can open one issue per kind of error in GitHub, Gitea or any tracker you can reach from a webhook: n8n, Node-RED or a small relay of your own. It sends one event when an error is new, not one per report, and remembers which errors it has already sent, so a restart opens none again. It is off unless you set it, and nothing is sent anywhere else.
+
+1. Make a webhook that takes a JSON `POST` (for example an n8n *Webhook* node) and copy its URL.
+2. Set `TRANSCODA_ERROR_WEBHOOK_URL` to it ([environment variables](env.md#server)) and restart Transcoda. The log says `new client_error groups are sent to the error webhook` with the webhook's host. Only the host is logged, so a secret in the URL's path or query stays out of the log. A `user:password@` in the URL is sent as HTTP Basic auth.
+
+**Which reports are one error.** Reports with the same kind, route pattern, error class name, scrubbed message and top stack frame are one group. The top frame is taken without its line and column and without a bundle's hash (`at JobSteps (src/jobs/JobPage/steps.tsx)`), so an error that comes back after an update is the same group. The group's key, in every event, is the first 16 hex characters of a SHA-256 over those five values.
+
+**Events.** Each is one `POST` with a JSON body (`content-type: application/json`) and an `x-transcoda-event` header naming it:
+
+- `opened`: the first report of a group. Open an issue.
+- `recurred`: the same group reported again. It is sent with the first report a day or more after the group's previous event, and carries the counts since then; in between, reports are only counted. Add a comment to the group's issue, or ignore it if you only want the issues.
+
+At most 10 new groups are sent an hour (a page in an error loop with a changing message cannot flood your tracker); one over that waits until it is reported again after the hour. An opening the webhook refused does not count. Only the reports the log takes (60 a minute) are counted. Delivery is the same as for GlitchTip: a 5-second timeout, no retry, the first failure logged once, and a `429` pauses sending for its `Retry-After`. When the webhook does not answer `2xx` to an `opened` event, nothing is remembered, and the group's next report tries again. The server keeps, per group, the key, the counts and three times (first and last seen, last sent), and nothing of the error's text, in its database.
+
+#### The payload
+
+What an event holds is the `client_error` line's fields (scrubbed the same way) and what follows from them, nothing else: no user, IP address, browser details or server name. `schema` changes only when a field changes meaning or goes away; new fields may be added.
+
+```json
+{
+  "schema": 1,
+  "event": "opened",
+  "group": "deef2bfc9610bd02",
+  "title": "TypeError: Cannot read properties of undefined (reading \"…\") (/jobs/:id)",
+  "body": "An error in the Transcoda web UI, scrubbed as in the server log.\n\n- Error: `TypeError`: `Cannot read properties of undefined (reading \"…\")`\n- Kind: `error`\n- Page: `/jobs/:id`\n- Version: `0.10.0`\n- First seen: 2026-12-02T09:14:05.120Z\n- Reports: 2\n- Group: `deef2bfc9610bd02`\n\n```\nat JobSteps (src/jobs/JobPage/steps.tsx:48:21)\nat renderWithHooks (src/vendor/react-dom.js:120:18)\n```",
+  "error": {
+    "kind": "error",
+    "route": "/jobs/:id",
+    "name": "TypeError",
+    "message": "Cannot read properties of undefined (reading \"…\")",
+    "topFrame": "at JobSteps (src/jobs/JobPage/steps.tsx)",
+    "stack": [
+      "at JobSteps (src/jobs/JobPage/steps.tsx:48:21)",
+      "at renderWithHooks (src/vendor/react-dom.js:120:18)"
+    ],
+    "version": "0.10.0"
+  },
+  "count": 2,
+  "newCount": 2,
+  "firstSeen": "2026-12-02T09:14:05.120Z",
+  "lastSeen": "2026-12-02T09:14:05.120Z",
+  "previousSentAt": null,
+  "sentAt": "2026-12-02T09:14:05.180Z"
+}
+```
+
+| Field | What it is |
+| --- | --- |
+| `schema` | `1`. |
+| `event` | `opened` or `recurred`. |
+| `group` | The group key, 16 hex characters. The same in every event of the group. |
+| `title` | A ready issue title: class name, message and route pattern, at most 200 characters. |
+| `body` | Markdown. For `opened` a ready issue body (the error, kind, page, version, first seen, reports, the group key and the stack); for `recurred` a ready comment, such as `Seen 7 more times since 2026-12-02T09:14:05.180Z, 9 in all; last at 2026-12-03T16:40:00.000Z (Transcoda 0.10.0).` The message and names sit in code spans, so an `@name` or `#12` in them never mentions anyone or links an issue. |
+| `error` | The latest report: `kind`, `route` (the pattern, never the address), `name`, `message` (scrubbed), `topFrame` (as grouped, or `null` without a stack), `stack` (top first, resolved to `src/…` where the source maps allow) and `version` (of the web UI that sent it). |
+| `count` | Repeats reported since the group was opened. |
+| `newCount` | Repeats since the previous event (for `opened`, the first report's). |
+| `firstSeen`, `lastSeen` | When the group was first and last reported (UTC, ISO 8601). |
+| `previousSentAt` | For `recurred`, when the previous event was sent; `null` for `opened`. |
+| `sentAt` | When this event was sent. |
+
+#### Example: issues in Gitea or GitHub through n8n
+
+A short n8n workflow does it; Node-RED or any small script works the same way.
+
+1. **Webhook** node: method `POST`, response *Immediately*. Use its production URL as `TRANSCODA_ERROR_WEBHOOK_URL`. Set *Authentication* to *Basic Auth* if you like, and put the same user and password in the URL (`https://user:password@n8n.example.net/webhook/…`).
+2. **Switch** node on `{{ $json.body.event }}`: one output for `opened`, one for `recurred`.
+3. On `opened`, an **HTTP Request** node that creates the issue, with a JSON body built from fields (`title` = `{{ $json.body.title }}`, `body` = `{{ $json.body.body }}`):
+   - Gitea: `POST https://gitea.example.net/api/v1/repos/<owner>/<repo>/issues`, header `Authorization: token <access token with issue write access>`.
+   - GitHub: `POST https://api.github.com/repos/<owner>/<repo>/issues`, header `Authorization: Bearer <fine-grained token with Issues: read and write on that repository>`. You can add `labels` (for example `["web-ui-error"]`).
+4. On `recurred`, an **HTTP Request** node that finds the issue by its group key, then one that comments on it (`body` = `{{ $('Webhook').item.json.body.body }}`, since `$json` is now the search result):
+   - Gitea: `GET https://gitea.example.net/api/v1/repos/<owner>/<repo>/issues?type=issues&state=all&q={{ $json.body.group }}`, then `POST …/repos/<owner>/<repo>/issues/{{ $json.number }}/comments` (n8n turns the array Gitea returns into one item per issue).
+   - GitHub: `GET https://api.github.com/search/issues?q=repo:<owner>/<repo>+is:issue+{{ $json.body.group }}`, then `POST https://api.github.com/repos/<owner>/<repo>/issues/{{ $json.items[0].number }}/comments`.
+
+   Reopen a closed issue the same way if you want (`PATCH` the issue with `{"state": "open"}`).
+
+To try the webhook without Transcoda, post the example above to it, for instance with `curl -X POST -H 'content-type: application/json' --data @opened.json <your webhook URL>`.
 
 ## Status summary (Home Assistant)
 

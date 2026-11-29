@@ -26,6 +26,7 @@ import { seenVersion } from './0024_seen_version.ts';
 import { probeSummary } from './0025_probe_summary.ts';
 import { approvalResume } from './0026_approval_resume.ts';
 import { approvalRoom } from './0027_approval_room.ts';
+import { clientErrorGroups } from './0028_client_error_groups.ts';
 
 export const migrations: Migration[] = [
   initial,
@@ -55,4 +56,5 @@ export const migrations: Migration[] = [
   probeSummary,
   approvalResume,
   approvalRoom,
+  clientErrorGroups,
 ];
