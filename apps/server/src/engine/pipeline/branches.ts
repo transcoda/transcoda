@@ -55,6 +55,27 @@ export async function takeElse(
 }
 
 /**
+ * A Quality gate's score was too low before anything was written: its No branch is already on the
+ * trace and the walk (decideQualityGate). Runs the non-writing steps wired there, as a size gate's
+ * `else` does (the result is discarded). Returns the warnings for the job.
+ */
+export async function takeQualityElse(
+  core: PipelineCore,
+  job: JobRow,
+  ctl: JobControl,
+  p: Prepared,
+  gate: GateBranch | undefined,
+  why: string,
+  afterBytes: number,
+): Promise<string[]> {
+  if (!gate) return [];
+  return runNoWriteSteps(core, job, ctl, p, gate.elseActions, afterBytes, why, {
+    where: 'the quality gate\u2019s No branch',
+    owner: p,
+  });
+}
+
+/**
  * An Approval was rejected (or expired) before anything was written: records Rejected, moves the
  * job's walk onto it and runs the non-writing steps there, as a size gate's `else` does (the
  * parked result is discarded). Returns the warnings for the job.

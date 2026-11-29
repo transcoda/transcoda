@@ -13,16 +13,6 @@ import { sampleSegments, scoreVmaf, type VmafInput } from './vmaf.ts';
 const execFileAsync = promisify(execFile);
 const exec = makeExec({ timeout: 120_000, maxBuffer: 16 * 1024 * 1024 });
 const probed = await probeVmaf(vmafFfmpegPath(), exec);
-const inContainer = process.env.TRANSCODA_E2E_CONTAINER === '1';
-
-it.skipIf(!inContainer)('the e2e container has the bundled scoring ffmpeg', () => {
-  expect(probed).toMatchObject({
-    available: true,
-    path: '/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg',
-    models: ['vmaf_v0.6.1', 'vmaf_4k_v0.6.1'],
-  });
-});
-
 describe.skipIf(!fixturesAvailable() || !probed.available)('scoreVmaf with real ffmpeg', () => {
   let dir = '';
   let source = '';

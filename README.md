@@ -29,7 +29,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 
 - **Workflows you can see.** Drag nodes onto a canvas and wire them up: conditions ("is it HEVC?", "has a German audio track?", "already been through this workflow?"), actions (encode, keep languages, set default tracks, reorder, remux) and finish steps. Notes on the canvas explain what a workflow does, and shared values let one list of languages feed every node that needs it.
 - **Try before anything changes.** A dry run on one file encodes it for real, verifies it and measures the saving, but writes nothing to your library. Play or download the result from the job page. When a file went the wrong way, open its job in the editor: the file stays pinned, so you change the workflow and dry run that same file again. When it looks right, activate that version of the workflow; saving never changes what runs.
-- **Safe by default.** Every file is rewritten at most once. The result is checked (duration, streams, a decode test) before it replaces the original, the original goes to a recycle folder, and a crash halfway through never leaves a broken file behind. Add an Approval step and nothing is replaced until you approve the result on the job page.
+- **Safe by default.** Every file is rewritten at most once. The result is checked (duration, streams, a decode test) before it replaces the original, a Quality gate can keep the original when the result scores too low on VMAF, the original goes to a recycle folder, and a crash halfway through never leaves a broken file behind. Add an Approval step and nothing is replaced until you approve the result on the job page.
 - **Uses your GPU.** NVIDIA (NVENC) and Intel (Quick Sync) encoders are detected and used automatically, with a software fallback if a hardware encode fails.
 - **Smaller pictures, cleaned up.** Encode video can scale 4K down to 1080p (never up), deinterlace interlaced video and crop black bars, found on its own or set by hand ([details](docs/encode-video.md)).
 - **Watch it work.** The Jobs page shows what's running, how much space you've saved each day and how busy the encoder is. Each job draws the path the file took through the workflow, and you can step through it node by node to see what each one got, decided and passed on.
@@ -43,7 +43,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 | --- | --- | --- | --- | --- |
 | Visual workflow editor | ✅ | ✅ | ➖ ordered plugin list | ✅ |
 | Dry run on one file: plan, result to play, nothing replaced | ✅ | ➖ "Require review" step | ❌ | ❌ |
-| Result checked before it replaces the original | ✅ always: duration, streams, decode test | ➖ steps you add | ➖ quality audit only | ➖ steps you add |
+| Result checked before it replaces the original | ✅ always: duration, streams, decode test · VMAF quality gate | ➖ steps you add | ➖ quality audit only | ➖ steps you add |
 | Original kept in a recycle folder, restore in one click | ✅ | ❌ | ➖ copy via plugin | ➖ keep-original option |
 | Approve each result before it's replaced | ✅ | ✅ | ❌ | ➖ via review folder |
 | Keep or remove tracks by language, set defaults | ✅ | ✅ | ➖ no default flag | ✅ |

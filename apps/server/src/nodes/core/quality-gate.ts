@@ -8,15 +8,9 @@ import { filePort, passElse } from './common.ts';
 const DEFAULT_MIN_VMAF = 93;
 
 const QualityGateSettingsSchema = z.object({
-  minVmaf: z
-    .number()
-    .min(0)
-    .max(100)
-    .default(DEFAULT_MIN_VMAF)
-    .describe('VMAF at least')
-    .meta({
-      help: 'VMAF scores the result against the source from 0 to 100. Around 93 to 95 most people see no difference; 100 is identical.',
-    }),
+  minVmaf: z.number().min(0).max(100).default(DEFAULT_MIN_VMAF).describe('VMAF at least').meta({
+    help: 'VMAF scores the result against the source from 0 to 100. Around 93 to 95 most people see no difference; 100 is identical.',
+  }),
   measure: z
     .enum(['sampled', 'full'])
     .default('sampled')

@@ -32,6 +32,17 @@ export const caps: Extract<Capabilities, { available: true }> = {
   filters: ['pan'],
 };
 
+/** `caps` with the scoring ffmpeg (`ffmpeg-vmaf`) available, as a Quality gate needs. */
+export const vmafCaps: Capabilities = {
+  ...caps,
+  vmaf: {
+    available: true,
+    path: 'ffmpeg-vmaf',
+    version: 'n8.1.3',
+    models: ['vmaf_v0.6.1', 'vmaf_4k_v0.6.1'],
+  },
+};
+
 /** ffprobe's JSON for a hand-built probe (what parseProbe reads back). */
 export function ffprobeJson(p: ProbeResult): unknown {
   return {
@@ -329,8 +340,8 @@ export const line = (...nodes: ReturnType<typeof node>[]): WorkflowGraph =>
     nodes,
     nodes.slice(1).map((n, i) => {
       const from = nodes[i] as ReturnType<typeof node>;
-      // A size gate's or an approval's file leaves by `pass`.
-      const gate = from.type === 'core:size-gate' || from.type === 'core:approval';
+      // A gate's file (size gate, quality gate, approval) leaves by `pass`.
+      const gate = ['core:size-gate', 'core:quality-gate', 'core:approval'].includes(from.type);
       return edge(from.id, n.id, gate ? { from: 'pass' } : {});
     }),
   );

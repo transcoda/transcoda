@@ -289,6 +289,19 @@ Files the gate kept before you switched to Write track changes are taken again: 
 
 Example: wire **Notify (ntfy)** to the gate's No output with the title `Kept original`, and a second one to Replace original as before. A file the gate refuses then sends a push saying how little it saved. A plugin step on No gets `outcome: 'kept'` and `gate: { savedPercent, minSavingPercent }` in its context; `afterBytes` is the size of the result that was thrown away. Workflows saved before this change keep working: their gate's single output became **Yes** (`pass`).
 
+## When the quality gate keeps the original
+
+The **Quality gate** asks "VMAF at least n?" and works like the Size gate: **Yes** when the result looks close enough to the source, **No** (the original is kept, the job ends **kept original**) when it does not, with the same rules for what may follow No. It scores the encoded result against the source with [VMAF](https://github.com/Netflix/vmaf), Netflix's measure of how alike two videos look to a viewer (0 to 100; about 93 and up is hard to tell from the source on a TV). The source is scored at the result's picture size, after the same crop and deinterlace, so a 4K film scaled to 1080p is compared with a 1080p picture of the source.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **VMAF at least** | 93 | The lowest score that still goes on to Yes. |
+| **Measure** | Sampled | **Sampled** scores six 4-second parts spread through the file (a short file whole), which takes seconds to a minute. **Every frame** scores the whole file, which can take as long as the encode. |
+
+Put it after Render, like the Size gate; with both, either order works. The score is on the job page: in the reason ("VMAF 88.4, below 93"), in the gate's step ("The result scored only VMAF 88.4 (at least 93 needed), so the original was kept") and in the trace. While it scores, the job shows **Verifying · VMAF n%**. A test encode scores its own result and says what a real run would do. When the video is not encoded (copied as it is, or only subtitle files are written) there is nothing to score and the file goes on to Yes. If the score cannot be taken, the job fails with the original untouched and is tried once more; it never lets an unscored result through.
+
+The scoring uses a second ffmpeg that ships in the image for this alone (the encoder has no VMAF). If it is missing or broken, the server still starts, the Quality gate shows as unavailable in the editor with the reason, and a workflow with one cannot be activated. Settings → About → Open-source licenses lists it with the rest of the third-party software.
+
 ## Approving a result before it replaces the original
 
 The **Approval** finish step holds the result until a person looks at it. Put it after Render (and after a Size gate's Yes, if you use one) and before Replace original or Move or copy. When a file reaches it, the result has been encoded and verified but nothing on disk has changed. The job waits under **Waiting for approval** on the Jobs page (a filter of its own), and does not hold up the queue: other files go on encoding meanwhile.

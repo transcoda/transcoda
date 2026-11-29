@@ -1477,6 +1477,66 @@
       }
     },
     {
+      "type": "core:quality-gate",
+      "version": 1,
+      "kind": "finish",
+      "title": "Quality gate",
+      "description": "Does the result still look like the source? Scores it with VMAF. Yes: the finish steps continue. No: the original is kept and only the steps wired to No run.",
+      "icon": "eye",
+      "inputs": [
+        {
+          "id": "file",
+          "label": "File",
+          "type": "file"
+        }
+      ],
+      "outputs": [
+        {
+          "id": "pass",
+          "label": "Yes",
+          "type": "file"
+        },
+        {
+          "id": "else",
+          "label": "No",
+          "type": "file"
+        }
+      ],
+      "settingsSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "minVmaf": {
+            "default": 93,
+            "description": "VMAF at least",
+            "help": "VMAF scores the result against the source from 0 to 100. Around 93 to 95 most people see no difference; 100 is identical.",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "measure": {
+            "default": "sampled",
+            "description": "Measure; sampled scores six 4-second parts spread over the file, full scores every frame (slower, about as long as a fast encode)",
+            "type": "string",
+            "enum": [
+              "sampled",
+              "full"
+            ]
+          }
+        }
+      },
+      "onNodeSettings": [
+        "minVmaf"
+      ],
+      "finishPhase": "gate",
+      "source": {
+        "kind": "core"
+      },
+      "availability": {
+        "available": true
+      }
+    },
+    {
       "type": "core:approval",
       "version": 1,
       "kind": "finish",

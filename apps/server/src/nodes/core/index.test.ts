@@ -261,7 +261,7 @@ describe('core nodes', () => {
 });
 
 describe('N12 on-node settings', () => {
-  it('only Library, Default audio, Quality and Size gate have on-node controls; the chips stay', () => {
+  it('only Library, Default audio, Quality, the gates and the language lists have on-node controls; the chips stay', () => {
     const onNode = Object.fromEntries(
       coreNodes
         .filter((d) => (d.onNodeSettings ?? []).length > 0)
@@ -272,6 +272,7 @@ describe('N12 on-node settings', () => {
       'core:set-default-track': ['audioLanguages'],
       'core:encode-video': ['quality', 'bitrateKbps'],
       'core:size-gate': ['minSavingPercent'],
+      'core:quality-gate': ['minVmaf'],
       'core:keep-languages': ['languages'],
       'core:reorder-tracks': ['languages'],
       'core:embed-sidecar-subtitles': ['languages'],

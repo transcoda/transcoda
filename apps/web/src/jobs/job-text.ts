@@ -457,6 +457,8 @@ function speedParts(job: Job): string[] {
 
 /** An encoding job's pass before the encode: reading an audio track for its loudness. */
 const MEASURING_LOUDNESS = 'Measuring loudness';
+/** A Quality gate scoring the result against the source. */
+const MEASURING_QUALITY = 'Measuring picture quality (VMAF)';
 
 const RUNNING_DETAIL: Record<Exclude<RunningState, 'encoding'>, string> = {
   probing: 'Reading the file',
@@ -481,6 +483,10 @@ function verifyDetail(job: Job): string {
     ].join(' · ');
   }
   if (v?.stage === 'source') return 'Decoding the same spots of the source';
+  if (v?.stage === 'quality') {
+    const pct = percentOf(job);
+    return [MEASURING_QUALITY, ...(pct === null ? [] : [`${pct}%`])].join(' · ');
+  }
   return RUNNING_DETAIL.verifying;
 }
 
@@ -512,6 +518,7 @@ export function activityLine(job: Job): string | undefined {
       return `${word} · ${v.done} of ${v.total} checks`;
     }
     if (v.stage === 'full-decode') return `${word} · whole file${pct === null ? '' : ` ${pct}%`}`;
+    if (v.stage === 'quality') return `${word} · VMAF${pct === null ? '' : ` ${pct}%`}`;
     return `${word} · checking the source`;
   }
   if (job.state === 'encoding' && job.progress?.measure === 'loudness') {

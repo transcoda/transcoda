@@ -14,10 +14,11 @@ import { PathStringSchema, SeasonParamSchema } from './libraries.ts';
 /**
  * Where a verify stands. `checks`: the output probe, each stream end and each spot decode, `done`
  * of `total`; `full-decode`: the whole-file decode, measured by its time (the progress's percent,
- * speed and eta); `source`: re-decoding the source where the output failed (no measure).
+ * speed and eta); `source`: re-decoding the source where the output failed (no measure);
+ * `quality`: a Quality gate scoring the verified result with VMAF (the progress's percent).
  */
 export const VerifyProgressSchema = z.object({
-  stage: z.enum(['checks', 'full-decode', 'source']),
+  stage: z.enum(['checks', 'full-decode', 'source', 'quality']),
   done: z.number().int().nullable(),
   total: z.number().int().nullable(),
 });

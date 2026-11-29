@@ -32,3 +32,7 @@ The settings work with every encoder:
 - **VA-API** (named by hand): the CPU filters.
 
 Crop detection itself always reads its samples on the CPU, before the encode starts.
+
+## Checking how it looks
+
+To make sure a smaller picture or a lower quality setting still looks right, put a **Quality gate** after Render: it scores each result against its source with VMAF and keeps the original when the score is below the minimum you set ([details](plugins.md#when-the-quality-gate-keeps-the-original)). Encode video itself does not aim for a VMAF score yet; that is planned.
