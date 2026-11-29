@@ -192,3 +192,14 @@
   gap: var(--sp-2);
   margin-top: var(--sp-3);
 }
+
+/* A select in an inspector field (ListboxSelect) is the size of the inspector's text inputs, and
+   takes their amber edge when the field has a message. */
+.tc-field .listbox-select-field .listbox-select-button {
+  height: 44px;
+  font-size: var(--fs-body);
+}
+
+.tc-field.has-issue .listbox-select-button {
+  border-color: var(--st-needs-setting);
+}

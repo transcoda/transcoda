@@ -14,6 +14,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setBeforeNavigate } from '../../lib/navigation.tsx';
 import { catalogFixture } from '../../testing/fixtures/catalog.ts';
 import { otterFinchSub } from '../../testing/fixtures/graphs.ts';
+import {
+  listboxButton,
+  listboxOptions,
+  listboxSelected,
+  listboxValue,
+  pickListboxOption,
+} from '../../testing/listbox.ts';
 import { nodeStateFor } from '../model/issues.ts';
 import type { ApplyOptions, GraphOp } from './Canvas.tsx';
 import { OverridesEditor } from './OverridesEditor.tsx';
@@ -146,11 +153,8 @@ function renderRun(
   return { ...view, dispatch, lastSettings };
 }
 
-const picker = () => screen.getByRole('combobox', { name: 'Sub-workflow' }) as HTMLSelectElement;
-const optionNames = () =>
-  within(picker())
-    .getAllByRole('option')
-    .map((o) => o.textContent);
+const picker = () => listboxButton('Sub-workflow');
+const optionNames = () => listboxOptions(picker());
 
 beforeEach(() => {
   mocks.get.mockReset().mockResolvedValue(childDetail());
@@ -165,21 +169,23 @@ describe('RunSubworkflowInspector', () => {
   it("lists sub-workflows in the picker and switching re-pins to the chosen one's current version with empty overrides", async () => {
     const { lastSettings } = renderRun(pinned({ 'keep.languages': ['en', 'de', 'tr'] }));
     expect(optionNames()).toEqual(['Language cleanup', 'Audio fixes']);
-    expect(picker().value).toBe('sub-lang');
+    expect(listboxValue(picker())).toBe('Language cleanup');
     await screen.findByRole('heading', { level: 3, name: 'Keep languages' });
     expect(mocks.get).toHaveBeenCalledWith({ id: 'sub-lang', version: 3 });
 
-    fireEvent.change(picker(), { target: { value: 'sub-audio' } });
+    pickListboxOption(picker(), 'Audio fixes');
     expect(lastSettings()).toEqual({ subworkflowId: 'sub-audio', version: 2, overrides: {} });
   });
 
   it('a Run node without a sub-workflow offers "Choose a sub-workflow" and loads nothing', () => {
     const { lastSettings } = renderRun(runNode({ overrides: {} }));
-    expect(optionNames()).toEqual(['Choose a sub-workflow', 'Audio fixes', 'Language cleanup']);
-    expect(picker().value).toBe('');
+    // The placeholder is the button's text, not an option to pick.
+    expect(optionNames()).toEqual(['Audio fixes', 'Language cleanup']);
+    expect(listboxValue(picker())).toBe('Choose a sub-workflow');
+    expect(listboxSelected(picker())).toBeNull();
     expect(mocks.get).not.toHaveBeenCalled();
     expect(screen.queryByRole('link', { name: 'Open sub-workflow' })).toBeNull();
-    fireEvent.change(picker(), { target: { value: 'sub-lang' } });
+    pickListboxOption(picker(), 'Language cleanup');
     expect(lastSettings()).toEqual({ subworkflowId: 'sub-lang', version: 3, overrides: {} });
   });
 
@@ -331,12 +337,12 @@ describe('RunSubworkflowInspector', () => {
       'Audio fixes',
       'Language cleanup',
     ]);
-    expect(picker().value).toBe('gone-id');
+    expect(listboxValue(picker())).toBe('gone-id (no longer exists)');
     expect(screen.queryByRole('heading', { level: 3 })).toBeNull();
     expect(screen.queryByText(/will be dropped on save/)).toBeNull();
 
     // The picker still works.
-    fireEvent.change(picker(), { target: { value: 'sub-lang' } });
+    pickListboxOption(picker(), 'Language cleanup');
     expect(lastSettings()).toEqual({ subworkflowId: 'sub-lang', version: 3, overrides: {} });
   });
 

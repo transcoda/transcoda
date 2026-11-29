@@ -1,3 +1,4 @@
+import { ListboxSelect } from '../components/ListboxSelect.tsx';
 import type { LibraryChoice } from '../hooks/use-libraries.ts';
 
 export const MISSING_LIBRARY = 'Missing library';
@@ -12,8 +13,10 @@ export const libraryName = (libraries: LibraryChoice[], id: string) =>
  */
 export function LibrarySelect({
   libraries,
-  id,
+  label,
+  labelledBy,
   value,
+  variant,
   className,
   disabled,
   describedBy,
@@ -22,9 +25,12 @@ export function LibrarySelect({
   onChange,
 }: {
   libraries: LibraryChoice[];
-  id?: string;
+  /** The accessible name when no label on the page names it (`labelledBy`). */
+  label: string;
+  labelledBy?: string | undefined;
   value: string;
-  className: string;
+  variant: 'field' | 'node';
+  className?: string;
   disabled: boolean;
   describedBy?: string | undefined;
   invalid?: boolean;
@@ -32,27 +38,24 @@ export function LibrarySelect({
   onChange(libraryId: string): void;
 }) {
   const missing = value !== '' && libraryName(libraries, value) === undefined;
+  const options = [
+    ...(missing ? [{ value, label: MISSING_LIBRARY }] : []),
+    ...libraries.map((l) => ({ value: l.id, label: l.name })),
+  ];
   return (
-    <select
-      id={id}
-      className={className}
+    <ListboxSelect
+      label={label}
+      labelledBy={labelledBy}
       value={value}
+      options={options}
+      placeholder="—"
+      variant={variant}
+      {...(className ? { className } : {})}
       disabled={disabled}
-      aria-describedby={describedBy}
-      aria-invalid={invalid || undefined}
-      // biome-ignore lint/a11y/noAutofocus: the inspector focuses a field on request only
+      describedBy={describedBy}
+      invalid={invalid ?? false}
       autoFocus={autoFocus}
-      onChange={(e) => {
-        if (e.target.value !== '') onChange(e.target.value);
-      }}
-    >
-      {value === '' && <option value="">—</option>}
-      {missing && <option value={value}>{MISSING_LIBRARY}</option>}
-      {libraries.map((l) => (
-        <option key={l.id} value={l.id}>
-          {l.name}
-        </option>
-      ))}
-    </select>
+      onChange={onChange}
+    />
   );
 }

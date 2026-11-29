@@ -87,7 +87,8 @@ describe('form control edges', () => {
       '.tc-segmented',
       '.tc-chips',
       '.listbox-select-field .listbox-select-button',
-      '.tc-onnode-input,\n.tc-onnode-select',
+      '.tc-onnode-input',
+      '.listbox-select-node .listbox-select-button',
       '.tc-chip-add,\n.tc-toggle-chip',
     ]) {
       expect(rule(sel), sel).toMatch(/border: [\d.]+px solid var\(--line-control\)/);

@@ -23,7 +23,7 @@ const SELF = relative(ROOT, import.meta.filename);
 /** Suppressions per rule (`format` for the formatter); `-start`/`-end` pairs count once. */
 const BASELINE: Record<string, number> = {
   format: 36,
-  'lint/a11y/noAutofocus': 12,
+  'lint/a11y/noAutofocus': 10,
   'lint/a11y/noInteractiveElementToNoninteractiveRole': 1,
   'lint/a11y/noNoninteractiveTabindex': 1,
   'lint/a11y/noStaticElementInteractions': 7,

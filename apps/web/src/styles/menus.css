@@ -91,6 +91,16 @@
   border-radius: var(--r-md);
   font-size: var(--fs-h3);
 }
+/* The value: one line, cut with an ellipsis when the button is narrower (a long workflow name). */
+.listbox-select-value {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.listbox-select-field .listbox-select-button[aria-invalid="true"] {
+  border-color: var(--st-failed);
+}
 .listbox-select-list {
   right: auto;
   left: 0;

@@ -4,6 +4,15 @@ import type { Issue, JsonValue, NodeInstance } from '@transcoda/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetLibrariesCache } from '../../hooks/use-libraries.ts';
 import { catalogFixture } from '../../testing/fixtures/catalog.ts';
+import {
+  anyListbox,
+  findListboxButton,
+  listboxButton,
+  listboxOptions,
+  listboxSelected,
+  listboxValue,
+  pickListboxOption,
+} from '../../testing/listbox.ts';
 import { NEEDS_A_SETTING, nodeStateFor } from '../model/issues.ts';
 import { OnNodeRow } from './OnNodeRow.tsx';
 import type { ZoomLevel } from './use-zoom-level.ts';
@@ -19,6 +28,12 @@ beforeEach(() => {
   mocks.librariesList.mockReset().mockResolvedValue({ libraries });
 });
 afterEach(cleanup);
+
+/** The select sits in a wrapper React Flow leaves alone: no drag, pan, node keys or wheel zoom. */
+const onCanvas = (button: HTMLElement) => {
+  const wrapper = button.closest('.listbox-select');
+  return ['nodrag', 'nopan', 'nokey', 'nowheel'].every((c) => wrapper?.classList.contains(c));
+};
 
 function defOf(type: string): NodeInfo {
   const def = catalogFixture.byType.get(type);
@@ -245,17 +260,17 @@ describe('OnNodeRow', () => {
     const base = defOf('core:encode-video');
     const def: NodeInfo = { ...base, onNodeSettings: ['codec'] };
     const { onChange } = row(def, encodeSettings);
-    const select = screen.getByRole('combobox', { name: 'Target codec' }) as HTMLSelectElement;
-    expect(select.classList).toContain('nodrag');
-    expect([...select.options].map((o) => o.value)).toEqual(['hevc', 'h264', 'av1']);
-    fireEvent.change(select, { target: { value: 'av1' } });
+    const select = listboxButton('Target codec');
+    expect(onCanvas(select)).toBe(true);
+    expect(listboxOptions(select)).toEqual(['HEVC (H.265)', 'H.264', 'AV1']);
+    pickListboxOption(select, 'AV1');
     expect(onChange).toHaveBeenLastCalledWith({ ...encodeSettings, codec: 'av1' });
   });
 
   it('read-only (a past version, the job page flow): the value is text, never a field that looks editable', () => {
     const { container } = row(defOf('core:encode-video'), encodeSettings, { readOnly: true });
     expect(screen.queryByRole('spinbutton')).toBeNull();
-    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(anyListbox()).toBeNull();
     expect(container.querySelector('.tc-node-summary')?.textContent).toMatch(/^Quality \(CRF\)/);
   });
 
@@ -269,14 +284,11 @@ describe('OnNodeRow', () => {
 
     it('is a select of the libraries bound to settings.libraryId, nodrag nopan', async () => {
       const { onChange } = row(def(), { libraryId: 'l2' });
-      const select = (await screen.findByRole('combobox', {
-        name: 'Library',
-      })) as HTMLSelectElement;
-      expect(select.classList).toContain('nodrag');
-      expect(select.classList).toContain('nopan');
-      expect([...select.options].map((o) => o.textContent)).toEqual(['Shows', 'Movies', 'Anime']);
-      expect(select.value).toBe('l2');
-      fireEvent.change(select, { target: { value: 'l3' } });
+      const select = await findListboxButton('Library');
+      expect(onCanvas(select)).toBe(true);
+      expect(listboxOptions(select)).toEqual(['Shows', 'Movies', 'Anime']);
+      expect(listboxValue(select)).toBe('Movies');
+      pickListboxOption(select, 'Anime');
       expect(onChange).toHaveBeenLastCalledWith({ libraryId: 'l3' });
     });
 
@@ -284,30 +296,24 @@ describe('OnNodeRow', () => {
       const many = Array.from({ length: 8 }, (_, i) => lib(`x${i}`, `Lib ${i}`));
       mocks.librariesList.mockResolvedValue({ libraries: many });
       row(def(), { libraryId: 'x3' });
-      const select = (await screen.findByRole('combobox', {
-        name: 'Library',
-      })) as HTMLSelectElement;
-      expect(select.options.length).toBe(8);
+      const select = await findListboxButton('Library');
+      expect(listboxOptions(select)).toHaveLength(8);
     });
 
     it('an unset library offers the pick with a placeholder and is marked missing', async () => {
       const { onChange } = row(def(), { libraryId: '' });
-      const select = (await screen.findByRole('combobox', {
-        name: 'Library',
-      })) as HTMLSelectElement;
-      expect(select.value).toBe('');
-      expect(select.options[0]?.textContent).toBe('—');
-      fireEvent.change(select, { target: { value: 'l1' } });
+      const select = await findListboxButton('Library');
+      expect(listboxValue(select)).toBe('—');
+      expect(listboxSelected(select)).toBeNull();
+      pickListboxOption(select, 'Shows');
       expect(onChange).toHaveBeenLastCalledWith({ libraryId: 'l1' });
     });
 
     it('a library that no longer exists is kept visible, not silently replaced', async () => {
       row(def(), { libraryId: 'gone' });
-      const select = (await screen.findByRole('combobox', {
-        name: 'Library',
-      })) as HTMLSelectElement;
-      expect(select.value).toBe('gone');
-      expect(select.selectedOptions[0]?.textContent).toBe('Missing library');
+      const select = await findListboxButton('Library');
+      expect(listboxValue(select)).toBe('Missing library');
+      expect(listboxSelected(select)).toBe('Missing library');
     });
 
     it('while the list loads or when it fails it is the inspector-focusing summary', async () => {
@@ -316,13 +322,12 @@ describe('OnNodeRow', () => {
       const button = await screen.findByRole('button', { name: /Library/ });
       fireEvent.click(button);
       expect(onFocus).toHaveBeenCalledWith('libraryId');
-      expect(screen.queryByRole('combobox')).toBeNull();
+      expect(anyListbox()).toBeNull();
     });
 
     it('at compact zoom it collapses to "Library · Shows"; at icon zoom nothing', async () => {
       const { container } = row(def(), { libraryId: 'l1' }, { zoom: 'compact' });
       await waitFor(() => expect(container.textContent).toBe('Library · Shows'));
-      expect(screen.queryByRole('combobox')).toBeNull();
       expect(screen.queryByRole('button')).toBeNull();
       cleanup();
       const icon = row(def(), { libraryId: 'l1' }, { zoom: 'icon' });
@@ -334,7 +339,7 @@ describe('OnNodeRow', () => {
       await waitFor(() =>
         expect(container.querySelector('.tc-node-summary')?.textContent).toMatch(/^Library/),
       );
-      expect(screen.queryByRole('combobox')).toBeNull();
+      expect(anyListbox()).toBeNull();
     });
   });
 
@@ -344,43 +349,38 @@ describe('OnNodeRow', () => {
 
     it('is a select of at most five languages editing only the first entry', () => {
       const { onChange } = row(def(), base);
-      const select = screen.getByRole('combobox', { name: 'Default audio' }) as HTMLSelectElement;
-      expect(select.classList).toContain('nodrag');
-      expect(select.classList).toContain('nopan');
-      expect(select.options.length).toBeLessThanOrEqual(5);
-      expect(select.value).toBe('ja');
+      const select = listboxButton('Default audio');
+      expect(onCanvas(select)).toBe(true);
+      const options = listboxOptions(select);
+      expect(options.length).toBeLessThanOrEqual(5);
+      expect(listboxValue(select)).toBe('Japanese');
       // The node's own list comes first, then common languages.
-      expect([...select.options].slice(0, 3).map((o) => o.value)).toEqual(['ja', 'en', 'de']);
-      fireEvent.change(select, { target: { value: 'fr' } });
+      expect(options.slice(0, 3)).toEqual(['Japanese', 'English', 'German']);
+      pickListboxOption(select, 'French');
       // Only the first entry changes; the rest of the list and the other fields stay.
       expect(onChange).toHaveBeenLastCalledWith({ ...base, audioLanguages: ['fr', 'en', 'de'] });
     });
 
     it('picking a language that is already later in the list does not duplicate it', () => {
       const { onChange } = row(def(), base);
-      fireEvent.change(screen.getByRole('combobox', { name: 'Default audio' }), {
-        target: { value: 'de' },
-      });
+      pickListboxOption(listboxButton('Default audio'), 'German');
       expect(onChange).toHaveBeenLastCalledWith({ ...base, audioLanguages: ['de', 'en'] });
     });
 
     it('stays at five options with a long list; an empty list offers a placeholder', () => {
       row(def(), { audioLanguages: ['a1', 'b2', 'c3', 'd4', 'e5', 'f6', 'g7'] });
-      expect(
-        (screen.getByRole('combobox', { name: 'Default audio' }) as HTMLSelectElement).options
-          .length,
-      ).toBe(5);
+      expect(listboxOptions(listboxButton('Default audio'))).toHaveLength(5);
       cleanup();
       const { onChange } = row(def(), { audioLanguages: [] });
-      const select = screen.getByRole('combobox', { name: 'Default audio' }) as HTMLSelectElement;
-      expect(select.value).toBe('');
-      fireEvent.change(select, { target: { value: 'en' } });
+      const select = listboxButton('Default audio');
+      expect(listboxValue(select)).toBe('—');
+      pickListboxOption(select, 'English');
       expect(onChange).toHaveBeenLastCalledWith({ audioLanguages: ['en'] });
     });
 
     it('at compact zoom it collapses to "Default audio · ja"', () => {
       const { container } = row(def(), base, { zoom: 'compact' });
-      expect(screen.queryByRole('combobox')).toBeNull();
+      expect(anyListbox()).toBeNull();
       expect(container.textContent).toBe('Default audio · ja');
     });
 
@@ -390,11 +390,11 @@ describe('OnNodeRow', () => {
         keepOriginal: true,
         keepUntagged: true,
       });
-      expect(screen.queryByRole('combobox')).toBeNull();
+      expect(anyListbox()).toBeNull();
       expect(screen.getByRole('button', { name: /^Languages to keep:/ })).toBeTruthy();
       cleanup();
       row(defOf('core:reorder-tracks'), { languages: ['en', 'de'] });
-      expect(screen.queryByRole('combobox')).toBeNull();
+      expect(anyListbox()).toBeNull();
     });
   });
 });
