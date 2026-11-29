@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from 'react';
+import { ListboxSelect } from '../../../components/ListboxSelect.tsx';
 import { humanise } from '../../model/value-text.ts';
 import { Field, type FieldProps } from './Field.tsx';
 
@@ -6,8 +7,8 @@ const NEXT: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -
 
 /**
  * An enum: a segmented radio group (≤ 5 options; arrow keys move the choice, one tab stop) or a
- * `<select>`. An unset value shows the schema default, which the
- * server applies; without a default it selects nothing and the select shows an empty first entry.
+ * select (`ListboxSelect`, the app's one dropdown). An unset value shows the schema default, which
+ * the server applies; without a default it selects nothing and the select shows "—".
  */
 export function EnumField(props: FieldProps) {
   const { def, value, onChange, readOnly, autoFocus } = props;
@@ -22,26 +23,21 @@ export function EnumField(props: FieldProps) {
 
   if (control === 'select') {
     return (
-      <Field {...props}>
+      <Field {...props} labelling="group">
         {(ids) => (
-          <select
-            id={ids.id}
-            className="input tc-input"
+          <ListboxSelect
+            label={def.label}
+            labelledBy={ids.labelId}
+            variant="field"
             value={shown ?? ''}
+            placeholder="—"
+            options={options.map((o) => ({ value: o, label: humanise(o) }))}
             disabled={readOnly}
-            aria-describedby={ids.describedBy}
-            aria-invalid={ids.invalid || undefined}
-            // biome-ignore lint/a11y/noAutofocus: the inspector focuses a field on request only
+            describedBy={ids.describedBy}
+            invalid={ids.invalid}
             autoFocus={autoFocus}
-            onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value)}
-          >
-            {shown === undefined && <option value="">—</option>}
-            {options.map((o) => (
-              <option key={o} value={o}>
-                {humanise(o)}
-              </option>
-            ))}
-          </select>
+            onChange={onChange}
+          />
         )}
       </Field>
     );

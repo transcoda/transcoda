@@ -2,6 +2,7 @@ import type { WorkflowSummary } from '@transcoda/contract';
 import type { JsonValue, NodeInstance } from '@transcoda/shared';
 import { useEffect, useId, useMemo, useRef } from 'react';
 import { Icon } from '../../components/Icon.tsx';
+import { ListboxSelect } from '../../components/ListboxSelect.tsx';
 import { setSettings } from '../model/graph-ops.ts';
 import type { NodeState } from '../model/issues.ts';
 import type { InspectorDispatch } from './Inspector.tsx';
@@ -52,8 +53,8 @@ export function AlreadyProcessedInspector({
 }) {
   const workflowFieldId = useId();
   const versionFieldId = useId();
-  const pickerRef = useRef<HTMLSelectElement>(null);
-  const versionRef = useRef<HTMLSelectElement>(null);
+  const pickerRef = useRef<HTMLButtonElement>(null);
+  const versionRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (focusField === 'workflowId') pickerRef.current?.focus();
     if (focusField === 'version') versionRef.current?.focus();
@@ -97,33 +98,31 @@ export function AlreadyProcessedInspector({
     <div className="node-form already-processed-inspector">
       <div className={workflowIssue ? 'tc-field has-issue' : 'tc-field'} data-field="workflowId">
         <div className="tc-field-head">
-          <label htmlFor={workflowFieldId} className="tc-field-label">
+          <span id={`${workflowFieldId}-label`} className="tc-field-label">
             Workflow
-          </label>
+          </span>
         </div>
-        <select
-          id={workflowFieldId}
+        <ListboxSelect
           ref={pickerRef}
-          className="input tc-input"
+          label="Workflow"
+          labelledBy={`${workflowFieldId}-label`}
+          variant="field"
           value={workflowId ?? THIS}
+          options={[
+            { value: THIS, label: 'This workflow' },
+            ...(missing && workflowId !== undefined
+              ? [{ value: workflowId, label: `${workflowId} (no longer exists)` }]
+              : []),
+            ...options.map((w) => ({ value: w.id, label: w.name })),
+          ]}
           disabled={readOnly}
-          aria-describedby={`${workflowFieldId}-hint`}
-          aria-invalid={workflowIssue ? true : undefined}
-          onChange={(e) => {
-            const next = e.target.value;
-            if (next === (workflowId ?? THIS)) return;
+          describedBy={`${workflowFieldId}-hint`}
+          invalid={workflowIssue !== null}
+          onChange={(next) => {
             // Another workflow's version numbers are its own: the version starts over at any.
             write(next === THIS ? {} : { workflowId: next });
           }}
-        >
-          <option value={THIS}>This workflow</option>
-          {missing && <option value={workflowId}>{`${workflowId} (no longer exists)`}</option>}
-          {options.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.name}
-            </option>
-          ))}
-        </select>
+        />
         <span id={`${workflowFieldId}-hint`} className="tc-field-hint">
           {workflowId === undefined
             ? 'The workflow this file is running through (also from inside a sub-workflow)'
@@ -139,33 +138,30 @@ export function AlreadyProcessedInspector({
 
       <div className={versionIssue ? 'tc-field has-issue' : 'tc-field'} data-field="version">
         <div className="tc-field-head">
-          <label htmlFor={versionFieldId} className="tc-field-label">
+          <label id={`${versionFieldId}-label`} htmlFor={versionFieldId} className="tc-field-label">
             Version
           </label>
         </div>
         {versions.length > 0 ? (
-          <select
-            id={versionFieldId}
+          <ListboxSelect
             ref={versionRef}
-            className="input tc-input"
+            label="Version"
+            labelledBy={`${versionFieldId}-label`}
+            variant="field"
             value={version === undefined ? '' : String(version)}
+            options={[
+              { value: '', label: 'Any version' },
+              ...versions.map((v) => ({ value: String(v), label: `v${v}` })),
+            ]}
             disabled={readOnly}
-            aria-invalid={versionIssue ? true : undefined}
-            onChange={(e) => {
-              const v = e.target.value;
+            invalid={versionIssue !== null}
+            onChange={(v) => {
               write({
                 ...(workflowId !== undefined ? { workflowId } : {}),
                 ...(v === '' ? {} : { version: Number(v) }),
               });
             }}
-          >
-            <option value="">Any version</option>
-            {versions.map((v) => (
-              <option key={v} value={String(v)}>
-                v{v}
-              </option>
-            ))}
-          </select>
+          />
         ) : (
           // The versions are not known here (a sub-workflow's "This workflow"): a number to type.
           <input

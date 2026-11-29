@@ -1,6 +1,7 @@
 import type { NodeInfo } from '@transcoda/contract';
 import type { JsonValue, NodeInstance } from '@transcoda/shared';
 import { useId, useMemo, useState } from 'react';
+import { type ListboxOption, ListboxSelect } from '../../components/ListboxSelect.tsx';
 import { useLibraries } from '../../hooks/use-libraries.ts';
 import { languageName } from '../../lib/languages.ts';
 import { LibrarySelect, libraryName, MISSING_LIBRARY } from '../LibrarySelect.tsx';
@@ -153,7 +154,6 @@ export function OnNodeRow({
       <OnNodeFirstLanguage
         label={label}
         list={list}
-        readOnly={readOnly}
         onChange={(next) => onChange({ ...settings, [field.key]: next })}
       />
     );
@@ -186,24 +186,12 @@ export function OnNodeRow({
     const { options } = field.spec;
     const current = typeof value === 'string' && options.includes(value) ? value : undefined;
     return (
-      <label className="tc-onnode">
-        <span className="tc-onnode-label">{label}</span>
-        <select
-          className="tc-onnode-select nodrag nopan"
-          value={current ?? ''}
-          disabled={readOnly}
-          onChange={(e) => {
-            if (e.target.value !== '') set(e.target.value);
-          }}
-        >
-          {current === undefined && <option value="">—</option>}
-          {options.map((o) => (
-            <option key={o} value={o}>
-              {humanise(o)}
-            </option>
-          ))}
-        </select>
-      </label>
+      <OnNodeSelect
+        label={label}
+        value={current ?? ''}
+        options={options.map((o) => ({ value: o, label: humanise(o) }))}
+        onChange={set}
+      />
     );
   }
 
@@ -251,37 +239,24 @@ const LANGUAGE_RE = new RegExp(LANGUAGE_PATTERN);
 function OnNodeFirstLanguage({
   label,
   list,
-  readOnly,
   onChange,
 }: {
   label: string;
   list: string[];
-  readOnly: boolean;
   onChange(next: string[]): void;
 }) {
   const first = list[0];
   const options = [...new Set([...list, ...COMMON_LANGUAGES])].slice(0, MAX_LANGUAGE_OPTIONS);
   return (
-    <label className="tc-onnode">
-      <span className="tc-onnode-label">{label}</span>
-      <select
-        className="tc-onnode-select nodrag nopan"
-        value={first ?? ''}
-        disabled={readOnly}
-        onChange={(e) => {
-          const code = e.target.value;
-          if (!LANGUAGE_RE.test(code)) return;
-          onChange([code, ...list.slice(1).filter((l) => l !== code)]);
-        }}
-      >
-        {first === undefined && <option value="">—</option>}
-        {options.map((code) => (
-          <option key={code} value={code}>
-            {languageName(code)}
-          </option>
-        ))}
-      </select>
-    </label>
+    <OnNodeSelect
+      label={label}
+      value={first ?? ''}
+      options={options.map((code) => ({ value: code, label: languageName(code) }))}
+      onChange={(code) => {
+        if (!LANGUAGE_RE.test(code)) return;
+        onChange([code, ...list.slice(1).filter((l) => l !== code)]);
+      }}
+    />
   );
 }
 
@@ -309,7 +284,7 @@ function OnNodeLibrary({
   onChange(v: JsonValue): void;
   onFocus(key: string): void;
 }) {
-  const selectId = useId();
+  const labelId = useId();
   const { libraries, error } = useLibraries();
   const name = libraries ? libraryName(libraries, id) : undefined;
   const text = id === '' ? 'needs a setting' : (name ?? (libraries ? MISSING_LIBRARY : '…'));
@@ -334,20 +309,63 @@ function OnNodeLibrary({
     );
   }
   return (
-    <label
-      htmlFor={selectId}
-      className={id === '' || flagged ? 'tc-onnode is-missing' : 'tc-onnode'}
-    >
-      <span className="tc-onnode-label">{label}</span>
+    <div className={id === '' || flagged ? 'tc-onnode is-missing' : 'tc-onnode'}>
+      <span id={labelId} className="tc-onnode-label">
+        {label}
+      </span>
       <LibrarySelect
         libraries={libraries}
-        id={selectId}
+        label={label}
+        labelledBy={labelId}
         value={id}
-        className="tc-onnode-select nodrag nopan"
+        variant="node"
+        className={ON_CANVAS}
         disabled={readOnly}
         onChange={onChange}
       />
-    </label>
+    </div>
+  );
+}
+
+/**
+ * The canvas leaves these alone: no node drag or canvas pan from the control, no React Flow
+ * keyboard (Enter would select the node, arrows would move it) and no zoom on wheel over the list.
+ */
+const ON_CANVAS = 'nodrag nopan nokey nowheel';
+
+/**
+ * A select on the card (ListboxSelect, the app's one dropdown): the row's label beside a small
+ * button whose list opens under it. Its name is the label, then the value ("Default audio
+ * English"). Read-only cards never get here: they show the summary text.
+ */
+function OnNodeSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: ListboxOption[];
+  onChange(value: string): void;
+}) {
+  const labelId = useId();
+  return (
+    <div className="tc-onnode">
+      <span id={labelId} className="tc-onnode-label">
+        {label}
+      </span>
+      <ListboxSelect
+        label={label}
+        labelledBy={labelId}
+        variant="node"
+        className={ON_CANVAS}
+        value={value}
+        placeholder="—"
+        options={options}
+        onChange={onChange}
+      />
+    </div>
   );
 }
 

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ListboxSelect } from './ListboxSelect.tsx';
+import { ListboxSelect, typeaheadIndex } from './ListboxSelect.tsx';
 
 afterEach(cleanup);
 
@@ -87,5 +88,96 @@ describe('ListboxSelect', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Shows' }));
     expect(onChange).toHaveBeenCalledWith('b');
     expect(document.activeElement).toBe(button);
+  });
+
+  it('Arrow Down or Arrow Up on the button opens the list, as on a native select', () => {
+    const { button } = setup('b');
+    fireEvent.keyDown(button, { key: 'ArrowDown' });
+    const list = screen.getByRole('listbox');
+    expect(document.activeElement).toBe(list);
+    expect(list.getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[2]?.id);
+    fireEvent.keyDown(list, { key: 'Escape' });
+    fireEvent.keyDown(button, { key: 'ArrowUp' });
+    expect(screen.getByRole('listbox')).toBeTruthy();
+  });
+
+  it('typed letters jump to the option that starts with them', () => {
+    const { button, onChange } = setup();
+    fireEvent.click(button);
+    const list = screen.getByRole('listbox');
+    fireEvent.keyDown(list, { key: 's' });
+    fireEvent.keyDown(list, { key: 'Enter' });
+    expect(onChange).toHaveBeenLastCalledWith('b');
+  });
+
+  it('typeahead: a prefix, the same letter again for the next match, wrapping around', () => {
+    const opts = [
+      { value: '1', label: 'Movies' },
+      { value: '2', label: 'Music' },
+      { value: '3', label: 'Mixed' },
+      { value: '4', label: 'Shows' },
+    ];
+    expect(typeaheadIndex(opts, 'mu', 0)).toBe(1);
+    expect(typeaheadIndex(opts, 'm', 0)).toBe(1);
+    expect(typeaheadIndex(opts, 'mm', 2)).toBe(0);
+    expect(typeaheadIndex(opts, 'SH', 0)).toBe(3);
+    expect(typeaheadIndex(opts, 'x', 0)).toBe(-1);
+  });
+
+  it('a value that is none of the options shows the placeholder and selects nothing', () => {
+    render(
+      <ListboxSelect
+        label="Library"
+        value=""
+        placeholder="—"
+        options={OPTIONS.slice(1)}
+        onChange={vi.fn()}
+      />,
+    );
+    const button = screen.getByRole('button', { name: 'Library —' });
+    fireEvent.click(button);
+    for (const o of screen.getAllByRole('option')) {
+      expect(o.getAttribute('aria-selected')).toBe('false');
+    }
+  });
+
+  it('a form field: named by its own label, described by its hint, invalid, focused on request', () => {
+    const ref = createRef<HTMLButtonElement>();
+    render(
+      <>
+        <span id="lbl">Workflow</span>
+        <span id="hint">The workflow this file runs through</span>
+        <ListboxSelect
+          ref={ref}
+          label="Workflow"
+          labelledBy="lbl"
+          variant="field"
+          value="a"
+          options={OPTIONS}
+          describedBy="hint"
+          invalid
+          autoFocus
+          onChange={vi.fn()}
+        />
+      </>,
+    );
+    const button = screen.getByRole('button', { name: 'Workflow Movies' });
+    expect(screen.getAllByText('Workflow')).toHaveLength(1);
+    expect(button.getAttribute('aria-describedby')).toBe('hint');
+    expect(button.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(button);
+    expect(ref.current).toBe(button);
+    fireEvent.click(button);
+    expect(screen.getByRole('listbox', { name: 'Workflow' })).toBeTruthy();
+  });
+
+  it('disabled: shows the value and never opens', () => {
+    render(
+      <ListboxSelect label="Library" value="a" options={OPTIONS} disabled onChange={vi.fn()} />,
+    );
+    const button = screen.getByRole('button', { name: 'Library Movies' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.keyDown(button, { key: 'ArrowDown' });
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 });

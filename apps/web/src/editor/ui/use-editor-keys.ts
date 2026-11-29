@@ -15,7 +15,9 @@ export interface EditorKeyActions {
   connectFrom(nodeId: string): void;
 }
 
-const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+// An open ListboxSelect list takes the keys a native select's popup would (Delete, Tab, letters).
+const FIELD =
+  'input, textarea, select, [role="listbox"], [contenteditable]:not([contenteditable="false"])';
 const DIALOG = 'dialog, [role="dialog"], [role="alertdialog"]';
 const CONTROL = [
   'button',

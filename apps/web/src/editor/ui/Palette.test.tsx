@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { KIND_WORD } from '../../components/Chips.tsx';
 import { buildCatalog } from '../../hooks/use-catalog.ts';
 import { catalogFixture, nodesFixture } from '../../testing/fixtures/catalog.ts';
-import { Palette, type PaletteItem } from './Palette.tsx';
+import { keepHyphenatedWords, Palette, type PaletteItem } from './Palette.tsx';
 
 afterEach(cleanup);
 
@@ -71,6 +71,15 @@ function isDisabled(button: HTMLElement): boolean {
 }
 
 describe('Palette', () => {
+  it('a narrow palette wraps "Run sub-workflow" at the space, never after the hyphen', () => {
+    renderPalette();
+    const item = screen.getByRole('button', { name: 'Run sub-workflow' });
+    const word = item.querySelector('.palette-word');
+    expect(word?.textContent).toBe('sub-workflow');
+    expect(item.querySelector('.palette-item-title')?.textContent).toBe('Run sub-workflow');
+    expect(keepHyphenatedWords('Encode video')).toBe('Encode video');
+  });
+
   it('offers a Note and the Shared values card; the card only once', () => {
     const { onAdd } = renderPalette();
     fireEvent.click(screen.getByRole('button', { name: /^Note/ }));
