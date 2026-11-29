@@ -715,4 +715,52 @@ describe("Approval's Waiting", () => {
     expect(list.filter((d) => d.untaken).map((d) => d.nodeId)).toEqual(['ro']);
     expect(list.filter((d) => d.branch).map((d) => [d.nodeId, d.branch])).toEqual([['ap', 'else']]);
   });
+
+  // #316: the cancel is traced on the Approval, which is on the walk twice (waiting, then pass).
+  const canceled = [
+    ...built,
+    entry(7, 'ap', 'finish', null, 'canceled: the job was canceled during this step'),
+  ];
+  const cutOff = [...waited, step('ap', 'pass'), step('ro', 'file')];
+
+  it('canceled while it waits: the Waiting step ran, the Approved chain did not', () => {
+    const o = buildTraceOverlay(
+      graph(),
+      { trace: canceled, steps: cutOff, jobState: 'cancelled', currentNode: null },
+      [],
+    );
+    expect(status(o, 'ap')).toBe('cancelled');
+    expect(status(o, 'nw')).toBe('done');
+    expect(o.nodes.get('nw')).toMatchObject({ reason: 'notify webhook (POST)', port: 'file' });
+    expect(edge(o, 'ap-nw')).toMatchObject({ taken: true, untaken: false });
+    expect(status(o, 'ro')).toBe('untaken');
+    expect(edge(o, 'ap-ro')).toMatchObject({ taken: false, untaken: true });
+    expect(edge(o, 'ap-nr')).toMatchObject({ taken: false, untaken: true });
+  });
+
+  it('canceled while it waits: the decisions mark the Waiting step as one that ran', () => {
+    const none = new Map();
+    const list = decisions(canceled, graph(), catalogFixture, none, cutOff, none, true);
+    expect(list.filter((d) => d.waited).map((d) => d.nodeId)).toEqual(['nw']);
+    // Rejected is the branch the gate never took; Approved is on the walk (the cancel says why).
+    expect(list.filter((d) => d.untaken).map((d) => d.nodeId)).toEqual(['nr']);
+  });
+
+  it('canceled before it parked: no Waiting on the walk, so nothing reads as waited', () => {
+    const early = [
+      ...built.slice(0, 5),
+      entry(6, 'ap', 'finish', null, 'canceled: the job was canceled during this step'),
+    ];
+    const plain = [step('in', 'file'), step('ap', 'pass'), step('ro', 'file')];
+    const o = buildTraceOverlay(
+      graph(),
+      { trace: early, steps: plain, jobState: 'cancelled', currentNode: null },
+      [],
+    );
+    expect(status(o, 'nw')).toBe('untaken');
+    expect(edge(o, 'ap-ro')).toMatchObject({ taken: false, untaken: true });
+    const none = new Map();
+    const list = decisions(early, graph(), catalogFixture, none, plain, none, true);
+    expect(list.some((d) => d.waited)).toBe(false);
+  });
 });

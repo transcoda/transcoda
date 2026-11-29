@@ -13,7 +13,8 @@ import { os, requireAnyScope, requireHumanSessionWith, requireScope } from '../m
 import { redactGraph } from '../redact.ts';
 
 // Reads need `read`; queueing needs `jobs:create` (or `plan` for a dry run); pause, resume and
-// cancel (one or all) need `jobs:manage`.
+// cancel (one or all) need `jobs:manage`; approving or rejecting a waiting result needs
+// `jobs:approve` (its own scope: an automation that manages jobs cannot answer its own approvals).
 
 /** The list row as the API shows it (no replace journal, file id, walk path or requeue count). */
 export function toJob(r: JobListRow & { heldByRunHours: RunHoursHold | null }): Job {
@@ -375,10 +376,10 @@ export const deleteTestOutput = os.jobs.deleteTestOutput
     return { ok: true as const };
   });
 
-// Session-only, like deleteTestOutput: a person decides, so any API token is refused and no MCP
-// tool wraps them. JOB_NOT_ACTIVE when nothing waits (answered already, or never parked).
+// A session, or a token with `jobs:approve` (approve_job and reject_job over MCP). The answer is
+// recorded as the token's user. JOB_NOT_ACTIVE when nothing waits (answered already, or never parked).
 export const approve = os.jobs.approve
-  .use(requireHumanSessionWith('Approval is a UI action'))
+  .use(requireScope('jobs:approve'))
   .handler(({ context, input, errors }) => {
     if (!findJob(context.deps.db, input.id)) throw errors.NOT_FOUND();
     if (context.deps.engine.approve(input.id, context.auth.user.username) !== 'ok') {
@@ -388,7 +389,7 @@ export const approve = os.jobs.approve
   });
 
 export const reject = os.jobs.reject
-  .use(requireHumanSessionWith('Approval is a UI action'))
+  .use(requireScope('jobs:approve'))
   .handler(({ context, input, errors }) => {
     if (!findJob(context.deps.db, input.id)) throw errors.NOT_FOUND();
     if (context.deps.engine.reject(input.id, context.auth.user.username) !== 'ok') {

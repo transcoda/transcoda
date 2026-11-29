@@ -34,12 +34,15 @@ const listJobs = defineTool({
   name: 'list_jobs',
   title: 'List jobs',
   description:
-    'Newest jobs first, optionally filtered by state, library or run. Pages by `before` (pass nextCursor). counts covers the whole scope.',
+    'Newest jobs first, optionally filtered by state, library or run, or to the results waiting for approval (awaitingApproval: true). Pages by `before` (pass nextCursor). counts covers the whole scope.',
   scopes: ['read'],
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: {
     ...JobsListInputSchema.shape,
     state: JobsListInputSchema.shape.state.describe('One state or several, e.g. ["failed"]'),
+    awaitingApproval: JobsListInputSchema.shape.awaitingApproval.describe(
+      'true: only jobs whose result waits for approval (answer with approve_job or reject_job)',
+    ),
     runId: JobsListInputSchema.shape.runId.describe('Only the jobs of this run'),
     libraryId: JobsListInputSchema.shape.libraryId.describe('Only the jobs of this library'),
     limit: z.number().int().min(1).max(200).default(20).describe('Page size (default 20, max 200)'),
@@ -194,6 +197,36 @@ const cancelAllJobs = defineTool({
   },
 });
 
+const approveJob = defineTool({
+  name: 'approve_job',
+  title: 'Approve a result',
+  description:
+    "Approve a job's result waiting at an Approval step (list_jobs with awaitingApproval: true): the steps wired to Approved run, usually replacing the original. Recorded as the token's user. This cannot be undone.",
+  scopes: ['jobs:approve'],
+  annotations: { destructiveHint: true, openWorldHint: false },
+  input: { id: JobId },
+  output: controlOutput,
+  async run({ api }, { id }) {
+    await api.jobs.approve({ id });
+    return { text: `Approved job ${id}.`, data: { ok: true as const, id } };
+  },
+});
+
+const rejectJob = defineTool({
+  name: 'reject_job',
+  title: 'Reject a result',
+  description:
+    "Reject a job's result waiting at an Approval step (list_jobs with awaitingApproval: true): the result is discarded and the original kept; the steps wired to Rejected run. Recorded as the token's user. This cannot be undone.",
+  scopes: ['jobs:approve'],
+  annotations: { destructiveHint: true, openWorldHint: false },
+  input: { id: JobId },
+  output: controlOutput,
+  async run({ api }, { id }) {
+    await api.jobs.reject({ id });
+    return { text: `Rejected job ${id}; the original is kept.`, data: { ok: true as const, id } };
+  },
+});
+
 export const jobTools: AnyToolDef[] = [
   listJobs,
   getJob,
@@ -202,4 +235,6 @@ export const jobTools: AnyToolDef[] = [
   resumeJob,
   cancelJob,
   cancelAllJobs,
+  approveJob,
+  rejectJob,
 ];
