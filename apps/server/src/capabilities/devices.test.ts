@@ -11,8 +11,8 @@ import {
   orderGpus,
   parseEncodeDevice,
   parseNvidiaSmiList,
+  probeDrmGpus,
   probeGpus,
-  probeIntelGpus,
   type SysFs,
   slotGpuLabel,
   usableHardware,
@@ -88,10 +88,10 @@ function fakeFs(nodes: Record<string, [string, string, string, boolean]> | null)
   };
 }
 
-describe('probeIntelGpus', () => {
+describe('probeDrmGpus', () => {
   it('an Intel render node becomes a GPU named from its device id', async () => {
     const fs = fakeFs({ renderD128: ['0x8086', '0x56a6', '0000:07:00.0', true] });
-    expect(await probeIntelGpus(fs)).toEqual([
+    expect(await probeDrmGpus(fs)).toEqual([
       {
         id: 'intel:0000:07:00.0',
         vendor: 'intel',
@@ -108,11 +108,11 @@ describe('probeIntelGpus', () => {
       renderD128: ['0x10de', '0x2504', '0000:01:00.0', true],
       renderD129: ['0x8086', '0x56a6', '0000:07:00.0', false],
     });
-    expect(await probeIntelGpus(fs)).toEqual([]);
+    expect(await probeDrmGpus(fs)).toEqual([]);
   });
 
   it('no /sys/class/drm means none, never an error', async () => {
-    expect(await probeIntelGpus(fakeFs(null))).toEqual([]);
+    expect(await probeDrmGpus(fakeFs(null))).toEqual([]);
   });
 
   it('sorts by PCI address and numbers them from 0', async () => {
@@ -120,11 +120,43 @@ describe('probeIntelGpus', () => {
       renderD128: ['0x8086', '0x56a6', '0000:0a:00.0', true],
       renderD129: ['0x8086', '0x56a0', '0000:03:00.0', true],
     });
-    const gpus = await probeIntelGpus(fs);
+    const gpus = await probeDrmGpus(fs);
     expect(gpus.map((g) => [g.pci, g.index, g.renderNode])).toEqual([
       ['0000:03:00.0', 0, '/dev/dri/renderD129'],
       ['0000:0a:00.0', 1, '/dev/dri/renderD128'],
     ]);
+  });
+});
+
+describe('probeDrmGpus with AMD', () => {
+  it('an AMD render node becomes an amd:<pci> GPU with its node; Intel first, each numbered from 0', async () => {
+    const fs = fakeFs({
+      renderD128: ['0x1002', '0x73BF', '0000:0c:00.0', true],
+      renderD129: ['0x8086', '0x56a6', '0000:07:00.0', true],
+      renderD130: ['0x1002', '0x744c', '0000:03:00.0', true],
+    });
+    expect(await probeDrmGpus(fs)).toEqual([
+      expect.objectContaining({ id: 'intel:0000:07:00.0', index: 0 }),
+      {
+        id: 'amd:0000:03:00.0',
+        vendor: 'amd',
+        index: 0,
+        name: 'AMD GPU 744c',
+        renderNode: '/dev/dri/renderD130',
+        pci: '0000:03:00.0',
+      },
+      expect.objectContaining({
+        id: 'amd:0000:0c:00.0',
+        index: 1,
+        name: 'AMD GPU 73bf',
+        renderNode: '/dev/dri/renderD128',
+      }),
+    ]);
+  });
+
+  it('skips an AMD node that cannot be opened', async () => {
+    const fs = fakeFs({ renderD128: ['0x1002', '0x73bf', '0000:0c:00.0', false] });
+    expect(await probeDrmGpus(fs)).toEqual([]);
   });
 });
 
@@ -155,6 +187,8 @@ describe('parseEncodeDevice', () => {
     expect(parseEncodeDevice('nvidia:1')).toEqual({ kind: 'nvidia', index: 1 });
     expect(parseEncodeDevice('nvidia:x')).toEqual({ kind: 'auto' });
     expect(parseEncodeDevice('gpu')).toEqual({ kind: 'auto' });
+    expect(parseEncodeDevice('amd:0000:0c:00.0')).toEqual({ kind: 'amd', pci: '0000:0c:00.0' });
+    expect(parseEncodeDevice('amd:0c:00.0')).toEqual({ kind: 'auto' });
   });
 });
 
