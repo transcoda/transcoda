@@ -28,7 +28,20 @@ function classifyV4(ip: string): AddressKind {
   if (ip === '169.254.169.254' || ip === '100.100.100.200') return 'metadata';
   if (inV4(n, '127.0.0.0', 8) || inV4(n, '0.0.0.0', 8)) return 'loopback';
   if (inV4(n, '169.254.0.0', 16)) return 'link-local';
-  if (inV4(n, '224.0.0.0', 4) || inV4(n, '240.0.0.0', 4)) return 'reserved';
+  // Multicast and the special-purpose ranges no plugin needs: IETF protocol assignments
+  // (192.0.0.0/24), documentation (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) and
+  // benchmarking (198.18.0.0/15, which some networks route internally).
+  if (
+    inV4(n, '224.0.0.0', 4) ||
+    inV4(n, '240.0.0.0', 4) ||
+    inV4(n, '192.0.0.0', 24) ||
+    inV4(n, '192.0.2.0', 24) ||
+    inV4(n, '198.51.100.0', 24) ||
+    inV4(n, '203.0.113.0', 24) ||
+    inV4(n, '198.18.0.0', 15)
+  ) {
+    return 'reserved';
+  }
   if (
     inV4(n, '10.0.0.0', 8) ||
     inV4(n, '172.16.0.0', 12) ||
@@ -67,7 +80,8 @@ function classifyV6(ip: string): AddressKind {
   const w = v6Words(ip);
   if (!w) return 'reserved';
   const [w0 = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0, w5 = 0, w6 = 0, w7 = 0] = w;
-  const embeddedV4 = () => `${w6 >> 8}.${w6 & 255}.${w7 >> 8}.${w7 & 255}`;
+  const v4Of = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+  const embeddedV4 = () => v4Of(w6, w7);
   const zeroTo = (n: number) => w.slice(0, n).every((x) => x === 0);
   if (zeroTo(7) && (w7 === 0 || w7 === 1)) return 'loopback';
   // IPv4-mapped (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d) and NAT64 (64:ff9b::a.b.c.d).
@@ -76,6 +90,12 @@ function classifyV6(ip: string): AddressKind {
   if (w0 === 0x64 && w1 === 0xff9b && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0) {
     return classifyV4(embeddedV4());
   }
+  // 6to4 (2002:a.b.c.d::/48) carries its IPv4 address in words 1-2; Teredo (2001:0::/32)
+  // carries the client's in words 6-7, inverted. Judge both by the IPv4 address they carry.
+  if (w0 === 0x2002) return classifyV4(v4Of(w1, w2));
+  if (w0 === 0x2001 && w1 === 0) return classifyV4(v4Of(w6 ^ 0xffff, w7 ^ 0xffff));
+  // Documentation (2001:db8::/32).
+  if (w0 === 0x2001 && w1 === 0x0db8) return 'reserved';
   // AWS IPv6 metadata endpoint (fd00:ec2::254), inside the ULA range.
   if (w.join(':') === [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x254].join(':')) return 'metadata';
   if ((w0 & 0xffc0) === 0xfe80) return 'link-local';

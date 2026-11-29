@@ -75,6 +75,79 @@ describe('signatureOf', () => {
     expect(cpuQsv).toEqual(qsv);
   });
 
+  it('leaves out the source-derived bitrate cap, and keeps a bitrate that was chosen', () => {
+    const key = (args: string[]) => {
+      const s = signatureOf(args);
+      if (!s) throw new Error('no signature');
+      return signatureKey(s);
+    };
+    // Never increase bitrate caps each encode at its own source's bitrate.
+    const x265 = (kbps: number) => [
+      '-c:0',
+      'libx265',
+      '-crf:0',
+      '24',
+      '-maxrate:0',
+      `${kbps}k`,
+      '-bufsize:0',
+      `${kbps * 2}k`,
+      '-preset:0',
+      'medium',
+    ];
+    expect(signatureOf(x265(8000))?.settings).toEqual(['crf 24', 'preset medium']);
+    expect(key(x265(8000))).toBe(key(x265(12_345)));
+    // QSV and VA-API set a target 1k under the cap, NVENC a zero target: source-derived too.
+    const qsv = (kbps: number) => [
+      '-c:0',
+      'hevc_qsv',
+      '-global_quality:0',
+      '25',
+      '-b:0',
+      `${kbps - 1}k`,
+      '-maxrate:0',
+      `${kbps}k`,
+      '-bufsize:0',
+      `${kbps * 2}k`,
+    ];
+    expect(signatureOf(qsv(8000))?.settings).toEqual(['global_quality 25']);
+    expect(key(qsv(8000))).toBe(key(qsv(5000)));
+    const vaapi = (kbps: number) => [
+      '-c:0',
+      'hevc_vaapi',
+      '-global_quality:0',
+      '25',
+      '-b:0',
+      `${kbps - 1}k`,
+      '-maxrate:0',
+      `${kbps}k`,
+    ];
+    expect(key(vaapi(8000))).toBe(key(vaapi(5000)));
+    const nvenc = (kbps: number) => [
+      '-c:0',
+      'hevc_nvenc',
+      '-rc:0',
+      'vbr',
+      '-cq:0',
+      '28',
+      '-b:0',
+      '0',
+      '-maxrate:0',
+      `${kbps}k`,
+      '-bufsize:0',
+      `${kbps * 2}k`,
+    ];
+    expect(signatureOf(nvenc(8000))?.settings).toEqual(['rc vbr', 'cq 28']);
+    // libaom takes the cap as the bitrate beside its crf (constrained quality).
+    const aom = (kbps: string) => ['-c:0', 'libaom-av1', '-crf:0', '30', '-b:0', kbps];
+    expect(key(aom('8000k'))).toBe(key(aom('5000k')));
+    expect(key(aom('8000k'))).toBe(key(aom('0')));
+    // A quality still splits kinds, and so does a target bitrate the workflow sets.
+    expect(key(x265(8000))).not.toBe(key(['-c:0', 'libx265', '-crf:0', '26']));
+    expect(key(['-c:0', 'libx265', '-b:0', '4000k'])).not.toBe(
+      key(['-c:0', 'libx265', '-b:0', '6000k']),
+    );
+  });
+
   it('is null for arguments that encode no video', () => {
     expect(signatureOf(['-c:0', 'copy', '-c:1', 'aac', '-b:1', '128k'])).toBeNull();
     expect(signatureOf([])).toBeNull();

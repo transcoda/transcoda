@@ -86,6 +86,22 @@ describe('estimateSavings', () => {
     expect(r.saving).toEqual({ low: 0, middle: 5000, high: 6000 });
   });
 
+  it('puts files capped at their own source bitrate in one kind (Never increase bitrate)', async () => {
+    const graph = encodeGraph({ neverIncreaseBitrate: true });
+    const at = (kbps: number) =>
+      h264().map((s) => (s.type === 'video' ? { ...s, bitrateKbps: kbps } : s));
+    // Every source has a bitrate of its own, so every command carries a cap of its own.
+    for (const [i, r] of [0.3, 0.4, 0.5, 0.6, 0.7].entries()) {
+      await addMeasured(db, graph, at(6000 + i * 1000), 1000, Math.round(r * 1000));
+    }
+    for (const kbps of [4000, 5500, 9000]) addFile(db, at(kbps), 10_000);
+    const r = await run(graph);
+    expect(r.encode.files).toBe(3);
+    expect(r.classes).toEqual([expect.objectContaining({ results: 5, files: 3 })]);
+    expect(r.classes[0]?.settings).not.toContainEqual(expect.stringMatching(/^maxrate/));
+    expect(r.estimated.files).toBe(3);
+  });
+
   it('leaves out measured results that wrote the track changes only', async () => {
     await measured([0.4, 0.4, 0.4, 0.4]);
     await addMeasured(db, encodeGraph(), h264(), 1000, 990, {
