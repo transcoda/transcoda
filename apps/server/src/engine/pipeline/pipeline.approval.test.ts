@@ -263,6 +263,43 @@ describe('pipeline: approval', () => {
       expect((await stat(file())).size).toBe(600);
     });
 
+    it('a cancel while the steps still send: the ones that never started are traced as not run', async () => {
+      const SECOND_URL = 'https://hooks.example.com/waiting-second';
+      let release: () => void = () => {};
+      fetchMock.mockImplementation(async (url: unknown) => {
+        if (String(url) === WAITING_URL) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        return new Response('ok');
+      });
+      const graph = withWaiting();
+      graph.nodes.push(node('wn2', 'core:notify-webhook', { url: SECOND_URL, method: 'POST' }));
+      graph.edges.push(edge('wn', 'wn2'));
+      const id = await parked(workflow(graph));
+      await until('waiting notify', () => waitingCalls().length === 1);
+      expect(t.deps.engine.scheduler.cancelJob(id)).toBe('ok');
+      release();
+      expect((await settled(id)).state).toBe('cancelled');
+      // The first step had started; the second never did.
+      const sent = fetchMock.mock.calls.map((c) => String((c as unknown[])[0]));
+      expect(sent).not.toContain(SECOND_URL);
+      expect(traceOf(id, 'wn').some(([, reason]) => reason?.startsWith('not run:'))).toBe(false);
+      expect(traceOf(id, 'wn2').at(-1)).toEqual([null, 'not run: the job was canceled first']);
+      // Both stay on the walk: the trace says which of them ran.
+      expect(row(id).walkPath?.map((s) => s.nodeId)).toEqual([
+        'in',
+        'ev',
+        'render-1',
+        'ap',
+        'wn',
+        'wn2',
+        'ap',
+        'ro',
+      ]);
+    });
+
     it('a step that fails is a warning: the job keeps waiting, then Reject runs as usual', async () => {
       fetchMock.mockImplementation(async (url: unknown) =>
         String(url) === WAITING_URL ? new Response('no', { status: 500 }) : new Response('ok'),
