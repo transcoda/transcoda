@@ -36,6 +36,7 @@ const ACRONYMS = new Set([
   'GNU',
   'GPU',
   'GPL',
+  'HDR',
   'HEVC',
   'HTTP',
   'JSON',

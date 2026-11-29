@@ -504,6 +504,41 @@ describe('library browser read routes', () => {
   });
 });
 
+describe('library statistics', () => {
+  it('GET /libraries/:id/stats breaks the listed files down by their probe now', async () => {
+    const { status, body } = await get('/libraries/l1/stats');
+    expect(status).toBe(200);
+    // f1 is replaced: its output (HEVC, 600 bytes) counts; f2 and f3 are H.264 as read.
+    expect(body).toMatchObject({
+      total: { files: 3, bytes: 1900 },
+      unread: { files: 0, bytes: 0 },
+      replaced: { files: 1, savedBytes: 400 },
+      video: {
+        codecs: [
+          { key: 'h264', files: 2, bytes: 1300 },
+          { key: 'hevc', files: 1, bytes: 600 },
+        ],
+        resolutions: [{ key: 'sd', files: 3, bytes: 1900 }],
+        none: { files: 0, bytes: 0 },
+      },
+      audio: { codecs: [], none: { files: 3, bytes: 1900 } },
+    });
+  });
+
+  it('NOT_FOUND for an unknown or deleted library; a read token can read it', async () => {
+    expect((await get('/libraries/nope/stats')).body.code).toBe('NOT_FOUND');
+    softDeleteLibrary(t.db, 'l2', now);
+    expect((await get('/libraries/l2/stats')).status).toBe(404);
+    const read = await createToken(t, s, { name: 'ro', scopes: ['read'] });
+    const res = await send(t, 'GET', '/libraries/l1/stats', { headers: bearer(read.token) });
+    expect(res.status).toBe(200);
+    const create = await createToken(t, s, { name: 'ci', scopes: ['jobs:create'] });
+    expect(
+      (await send(t, 'GET', '/libraries/l1/stats', { headers: bearer(create.token) })).status,
+    ).toBe(403);
+  });
+});
+
 describe('damaged files (the library health page)', () => {
   /** f4 and f5 kept as damaged (f5 later), f6 damaged then fine, f7 damaged and gone. */
   function damagedFiles(): void {

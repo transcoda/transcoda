@@ -8,15 +8,15 @@ import { migrations } from './index.ts';
 
 const T = '2026-01-01T00:00:00.000Z';
 
-describe('migration 0025', () => {
+describe('migration 0026', () => {
   let dir: string;
   let backupDir: string;
   let db: Database;
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transcoda-0025-'));
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transcoda-0026-'));
     backupDir = path.join(dir, 'backups');
     db = openDatabase(path.join(dir, 'app.sqlite'));
-    migrate(db, migrations.slice(0, 24), { backupDir });
+    migrate(db, migrations.slice(0, 25), { backupDir });
     db.prepare(
       `INSERT INTO workflows (id, kind, name, current_version, created_at, updated_at)
        VALUES ('w1', 'workflow', 'Shrink', 1, ?, ?)`,
@@ -44,8 +44,8 @@ describe('migration 0025', () => {
       `INSERT INTO job_approvals (job_id, node_id, parked_at, expires_at, before_bytes, after_bytes, plan, output_probe)
        VALUES ('j1', 'ap', ?, ?, 1000, 600, NULL, NULL)`,
     ).run(T, T);
-    expect(migrate(db, migrations.slice(0, 25), { backupDir }).applied).toEqual([
-      '0025_approval_resume',
+    expect(migrate(db, migrations.slice(0, 26), { backupDir }).applied).toEqual([
+      '0026_approval_resume',
     ]);
     expect(
       db.prepare('SELECT job_id, node_id, after_bytes, resume FROM job_approvals').all(),

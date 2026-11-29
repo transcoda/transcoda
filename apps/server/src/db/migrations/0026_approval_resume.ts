@@ -7,8 +7,8 @@ import type { Migration } from '../migrate.ts';
  * as before. Purely additive.
  */
 export const approvalResume: Migration = {
-  version: 25,
-  name: '0025_approval_resume',
+  version: 26,
+  name: '0026_approval_resume',
   up(db) {
     db.exec('ALTER TABLE job_approvals ADD COLUMN resume TEXT;');
   },

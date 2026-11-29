@@ -73,6 +73,7 @@ export function createRouter() {
       seasons: libraries.seasons,
       files: libraries.files,
       file: libraries.file,
+      stats: libraries.stats,
     },
     jobs: {
       queue: jobs.queue,
