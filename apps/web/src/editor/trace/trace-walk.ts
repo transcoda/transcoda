@@ -2,7 +2,9 @@
 // (`JobDetail.path`) but a sub-workflow's Start and End, which say nothing. What a stop shows comes
 // from the recorded trace only: the node the file came from and the output it left by, the values
 // on the data edges into the node, the node's own entry (the output it took, its reason and
-// findings, what it changed) and the node the file went on to.
+// findings, what it changed) and the node the file went on to. Where the entry records what the
+// node got (`TraceEntry.input`: the tracks, its settings, its data inputs), the stop shows that too;
+// older traces have none.
 import type { WalkStep } from '@transcoda/contract';
 import {
   SUBWORKFLOW_END_TYPE,
@@ -10,6 +12,7 @@ import {
   TRACE_NOT_RUN,
   type TraceChanges,
   type TraceEntry,
+  type TraceTrack,
   type WorkflowGraph,
 } from '@transcoda/shared';
 import type { Catalog } from '../../hooks/use-catalog.ts';
@@ -41,6 +44,18 @@ export interface DataInput {
   value: string | null;
 }
 
+/** What the node got, as its entry records it (`TraceEntry.input`). */
+export interface StopInput {
+  /** The file's tracks as they reached the node; null when the entry does not record them. */
+  tracks: TraceTrack[] | null;
+  /** How many more tracks the file had than `tracks` lists (0 for none). */
+  tracksCut: number;
+  /** The settings it ran with; null when the entry does not record them. */
+  settings: { key: string; value: string }[] | null;
+  /** How many settings the trace left out (0 for none). */
+  settingsCut: number;
+}
+
 export interface StopView {
   title: string;
   kind: string | null;
@@ -59,6 +74,10 @@ export interface StopView {
    */
   notRun: string | null;
   findings: { key: string; value: string }[];
+  /** What the node got; null when its entry records none (no hook ran, or an older trace). */
+  input: StopInput | null;
+  /** A data node: no file passes it; its findings are the values it put out. */
+  dataNode: boolean;
   changes: TraceChanges | null;
   /** Where the file went next; null when the walk ends here. */
   to: { title: string } | null;
@@ -224,24 +243,7 @@ export function stopView(
   const port = step ? leftBy(steps, at) : null;
   const { entry, retried } = entryFor(trace, ref, step?.port ?? null);
 
-  const data: DataInput[] = (level?.edges ?? [])
-    .filter((e) => e.to.node === ref.nodeId)
-    .flatMap((e) => {
-      const source = level?.nodes.find((x) => x.id === e.from.node);
-      const sourceDef = source ? catalog?.byType.get(source.type) : undefined;
-      const sourceRef = { workflowPath: path, nodeId: e.from.node };
-      const { entry: got } = entryFor(trace, sourceRef, null);
-      const isData = got?.phase === 'data' || sourceDef?.kind === 'data';
-      if (!isData) return [];
-      const v = got?.phase === 'data' ? got.findings[e.from.port] : undefined;
-      return [
-        {
-          input: def?.inputs.find((i) => i.id === e.to.port)?.label ?? e.to.port,
-          from: title(sourceRef),
-          value: v === undefined ? null : findingText(v),
-        },
-      ];
-    });
+  const data = dataInputs(ref, entry, trace, graph, children, catalog);
 
   const notRun = entry?.reason.startsWith(TRACE_NOT_RUN)
     ? entry.reason.slice(TRACE_NOT_RUN.length).trim()
@@ -262,10 +264,98 @@ export function stopView(
       key,
       value: findingText(v),
     })),
+    input: inputOf(entry),
+    dataNode: false,
     changes: entry?.changes ?? null,
     to,
     attempt: entry?.attempt ?? 1,
     retried,
     plugin: entry?.source === 'plugin',
+  };
+}
+
+/**
+ * The values on the data edges into the node: the ones its entry recorded (`input.data`), else the
+ * ones the data node it came from put out (traces from before `input`).
+ */
+function dataInputs(
+  ref: CurrentNode,
+  entry: TraceEntry | null,
+  trace: TraceEntry[],
+  graph: WorkflowGraph,
+  children: Children,
+  catalog: Catalog | null,
+): DataInput[] {
+  const path = ref.workflowPath;
+  const level = graphAt(path, graph, children);
+  const node = level?.nodes.find((n) => n.id === ref.nodeId);
+  const def = node ? catalog?.byType.get(node.type) : undefined;
+  return (level?.edges ?? [])
+    .filter((e) => e.to.node === ref.nodeId)
+    .flatMap((e) => {
+      const source = level?.nodes.find((x) => x.id === e.from.node);
+      const sourceDef = source ? catalog?.byType.get(source.type) : undefined;
+      const sourceRef = { workflowPath: path, nodeId: e.from.node };
+      const { entry: got } = entryFor(trace, sourceRef, null);
+      const isData = got?.phase === 'data' || sourceDef?.kind === 'data';
+      if (!isData) return [];
+      const v =
+        entry?.input?.data?.[e.to.port] ??
+        (got?.phase === 'data' ? got.findings[e.from.port] : undefined);
+      return [
+        {
+          input: def?.inputs.find((i) => i.id === e.to.port)?.label ?? e.to.port,
+          from: nodeTitle(sourceRef, graph, children, catalog),
+          value: v === undefined ? null : findingText(v),
+        },
+      ];
+    });
+}
+
+function inputOf(entry: TraceEntry | null): StopInput | null {
+  const got = entry?.input;
+  if (!got) return null;
+  return {
+    tracks: got.tracks ?? null,
+    tracksCut: got.tracksCut ?? 0,
+    settings: got.settings
+      ? Object.entries(got.settings).map(([key, v]) => ({ key, value: findingText(v) }))
+      : null,
+    settingsCut: got.settingsCut ?? 0,
+  };
+}
+
+/**
+ * A data node off the walk (no file passes one), when the trace evaluated it: its data inputs,
+ * settings, reason and the values it put out. Null for any other node, or one never evaluated.
+ */
+export function dataNodeView(
+  ref: CurrentNode,
+  trace: TraceEntry[],
+  graph: WorkflowGraph,
+  children: Children,
+  catalog: Catalog | null,
+  names: ReadonlyMap<string, string>,
+): StopView | null {
+  const { entry, retried } = entryFor(trace, ref, null);
+  if (entry?.phase !== 'data') return null;
+  const path = ref.workflowPath;
+  return {
+    title: nodeTitle(ref, graph, children, catalog),
+    kind: 'data',
+    within: path.length > 0 ? runTitle(path, graph, children, catalog, names) : null,
+    from: null,
+    data: dataInputs(ref, entry, trace, graph, children, catalog),
+    took: null,
+    reason: entry.reason,
+    notRun: null,
+    findings: Object.entries(entry.findings).map(([key, v]) => ({ key, value: findingText(v) })),
+    input: inputOf(entry),
+    dataNode: true,
+    changes: null,
+    to: null,
+    attempt: entry.attempt,
+    retried,
+    plugin: entry.source === 'plugin',
   };
 }

@@ -58,6 +58,15 @@ describe('walk', () => {
       reason: 'chose else',
       findings: { language: 'unknown', now: NOW.getTime() },
       source: 'core',
+      // What the condition got: the source's tracks, its settings and its data inputs.
+      input: {
+        tracks: [
+          { index: 0, type: 'video', codec: 'hevc', language: null, default: false, forced: false },
+          { index: 1, type: 'audio', codec: 'aac', language: 'jpn', default: false, forced: false },
+        ],
+        settings: { port: 'else' },
+        data: { language: 'unknown' },
+      },
       startedAt: AT,
       endedAt: AT,
     });
