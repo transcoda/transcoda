@@ -28,6 +28,7 @@ import { languageNameOf } from '../plan-text.ts';
 import { approvalSentence, notifyOutcome } from './finish-step-words.ts';
 import { withoutTitle, withoutVerdict } from './reason-text.ts';
 import { sizeGateSentence } from './size-gate-step.ts';
+import { embedSubtitles, extractSubtitles } from './subtitle-steps.ts';
 
 export type Badge =
   | 'start'
@@ -570,26 +571,6 @@ function remux(d: Decision, c: TraceChanges, _ctx: StepContext, past: boolean): 
   return { sentence: parts.join('; ') };
 }
 
-function embedSubtitles(d: Decision, c: TraceChanges, _ctx: StepContext, past: boolean): Words {
-  const files = c.added.filter((s) => s.type === 'subtitle').map((s) => s.file ?? trackOf(s, null));
-  const skipped = Array.isArray(d.findings.skipped) ? d.findings.skipped : [];
-  const notes = skipped.flatMap((k) => {
-    if (typeof k !== 'object' || k === null || Array.isArray(k)) return [];
-    const file = str(k.file);
-    const reason = str(k.reason);
-    return file && reason ? [{ text: `${file} wasn't embedded: ${reason}` }] : [];
-  });
-  if (files.length > 0)
-    return { sentence: `${past ? 'Embedded' : 'Embeds'} ${listAnd(files)}`, notes };
-  return {
-    sentence:
-      notes.length > 0
-        ? `None of the subtitle files next to the video ${past ? 'could' : 'can'} be embedded`
-        : 'There are no subtitle files next to the video',
-    notes,
-  };
-}
-
 /** "5.1", "2.0": a channel count as audio formats are named; null when unknown. */
 const SPEAKERS: Record<number, string> = { 1: '1.0', 2: '2.0', 6: '5.1', 8: '7.1' };
 const speakers = (channels: number | null) =>
@@ -662,6 +643,7 @@ const ACTIONS: Record<string, Wording> = {
   'core:remove-duplicate-audio': removeDuplicateAudio,
   'core:remux': remux,
   'core:embed-sidecar-subtitles': embedSubtitles,
+  'core:extract-subtitles': extractSubtitles,
 };
 
 const TRIGGERS: Record<string, (ctx: StepContext) => string> = {
