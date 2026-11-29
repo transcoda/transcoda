@@ -37,7 +37,7 @@ function Part({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** What the trace holds for the selected stop: input, decision, findings and output. */
-function StopDetail({ view, output }: { view: StopView; output: string | null }) {
+function StopDetail({ view, output }: { view: StopView; output: readonly string[] }) {
   const kind = view.kind ?? 'unknown';
   return (
     <>
@@ -100,7 +100,9 @@ function StopDetail({ view, output }: { view: StopView; output: string | null })
         )}
         {view.notRun === null && (
           <Part label="Output">
-            {output && <p>{output}</p>}
+            {output.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
             <p>{view.to ? `On to ${view.to.title}` : 'The file left the workflow here'}</p>
           </Part>
         )}
@@ -127,8 +129,8 @@ export function TraceStepper({
   /** The selected stop; -1 when nothing on the walk is selected. */
   position: number;
   view: StopView | null;
-  /** What the selected node changed, in the steps list's words; null when it changed nothing. */
-  output: string | null;
+  /** What the selected node changed, in the steps list's words (and a video's output); [] for nothing. */
+  output: readonly string[];
   /** A node off the walk is selected (a data node, a branch not taken): its title. */
   offPath: string | null;
   onMove(index: number, ref: NodeRef): void;

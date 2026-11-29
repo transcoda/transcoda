@@ -326,15 +326,20 @@ function JobView({ id }: { id: string }) {
     [stop, data, trace, subgraphs, catalog, names],
   );
   // What the node changed, in the steps list's words (its sentence), when its entry has changes.
-  const output = useMemo(() => {
-    if (!view?.changes || !stop || !stepContext) return null;
+  const output = useMemo((): string[] => {
+    if (!view?.changes || !stop || !stepContext) return [];
     const own = items.filter(
       (d) =>
         d.nodeId === stop.ref.nodeId &&
         pathKey(d.workflowPath) === pathKey(stop.ref.workflowPath) &&
         d.attempt === view.attempt,
     );
-    return stepsOf(own, stepContext)[0]?.sentence ?? null;
+    const step = stepsOf(own, stepContext)[0];
+    if (!step) return [];
+    // A video encode that changes the picture also says what it makes (codec, size, deinterlaced).
+    const picture = view.changes.converted.some((c) => c.type === 'video' && c.videoFilters);
+    const after = step.detail?.kind === 'video' && picture ? [`After: ${step.detail.after}`] : [];
+    return [step.sentence, ...after];
   }, [view, stop, items, stepContext]);
 
   const select = useCallback((ref: NodeRef | null) => {

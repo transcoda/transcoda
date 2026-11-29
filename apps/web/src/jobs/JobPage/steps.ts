@@ -30,6 +30,7 @@ import { approvalSentence, notifyOutcome } from './finish-step-words.ts';
 import { withoutTitle, withoutVerdict } from './reason-text.ts';
 import { sizeGateSentence } from './size-gate-step.ts';
 import { embedSubtitles, extractSubtitles } from './subtitle-steps.ts';
+import { bitDepthOf, pictureOf, videoRate } from './video-encode-text.ts';
 
 export { didText } from './reason-text.ts';
 
@@ -260,27 +261,6 @@ const num = (v: JsonValue | undefined): number | null => (typeof v === 'number' 
 const strings = (v: JsonValue | undefined): string[] | null =>
   Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : null;
 
-/**
- * The quality option's name, as the encoder calls it. Capped (a quality with a bitrate), NVENC
- * encodes VBR with a constant-quality target (CQ) and VA-API tries QVBR (a quality level).
- */
-function qualityName(encoder: string, capped: boolean): string {
-  if (encoder.endsWith('_nvenc')) return capped ? 'CQ' : 'QP';
-  if (encoder.endsWith('_vaapi')) return capped ? 'Q' : 'QP';
-  return encoder.endsWith('_qsv') ? 'Q' : 'CRF';
-}
-
-/**
- * A video conversion's rate control: "CRF 24", "3.0 Mb/s" (a target bitrate) or
- * "CRF 24, at most 5.0 Mb/s" (a quality the source bitrate caps); null for neither.
- */
-function videoRate(v: Converted): string | null {
-  const kbps = v.bitrateKbps === null ? null : fmtKbps(v.bitrateKbps);
-  if (v.quality === null) return kbps;
-  const quality = `${qualityName(v.encoder ?? '', kbps !== null)} ${v.quality}`;
-  return kbps === null ? quality : `${quality}, at most ${kbps}`;
-}
-
 /** "on the GPU (NVENC, QP 24)", "in software (libx265, CRF 24)", "in software (libx265, 3.0 Mb/s)". */
 function encodedHow(v: Converted): string {
   const e = v.encoder ?? '';
@@ -296,13 +276,6 @@ function encodedHow(v: Converted): string {
   for (const [re, name] of gpu) if (re.test(e)) return `on the GPU (${name}${q})`;
   return e === '' ? '' : `in software (${e}${q})`;
 }
-
-const bitDepthOf = (pixelFormat: string | null): number | null => {
-  if (pixelFormat === null) return null;
-  if (/(10|p010)/.test(pixelFormat)) return 10;
-  if (/(12|p012)/.test(pixelFormat)) return 12;
-  return 8;
-};
 
 function videoSource(probe: ProbeSummary | null) {
   const streams = probe?.streams ?? [];
@@ -485,11 +458,14 @@ function encodeVideo(d: Decision, c: TraceChanges, ctx: StepContext, past: boole
       ]
     : [codecName(v.from)];
   const depth = bitDepthOf(v.pixelFormat);
+  const picture = pictureOf(v);
   const afterParts = [
     `${codecName(v.codec)}${depth ? ` ${depth}-bit` : ''}`,
+    ...picture.size,
     ...(v.encoder ? [v.encoder] : []),
     ...[videoRate(v)].filter((r) => r !== null),
     ...(v.preset ? [v.preset] : []),
+    ...picture.done,
   ];
   let pixelFormat: string | null = null;
   if (v.pixelFormat !== null) {
