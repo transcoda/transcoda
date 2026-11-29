@@ -9,8 +9,8 @@ import {
   normalizeProfile,
   type ProbeStream,
 } from '@transcoda/shared';
+import { yuv420Depth } from './encoders.ts';
 import { filteredSize, type Size, shownSize } from './filters.ts';
-import { yuv420Depth } from './render.ts';
 import { extraInputOf, isExtraStream, kept } from './streams.ts';
 
 export type TargetIssue = {
