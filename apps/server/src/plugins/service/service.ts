@@ -792,7 +792,7 @@ export class PluginService {
   }
 
   /** The local side of a path mapping must be a directory inside a library root. */
-  testMapping(name: string, mapping: PathMapping): { ok: boolean; message: string } {
+  testMapping(name: string, mapping: PathMapping): ReturnType<typeof libraryCheck> {
     this.need(name);
     return libraryCheck(mapping.local, () => this.deps.libraryRoots());
   }

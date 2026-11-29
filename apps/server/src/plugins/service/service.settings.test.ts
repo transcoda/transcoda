@@ -234,10 +234,15 @@ describe('settings', () => {
       ok: false,
       message: expect.stringContaining('not a directory'),
     });
-    expect(map(dir)).toMatchObject({
+    // Outside every library: the folder comes back as data too, for "Create a library for …".
+    expect(map(dir)).toEqual({
       ok: false,
-      message: expect.stringContaining('not inside any library'),
+      message: `${dir} is not inside any library`,
+      notInLibrary: dir,
     });
+    // Only that failure names a folder: a missing one cannot become a library.
+    expect(map(join(dir, 'lib', 'nope'))).not.toHaveProperty('notInLibrary');
+    expect(map(join(dir, 'lib', 'tv'))).not.toHaveProperty('notInLibrary');
     // A look-alike sibling of the root is outside it.
     await mkdir(join(dir, 'lib2'), { recursive: true });
     expect(map(join(dir, 'lib2'))).toMatchObject({ ok: false });
@@ -282,6 +287,24 @@ describe('settings', () => {
     ).toEqual({
       ...clean,
       warnings: [`root folder /data/movies maps to ${missing}, but ${missing} does not exist`],
+    });
+    // Mapped to a folder that exists outside every library: the folder comes back as data too.
+    const outside = join(dir, 'elsewhere');
+    expect(await test(['/data/movies'], [{ remote: '/data/movies', local: outside }])).toEqual({
+      ...clean,
+      warnings: [
+        `root folder /data/movies maps to ${outside}, but ${outside} is not inside any library`,
+      ],
+      notInLibrary: [outside],
+    });
+    // Seen the same on both sides and outside every library: likewise, once per folder.
+    expect(await test([outside, `${outside}/`])).toEqual({
+      ...clean,
+      warnings: [
+        `root folder ${outside} is not inside any library: add a path mapping from ${outside} to the matching library folder, or a library for it`,
+        `root folder ${outside} is not inside any library: add a path mapping from ${outside} to the matching library folder, or a library for it`,
+      ],
+      notInLibrary: [outside],
     });
     // Entries that are not absolute paths are skipped.
     expect(await test(['movies', ''])).toEqual(clean);

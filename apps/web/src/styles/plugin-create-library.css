@@ -1,0 +1,18 @@
+/* Plugins page: "Create a library for <path>" under a test answer whose folder is outside every
+   library. A path can be long, so the button wraps (left-aligned, growing in height) instead of
+   running past the card on a phone. */
+.plugin-create-libraries {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+.btn.plugin-create-library {
+  height: auto;
+  min-height: 36px;
+  max-width: 100%;
+  padding-block: var(--sp-2);
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}

@@ -236,6 +236,11 @@ export const PluginTestOutputSchema = z.discriminatedUnion('ok', [
     message: z.string(),
     version: z.string().optional(),
     warnings: z.array(z.string()).optional(),
+    /**
+     * Folders (as Transcoda sees them) behind a warning that exist but lie outside every library:
+     * a library for one fixes its warning. The warnings carry the same as text.
+     */
+    notInLibrary: z.array(z.string()).optional(),
   }),
   z.object({
     ok: z.literal(false),
@@ -262,5 +267,13 @@ export const PluginSettingsTestInputSchema = PluginSettingsSaveInputSchema;
 export const PathMappingTestInputSchema = PluginNameInputSchema.extend({
   mapping: PathMappingSchema,
 });
-/** `local` must be an existing directory under a library root. */
-export const PathMappingTestOutputSchema = z.object({ ok: z.boolean(), message: z.string() });
+/**
+ * `local` must be an existing directory under a library root. `notInLibrary` is set only when it
+ * is a directory outside every library (`message` says the same as text): a library for that
+ * folder fixes the mapping.
+ */
+export const PathMappingTestOutputSchema = z.object({
+  ok: z.boolean(),
+  message: z.string(),
+  notInLibrary: z.string().optional(),
+});

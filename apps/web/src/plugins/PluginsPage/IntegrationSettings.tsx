@@ -18,6 +18,7 @@ import {
 } from '../../editor/model/schema-fields.ts';
 import { Field } from '../../editor/ui/fields/Field.tsx';
 import { SettingField } from '../../editor/ui/fields/SettingField.tsx';
+import { CreateLibraryButton } from './CreateLibraryButton.tsx';
 import { isNotRunning, pluginFailure, settingsIssuesOf } from './errors.ts';
 import { PathMappingsField } from './PathMappingsField.tsx';
 import { testSentence } from './plugin-text.ts';
@@ -396,7 +397,17 @@ export function IntegrationSettings({
         </div>
       ) : null}
       {testResult ? (
-        <TestResult result={testResult} effect={effect} />
+        <>
+          <TestResult result={testResult} effect={effect} />
+          {/* The folders a warning found outside every library: a library for one fixes it. */}
+          {testResult.ok && testResult.notInLibrary && testResult.notInLibrary.length > 0 ? (
+            <div className="plugin-create-libraries">
+              {testResult.notInLibrary.map((path) => (
+                <CreateLibraryButton key={path} path={path} onCreated={() => void test()} />
+              ))}
+            </div>
+          ) : null}
+        </>
       ) : lastTest ? (
         <div
           className={lastTest.result.ok ? 'plugin-test-result is-ok' : 'plugin-test-result is-fail'}
