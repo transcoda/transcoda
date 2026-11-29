@@ -50,7 +50,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 | Detects damaged source files | ✅ | ✅ | ❌ | ➖ |
 | GPU encoding | NVIDIA, Intel · AMD [planned](https://github.com/transcoda/transcoda/issues/233) | NVIDIA, Intel, AMD, Apple | NVIDIA, Intel, VA-API | NVIDIA, Intel, AMD, Apple |
 | Several machines share the work | ❌ [planned](https://github.com/transcoda/transcoda/issues/239) | ✅ 5 free | ✅ 3 free | 💲 paid |
-| Media servers | Jellyfin · Plex, Emby [planned](https://github.com/transcoda/transcoda/issues/313) | Plex | Jellyfin, Plex | Jellyfin, Plex, Emby |
+| Media servers | Jellyfin · Plex, Emby: [plugins](https://github.com/transcoda/transcoda-plugins), from the next plugins release | Plex | Jellyfin, Plex | Jellyfin, Plex, Emby |
 | Notifications | Discord, ntfy, webhook · Apprise [planned](https://github.com/transcoda/transcoda/issues/311) | Apprise, webhook; Discord paid | Discord, Pushbullet | Apprise, Discord, email, Telegram, … |
 | Plugins signed and sandboxed | ✅ | not documented | not documented | not documented |
 | Prometheus metrics | ✅ | ❌ | ❌ | not documented |
