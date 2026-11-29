@@ -855,6 +855,80 @@
             "description": "Encoder preset",
             "type": "string"
           },
+          "maxResolution": {
+            "default": "source",
+            "description": "Max resolution; a larger picture is scaled down to fit, keeping its shape; a smaller one is never scaled up",
+            "type": "string",
+            "enum": [
+              "source",
+              "2160p",
+              "1440p",
+              "1080p",
+              "720p",
+              "576p",
+              "480p"
+            ]
+          },
+          "deinterlace": {
+            "default": "off",
+            "description": "Deinterlace; auto deinterlaces only video the file says is interlaced",
+            "type": "string",
+            "enum": [
+              "off",
+              "auto",
+              "always"
+            ]
+          },
+          "crop": {
+            "default": "off",
+            "description": "Crop black bars; auto finds them in a few short samples of the file, fixed removes the pixels set below",
+            "type": "string",
+            "enum": [
+              "off",
+              "auto",
+              "fixed"
+            ]
+          },
+          "cropTop": {
+            "default": 0,
+            "description": "Crop top (px)",
+            "x-transcoda-show-when": {
+              "crop": "fixed"
+            },
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4320
+          },
+          "cropBottom": {
+            "default": 0,
+            "description": "Crop bottom (px)",
+            "x-transcoda-show-when": {
+              "crop": "fixed"
+            },
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4320
+          },
+          "cropLeft": {
+            "default": 0,
+            "description": "Crop left (px)",
+            "x-transcoda-show-when": {
+              "crop": "fixed"
+            },
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4320
+          },
+          "cropRight": {
+            "default": 0,
+            "description": "Crop right (px)",
+            "x-transcoda-show-when": {
+              "crop": "fixed"
+            },
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4320
+          },
           "skipIf": {
             "default": "already-target-codec",
             "description": "Skip encoding when",

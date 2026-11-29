@@ -109,6 +109,15 @@ At run time (`pipeline/approval.ts`, `awaitApproval`), after verify and before a
 - NVENC encodes decode with `-hwaccel cuda`; a QSV slot opens its render node and, for 8/10-bit 4:2:0 sources, decodes on the GPU too. A model that brings its own `-hwaccel` or `-init_hw_device` keeps it.
 - A GPU failure (`looksLikeGpuFailure`, `model/fallback.ts`) requeues the job with that GPU in `failedGpus`; only when no other GPU fits does `softwareFallback` run it in software.
 
+## Video filters
+
+Encode video's picture settings (max resolution, deinterlace, crop black bars) become `StreamPlan.videoFilters` (SDK 1.6.0): a deinterlace flag, a crop rectangle and an output size, in pixels of the picture as it is shown, always even. The node works them out (`nodes/core/video-filters.ts`): sizes from the probe (`width`, `height`, and `rotation`, since ffmpeg turns a rotated picture upright before any filter), deinterlace auto from the probe's `interlaced` (`field_order` tt, bb, tb, bt), auto crop from `ctx.core.detectCrop` (`engine/media/crop-detect.ts`: cropdetect over five 2-second samples at 10–90 % of the duration, on the CPU, the union of what they keep; a dry run runs it too). A planned picture change forces the encode over the skip rule. The values are concrete in the plan, so retarget and the software fallback carry them unchanged and the render alone picks how to run them (`engine/model/filters.ts`):
+
+- **CPU** (software, NVENC, VA-API, and QSV when it decodes on the CPU): `bwdif` (every frame, frame rate kept), then `crop`, then `scale`, as `-filter:N`, ahead of `-pix_fmt`. NVENC decodes on the GPU but its frames come back to system memory (no `-hwaccel_output_format`), so the CPU chain fits there without an `hwdownload`. Keeping NVENC's frames on the GPU (`scale_cuda`, `bwdif_cuda`) is [#329](https://github.com/transcoda/transcoda/issues/329).
+- **QSV with GPU frames** (`qsvFrames`): the same `vpp_qsv` that converts the format also deinterlaces (`deinterlace=2`), crops (`cw`, `ch`, `cx`, `cy`) and scales (`w`, `h`).
+
+The render refuses filters that are not whole, even pixel counts (`filterProblem`): every value lands in a filter string, and a plugin's model must not add filter options. The plan note lists the changes after the conversion (`…, deinterlace, crop to 1920x800 at 0,140, scale to 1280x534`), and the target check gives a converted H.264 or HEVC stream the lowest level its encoded size allows (`lowestLevel` in `targets.ts`), so a picture too large for a target's level is refused unless it is scaled down. Workflow validation errors when ffmpeg lacks a filter a setting needs.
+
 ## Queue and scheduler
 
 - **The encode slot frees once the file is encoded**, before the job turns `verifying` (`JobControl.releaseEncoder`). Verify, a test-encode's ending and the finish steps run without a lane. A verify failure is requeued and waits for a slot like any job.

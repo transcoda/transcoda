@@ -37,6 +37,16 @@ export const ProbeStreamSchema = z.object({
   sampleRate: z.number().int().nullable(),
   bitrateKbps: z.number().nullable(),
   frameRate: z.number().nullable(),
+  /**
+   * A video stream whose fields are interlaced (ffprobe `field_order` tt, bb, tb or bt). Set by the
+   * probe; absent means progressive or unknown.
+   */
+  interlaced: z.boolean().optional(),
+  /**
+   * Degrees a player turns the picture (the display matrix), when not 0: ffmpeg turns it upright
+   * before any filter, so a stream rotated by 90 or -90 is filtered with width and height swapped.
+   */
+  rotation: z.number().optional(),
 });
 
 export const ProbeSummarySchema = z.object({

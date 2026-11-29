@@ -39,6 +39,7 @@ export {
   type ProbeResult,
   STREAM_PLAN_TYPES,
   type StreamPlan,
+  type VideoFilters,
 } from './engine.ts';
 export {
   type AnyIntegration,

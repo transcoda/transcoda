@@ -77,6 +77,9 @@ describe('finish nodes', () => {
         alreadyProcessed: async () => {
           throw new Error('not asked');
         },
+        detectCrop: async () => {
+          throw new Error('not asked');
+        },
       };
       return { ...decideCtx(probe), core } as DecideContext;
     };

@@ -1,6 +1,7 @@
 // Renders a BuildModel to an ffmpeg argv. Version-specific encoder flags live in ENCODER_ARGS.
 import { isAbsolute } from 'node:path';
 import type { BuildModel, StreamPlan } from '@transcoda/sdk';
+import { cpuFilterChain, filterProblem, qsvFilter } from './filters.ts';
 import { containerCanHold, coverFile, isExtraStream, isMkvCover, kept } from './streams.ts';
 
 /** A model that cannot be rendered safely; the pipeline fails the job with `render: <message>`. */
@@ -225,7 +226,12 @@ export function renderEncoders(model: BuildModel): Set<string> {
   );
 }
 
-function codecArgs(s: StreamPlan, i: number, device?: RenderDevice, vpp?: string): string[] {
+function codecArgs(
+  s: StreamPlan,
+  i: number,
+  device?: RenderDevice,
+  vpp?: 'nv12' | 'p010',
+): string[] {
   // Data streams (timecode, metadata tracks) are always copied; nothing can encode them.
   if (s.mode === 'copy' || s.type === 'data') return [`-c:${i}`, 'copy'];
   if (s.type === 'subtitle') return [`-c:${i}`, streamEncoder(s)];
@@ -239,8 +245,12 @@ function codecArgs(s: StreamPlan, i: number, device?: RenderDevice, vpp?: string
     args.push(...opt('b', i, s.bitrateKbps === null ? null : `${s.bitrateKbps}k`));
     args.push(...opt('ac', i, s.channels));
   }
-  if (vpp) args.push(`-filter:${i}`, `vpp_qsv=format=${vpp}`);
-  else args.push(...opt('pix_fmt', i, s.pixelFormat));
+  // QSV frames on the GPU: one vpp_qsv does the picture changes and the format. Anywhere else
+  // the picture changes run on the CPU, ahead of the pixel format conversion (filters.ts).
+  if (vpp) return [...args, `-filter:${i}`, qsvFilter(s.videoFilters, vpp)];
+  const chain = s.type === 'video' ? cpuFilterChain(s.videoFilters) : null;
+  if (chain !== null) args.push(`-filter:${i}`, chain);
+  args.push(...opt('pix_fmt', i, s.pixelFormat));
   return args;
 }
 
@@ -490,6 +500,11 @@ export function renderArgs(r: RenderInput): string[] {
         `${model.container} can't hold ${s.type} #${s.sourceIndex} (${s.codec}); drop it from the model`,
       );
     }
+  }
+  for (const s of all) {
+    if (s.type !== 'video' || s.mode !== 'convert') continue;
+    const problem = filterProblem(s.videoFilters);
+    if (problem !== null) throw new RenderError(`video #${s.sourceIndex}: ${problem}`);
   }
   const extras = model.extraInputs ?? [];
   extras.forEach((e, n) => {

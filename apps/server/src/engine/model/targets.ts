@@ -9,6 +9,7 @@ import {
   normalizeProfile,
   type ProbeStream,
 } from '@transcoda/shared';
+import { filteredSize, type Size, shownSize } from './filters.ts';
 import { yuv420Depth } from './render.ts';
 import { extraInputOf, isExtraStream, kept } from './streams.ts';
 
@@ -37,6 +38,11 @@ interface OutputStream {
   /** normalizeProfile form */
   profile: string | null;
   level: number | null;
+  /**
+   * An encode's picture size and the lowest level the encoder can give a picture that large
+   * (`lowestLevel`); null for a copy (its level is the probed one) or an unknown size.
+   */
+  encoded: { size: Size; minLevel: number } | null;
   bitDepth: number | null;
   /** Set when the output pixel format is not 4:2:0 at a known depth (no profile plays it). */
   unsupportedPixelFormat: string | null;
@@ -79,6 +85,14 @@ function videoProblems(s: OutputStream, profile: DeviceProfile): Problem[] {
     problems.push({
       kind: 'video-level',
       what: `${name}: ${s.codec} level ${s.level} (max ${caps.maxLevel})`,
+    });
+  }
+  if (s.encoded !== null && s.encoded.minLevel > caps.maxLevel) {
+    const { size, minLevel } = s.encoded;
+    const needs = Number.isFinite(minLevel) ? `needs level ${minLevel}` : 'is above every level';
+    problems.push({
+      kind: 'video-level',
+      what: `${name}: ${s.codec} ${size.width}x${size.height} (${needs}, max ${caps.maxLevel})`,
     });
   }
   if (s.unsupportedPixelFormat !== null) {
@@ -130,6 +144,7 @@ function fromProbe(s: ProbeStream): OutputStream {
     codec: s.codec,
     profile: normalizeProfile(s.profile),
     level: s.level,
+    encoded: null,
     bitDepth: s.bitDepth,
     unsupportedPixelFormat: null,
     hdr: s.hdr,
@@ -138,10 +153,52 @@ function fromProbe(s: ProbeStream): OutputStream {
 }
 
 /**
+ * The largest picture each level allows, lowest level first, in ffprobe's level numbers (H.264
+ * level × 10, HEVC level × 30). H.264 counts 16×16 macroblocks (MaxFS), HEVC luma samples
+ * (MaxLumaPs). Levels also cap the frame rate and bitrate, which the encoder picks; the picture
+ * size alone sets the lowest level it can choose.
+ */
+const LEVEL_PICTURE: Record<string, { level: number; max: number }[]> = {
+  h264: [
+    { level: 30, max: 1620 },
+    { level: 31, max: 3600 },
+    { level: 32, max: 5120 },
+    { level: 40, max: 8192 },
+    { level: 42, max: 8704 },
+    { level: 50, max: 22080 },
+    { level: 51, max: 36864 },
+    { level: 60, max: 139264 },
+  ],
+  hevc: [
+    { level: 90, max: 552960 },
+    { level: 93, max: 983040 },
+    { level: 120, max: 2228224 },
+    { level: 150, max: 8912896 },
+    { level: 180, max: 35651584 },
+  ],
+};
+
+/**
+ * The lowest level an encode of `size` can have (Infinity above every level); null for a codec
+ * without a table here (AV1, VP9: not checked).
+ */
+export function lowestLevel(codec: string, size: Size): number | null {
+  const table = own(LEVEL_PICTURE, codec);
+  if (!table) return null;
+  const picture =
+    codec === 'h264'
+      ? Math.ceil(size.width / 16) * Math.ceil(size.height / 16)
+      : size.width * size.height;
+  return table.find((l) => picture <= l.max)?.level ?? Number.POSITIVE_INFINITY;
+}
+
+/**
  * A planned stream's output values. Copy mode: the probed values. Convert mode: the planned
- * codec and profile; bit depth from the planned pixel format (as renderArgs reads it), else the
- * source's; the level is the encoder's choice (unknown); HDR is the source's (conservative);
- * channels are the planned count, else the source's.
+ * codec and profile; the picture size after the stream's filters, and the lowest level that size
+ * allows (a target whose ceiling is lower cannot play it); bit depth from the planned pixel
+ * format (as renderArgs reads it), else the source's; the level itself is the encoder's choice
+ * (unknown); HDR is the source's (conservative); channels are the planned count, else the
+ * source's.
  */
 function fromPlan(s: StreamPlan, source: ProbeStream | undefined): OutputStream {
   const base: OutputStream = source
@@ -153,6 +210,7 @@ function fromPlan(s: StreamPlan, source: ProbeStream | undefined): OutputStream 
         codec: s.codec,
         profile: null,
         level: null,
+        encoded: null,
         bitDepth: null,
         unsupportedPixelFormat: null,
         hdr: null,
@@ -167,10 +225,14 @@ function fromPlan(s: StreamPlan, source: ProbeStream | undefined): OutputStream 
   };
   if (s.mode === 'copy') return out;
   const depth = s.pixelFormat === null ? out.bitDepth : yuv420Depth(s.pixelFormat);
+  const size =
+    s.type === 'video' ? filteredSize(s.videoFilters, source ? shownSize(source) : null) : null;
+  const minLevel = size === null ? null : lowestLevel(s.codec, size);
   return {
     ...out,
     profile: s.profile,
     level: null,
+    encoded: size !== null && minLevel !== null ? { size, minLevel } : null,
     bitDepth: depth,
     unsupportedPixelFormat:
       s.type === 'video' && s.pixelFormat !== null && depth === null ? s.pixelFormat : null,

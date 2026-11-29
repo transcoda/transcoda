@@ -33,6 +33,11 @@ const OPTION_LABELS: Record<string, string> = {
   subtitle: 'Subtitle',
   'android-tv': 'Android TV',
   chrome: 'Chrome',
+  source: 'Source',
+  off: 'Off',
+  auto: 'Auto',
+  always: 'Always',
+  fixed: 'Fixed',
 };
 
 /**
