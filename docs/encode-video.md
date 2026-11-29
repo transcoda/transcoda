@@ -17,6 +17,7 @@ A picture change needs an encode. When one of these settings has something to do
 ## Where you see it
 
 - **The plan** (dry run and job page) lists each change after the encode: `convert h264→hevc (libx265 crf 24 medium yuv420p), deinterlace, crop to 1920x800 at 0,140, scale to 1280x534`. A dry run runs the crop detection too, so it shows the crop the real run will use.
+- **The Encode video step** on the job page shows the output on its After side: the codec, the height it is encoded at and what was done (`H.264 8-bit, 1080p, libx264, CRF 23, deinterlaced, cropped`). Stepping through the path shows the same under the node's Output. Jobs run before this was recorded show the codec only.
 - **The step's reason** on the job says why: `interlaced → deinterlace`, `black bars → crop to 3840x1600 at 0,280`, `3840x1600 → scale to 1920x800`, or `no black bars found`.
 - **Playback targets** check the size the video is encoded at: an 8K picture needs a higher level than Android TV or Chrome play, so it is refused there unless Max resolution scales it to 2160p or smaller.
 - **The workflow editor** shows an error on a setting when this ffmpeg lacks the filter it needs (`scale`, `bwdif`, `crop` or `cropdetect`; every standard build has them).

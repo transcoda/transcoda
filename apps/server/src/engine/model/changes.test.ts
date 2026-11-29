@@ -86,6 +86,32 @@ describe('modelChanges', () => {
     ]);
   });
 
+  it('a video conversion carries its picture changes, only those it has', () => {
+    const before = modelFromProbe(probe);
+    const scaled = copy(before);
+    Object.assign(scaled.streams[0] ?? {}, {
+      mode: 'convert',
+      codec: 'h264',
+      videoFilters: {
+        deinterlace: true,
+        crop: { width: 1920, height: 800, x: 0, y: 140 },
+        scale: { width: 1280, height: 534 },
+      },
+    });
+    expect(modelChanges(before, scaled).converted[0]?.videoFilters).toEqual({
+      deinterlace: true,
+      crop: { width: 1920, height: 800, x: 0, y: 140 },
+      scale: { width: 1280, height: 534 },
+    });
+    const plain = copy(before);
+    Object.assign(plain.streams[0] ?? {}, {
+      mode: 'convert',
+      codec: 'h264',
+      videoFilters: { deinterlace: false },
+    });
+    expect(modelChanges(before, plain).converted[0]).not.toHaveProperty('videoFilters');
+  });
+
   it('a normalized copy names its target loudness; new targets on a stream are a conversion', () => {
     const before = modelFromProbe(probe);
     const after = copy(before);
