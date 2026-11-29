@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.setConfig({ testTimeout: 30_000 });
 
 import { createTestApp, type TestApp } from '../../app/testing/app.ts';
-import { createToken, login } from '../../app/testing/http.ts';
+import { CREDS, createToken, login } from '../../app/testing/http.ts';
 import type { Exec } from '../../capabilities/ffmpeg.ts';
-import { findJob, insertJobResult, updateJob } from '../../db/repos/jobs/jobs.ts';
+import { findJob, insertApproval, insertJobResult, updateJob } from '../../db/repos/jobs/jobs.ts';
 import { FakeSpawner } from '../../engine/encode/process.ts';
 import { logPathFor } from '../../engine/pipeline/pipeline.ts';
 import { packetRows } from '../../engine/testing/builders.ts';
@@ -308,6 +308,66 @@ describe('job tools', () => {
     const again = await manage.callTool({ name: 'cancel_all_jobs', arguments: {} });
     expect(again.structuredContent).toEqual({ cancelled: 0, writing: 0, failed: 0 });
   });
+  it('approve_job/reject_job need jobs:approve (hidden for every other scope); list_jobs finds the waiting job; nothing waiting → isError JOB_NOT_ACTIVE', async () => {
+    const [id] = (await queueFiles(['a.mkv'])) as [string];
+    const others = await client(['read', 'plan', 'jobs:create', 'jobs:manage', 'workflows:write']);
+    const names = (await others.listTools()).tools.map((x) => x.name);
+    expect(names).not.toContain('approve_job');
+    expect(names).not.toContain('reject_job');
+    const hidden = await others.callTool({ name: 'approve_job', arguments: { id } });
+    expect(hidden.isError).toBe(true);
+    expect(text(hidden)).toContain('Tool approve_job not found');
+
+    const approver = await client(['read', 'jobs:approve']);
+    const early = await approver.callTool({ name: 'approve_job', arguments: { id } });
+    expect(early.isError).toBe(true);
+    expect(text(early)).toMatch(/^JOB_NOT_ACTIVE: The job is not waiting for approval/);
+
+    insertApproval(t.db, {
+      jobId: id,
+      nodeId: 'ap',
+      parkedAt: '2026-01-01T00:00:00.000Z',
+      expiresAt: '2026-01-08T00:00:00.000Z',
+      beforeBytes: 1000,
+      afterBytes: 600,
+      plan: null,
+      outputProbe: null,
+    });
+    const listed = await approver.callTool({
+      name: 'list_jobs',
+      arguments: { awaitingApproval: true },
+    });
+    const approval = {
+      parkedAt: '2026-01-01T00:00:00.000Z',
+      expiresAt: '2026-01-08T00:00:00.000Z',
+      beforeBytes: 1000,
+      afterBytes: 600,
+    };
+    expect(listed.structuredContent).toMatchObject({ jobs: [{ id, approval }] });
+    expect(text(listed)).toContain(
+      'waiting for approval until 2026-01-08T00:00:00.000Z: 1000 → 600 bytes',
+    );
+
+    const answers: unknown[] = [];
+    const wait = () =>
+      t.deps.engine.approvals.wait(id, new AbortController().signal).then((a) => answers.push(a));
+    let waiting = wait();
+    const approved = await approver.callTool({ name: 'approve_job', arguments: { id } });
+    expect(approved.isError).toBeFalsy();
+    expect(approved.structuredContent).toEqual({ ok: true, id });
+    expect(text(approved)).toBe(`Approved job ${id}.`);
+    await waiting;
+    waiting = wait();
+    const rejected = await approver.callTool({ name: 'reject_job', arguments: { id } });
+    expect(rejected.structuredContent).toEqual({ ok: true, id });
+    expect(text(rejected)).toBe(`Rejected job ${id}; the original is kept.`);
+    await waiting;
+    expect(answers).toEqual([
+      { kind: 'approved', by: CREDS.username },
+      { kind: 'rejected', by: CREDS.username },
+    ]);
+  });
+
   it('get_job_log never starts on half a surrogate pair', async () => {
     const [id] = await queueFiles(['a.mkv']);
     const row = findJob(t.db, id as string);
