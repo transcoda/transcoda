@@ -43,8 +43,9 @@ Each upcoming minor release has a GitHub milestone named after its version (`0.2
 You need maintainer rights. Every step except the tag runs through a normal pull request.
 
 1. **Check the milestone.** Move anything still open to the next milestone.
-2. **For a minor or major release, write the highlights** (optional): a few paragraphs and screenshots in `.changes/highlights.md` and `.changes/images/`, added in the release pull request or earlier. They open the release notes on GitHub. How to write them is in [`.changes/README.md`](../.changes/README.md#highlights-for-a-minor-or-major-release).
-3. **Make the release branch** from an up-to-date `main`. Any branch name works except `release/*` (the `main` ruleset covers `release/*` too, so a new one can't be pushed); the release is tagged on `main` after the merge, so the name doesn't matter:
+2. **Update the README screenshots:** run `pnpm screenshots` (Docker), look at each changed image in `docs/images/`, and commit the changed ones in a pull request ([testing.md](dev/testing.md#readme-screenshots)).
+3. **For a minor or major release, write the highlights** (optional): a few paragraphs and screenshots in `.changes/highlights.md` and `.changes/images/`, added in the release pull request or earlier. They open the release notes on GitHub. How to write them is in [`.changes/README.md`](../.changes/README.md#highlights-for-a-minor-or-major-release).
+4. **Make the release branch** from an up-to-date `main`. Any branch name works except `release/*` (the `main` ruleset covers `release/*` too, so a new one can't be pushed); the release is tagged on `main` after the merge, so the name doesn't matter:
 
    ```sh
    git switch -c <your-name>/release-0.2.0 origin/main
@@ -54,8 +55,8 @@ You need maintainer rights. Every step except the tag runs through a normal pull
 
    This turns the notes in `.changes/` into a `CHANGELOG.md` section and the in-app "What's new" list (`apps/server/src/changelog.json`), puts any highlights at the top of a minor or major release's section with their screenshots in `docs/releases/<version>/`, deletes the notes, and sets the version in the app's `package.json` files. It refuses a version that isn't newer than the current one. Details in [`.changes/README.md`](../.changes/README.md).
 
-4. **Open the release pull request** titled `Release: 0.2.0`, with the `no user-facing change` label (the notes it removes are the release). Check `CHANGELOG.md` reads well and its screenshots show, then squash-merge it.
-5. **Tag the merge commit** on `main` and push the tag:
+5. **Open the release pull request** titled `Release: 0.2.0`, with the `no user-facing change` label (the notes it removes are the release). Check `CHANGELOG.md` reads well and its screenshots show, then squash-merge it.
+6. **Tag the merge commit** on `main` and push the tag:
 
    ```sh
    git fetch origin
@@ -63,8 +64,8 @@ You need maintainer rights. Every step except the tag runs through a normal pull
    git push origin v0.2.0
    ```
 
-6. **Watch the workflows.** `release.yml` checks that the tag matches the version in `apps/server/package.json` and is on `main` (or is a patch of an older release, below), then creates the GitHub Release as a **draft** with the `CHANGELOG.md` section, its screenshots linked to the tagged files. `docker.yml` builds and pushes the image tags above for amd64 and arm64, attaches the provenance and SBOM to the draft, adds the image digest to its notes, and publishes it once the image passed its sandbox and hardening checks. Don't publish the draft by hand: a published release is immutable, and a file added later can't go on it. If a check fails, the draft stays unpublished: re-run the failed job if it was a flake, otherwise delete the draft and cut the next patch.
-7. **Close the milestone** and create the next one, four weeks out.
+7. **Watch the workflows.** `release.yml` checks that the tag matches the version in `apps/server/package.json` and is on `main` (or is a patch of an older release, below), then creates the GitHub Release as a **draft** with the `CHANGELOG.md` section, its screenshots linked to the tagged files. `docker.yml` builds and pushes the image tags above for amd64 and arm64, attaches the provenance and SBOM to the draft, adds the image digest to its notes, and publishes it once the image passed its sandbox and hardening checks. Don't publish the draft by hand: a published release is immutable, and a file added later can't go on it. If a check fails, the draft stays unpublished: re-run the failed job if it was a flake, otherwise delete the draft and cut the next patch.
+8. **Close the milestone** and create the next one, four weeks out.
 
 A patch release is the same, from `main`. If `main` already has features meant for the next minor release, cut the patch from the line's newest release tag instead. Its tag is not on `main`, so the release check accepts it only as a patch: `v<x>.<y>.<z>` with `z` at least 1, built on top of the newest earlier `v<x>.<y>.*` tag (so `v0.2.2` must contain `v0.2.1`). No branch is needed for the check; the tag carries the commit.
 

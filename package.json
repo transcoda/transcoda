@@ -24,6 +24,7 @@
     "e2e:docker": "sh scripts/e2e-docker.sh",
     "e2e:update": "sh scripts/e2e-docker.sh --update-snapshots",
     "test:docker": "sh scripts/e2e-docker.sh --unit",
+    "screenshots": "sh scripts/e2e-docker.sh --screenshots",
     "e2e:report": "playwright show-report .local/e2e-report",
     "notices": "node scripts/third-party-notices.ts",
     "check-licences": "node scripts/third-party-notices.ts --check",

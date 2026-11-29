@@ -6,11 +6,17 @@
 #   pnpm e2e:docker e2e/3-visual.e2e.ts  # more Playwright arguments pass through
 #   pnpm test:docker                     # the unit tests instead, with the fixtures, so the
 #                                        # real-ffmpeg ones run against the image's jellyfin-ffmpeg
+#   pnpm screenshots                     # the README screenshots (scripts/screenshots/take.ts)
+#                                        # into docs/images
 # The repo is copied into the container (Linux node_modules, its own build); only the baselines and
 # the reports come back, into e2e/__screenshots__ and .local/ (JSON reports in .local/nightly/).
 set -eu
 mode=e2e
 if [ "${1:-}" = --unit ]; then mode=unit; shift; fi
+if [ "${1:-}" = --screenshots ]; then mode=screenshots; shift; fi
+# The showcase library lives in /media, so the job pages show a path like a real install's. The files are
+# sparse, so the size only has to clear the free-space reserve before a replace.
+media=; [ "$mode" = screenshots ] && media='--tmpfs /media:rw,exec,mode=1777,size=4t -e SHOWCASE_MEDIA=/media'
 cd "$(dirname "$0")/.."
 arg() { sed -n "s/^ARG $1=//p" docker/Dockerfile | head -n 1; }
 node_image=$(arg NODE_IMAGE)
@@ -31,8 +37,8 @@ docker build -q --platform "$platform" -t "$image" -f e2e/Dockerfile \
 tty=; [ -t 1 ] && tty=-t
 # SYS_NICE lets libx265 set its NUMA memory policy: without it, on a host with NUMA nodes (the CI
 # runner) ffmpeg logs "set_mempolicy" and the job page gains a note the baselines do not have.
-# shellcheck disable=SC2016 # expanded inside the container
-docker run --rm --platform "$platform" $tty --init -u "$(id -u):$(id -g)" --cap-add SYS_NICE --ipc=host -e CI -e GITHUB_ACTIONS -e FC_NUM_RUNS \
+# shellcheck disable=SC2016,SC2086 # expanded inside the container; $media is several arguments
+docker run --rm --platform "$platform" $tty --init -u "$(id -u):$(id -g)" --cap-add SYS_NICE --ipc=host -e CI -e GITHUB_ACTIONS -e FC_NUM_RUNS $media \
   -v "$PWD:/src" -v transcoda-e2e-pnpm-store:/pnpm-store \
   "$image" sh -euc '
     mkdir /work/repo && cd /work/repo
@@ -42,6 +48,11 @@ docker run --rm --platform "$platform" $tty --init -u "$(id -u):$(id -g)" --cap-
     mode=$1; shift
     [ "$mode" = unit ] || pnpm build >/dev/null
     pnpm fixtures >/dev/null
+    if [ "$mode" = screenshots ]; then
+      pnpm exec tsx scripts/screenshots/take.ts "$@"
+      cp docs/images/*.png /src/docs/images/
+      exit 0
+    fi
     status=0
     if [ "$mode" = unit ]; then
       pnpm test --reporter=default --reporter=json --outputFile.json=.local/nightly/vitest.json "$@" \
