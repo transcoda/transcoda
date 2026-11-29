@@ -9,6 +9,7 @@ import {
   updateJob,
 } from '../../db/repos/jobs/jobs.ts';
 import { insertTestJob, now, seededDb } from '../../db/repos/jobs/testing.ts';
+import { probeOf } from '../testing/builders.ts';
 import { type ParkedJob, preparedFromParked, readParkedJob } from './approval-resume.ts';
 import { PipelineCore } from './core.ts';
 import type { PipelineDeps } from './types.ts';
@@ -51,7 +52,7 @@ function snapshot(extra: Partial<Record<keyof ParkedJob, unknown>> = {}): Record
     realPath: '/media/Show/a.mkv',
     library: { id: 'l1', path: '/media' },
     fp: { sizeBytes: 1000, mtimeMs: 1, ino: 2, dev: 3, nlink: 1 },
-    probe: { streams: [{ index: 0, type: 'video', codec: 'hevc' }] },
+    probe: probeOf([{ type: 'video', codec: 'hevc' }], { sizeBytes: 1000 }),
     model: { container: 'mkv', streams: [stream] },
     asBuilt: { container: 'mkv', streams: [stream] },
     autoStreams: [0],
@@ -71,7 +72,7 @@ function snapshot(extra: Partial<Record<keyof ParkedJob, unknown>> = {}): Record
     command: 'ffmpeg -i x',
     estimatedBytes: 700,
     warnings: ['owner would change'],
-    outputProbe: { streams: [] },
+    outputProbe: probeOf([{ type: 'video', codec: 'h264' }], { sizeBytes: 600 }),
     trackChanges: null,
     sourceHash: 'abc',
     nodeProblems: [

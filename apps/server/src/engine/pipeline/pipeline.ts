@@ -365,7 +365,8 @@ export class Pipeline implements JobExecutor {
       replacedTo: null,
       dest: null,
       mode: 'replaced',
-      note: null,
+      // A gate before a parked Approval may have written the track changes already (a resume).
+      note: p.trackChanges?.reason ?? null,
       lateCancel: false,
       problems: [],
     };
