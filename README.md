@@ -83,7 +83,7 @@ More in [`examples/workflows`](examples/workflows).
 | **Jobs**: what was saved this week, and every job's outcome. | **Job**: the result, and before and after per track. |
 | ![The path a job took through its workflow, on the graph, stopped at Encode video with the tracks it got, its settings and its decision](docs/images/job-path.png) | ![A test-encode dry run on a movie: it would replace 6.62 GB with 2.71 GB (-59%), with the audio tracks it keeps](docs/images/dry-run.png) |
 | **Path taken**: step through the graph and see why. | **Dry run**: encode and measure for real, change nothing. |
-| ![A result waiting for approval: 12.1 GB to 5.31 GB, with Approve and Reject, and before and after per track](docs/images/approval.png) | ![A movie library's statistics: 45 files, 83.8 GB saved, and a likely saving of 37.7 to 47.6 GB if Save space ran on the rest](docs/images/library-stats.png) |
+| ![A result waiting for approval: 12.1 GB to 5.31 GB, with Approve and Reject, and before and after per track](docs/images/approval.png) | ![A movie library's statistics: 45 files, 83.8 GB saved, and a likely saving of 43.3 to 54.8 GB if Save space ran on the rest](docs/images/library-stats.png) |
 | **Approval**: a person says yes before the original goes. | **Statistics**: what a library holds, and what it would still save. |
 | ![The Plugins page with the official catalog: Bazarr, Radarr, Seerr and Sonarr](docs/images/plugins.png) | |
 | **Plugins**: signed, sandboxed integrations. | |

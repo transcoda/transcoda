@@ -267,8 +267,8 @@ function movieItems(media: string): Item[] {
     else if (i === 31) [video, outcome] = [{ ...FHD, codec: 'vc1' }, 'not_yet'];
     else if (i < 34) [video, outcome] = [{ ...FHD, width: 1280, height: 720 }, 'not_yet'];
     else [video, outcome] = [rnd() < 0.3 ? UHD : FHD, 'not_yet'];
-    // Older films come as 1080p at most: no 4K scan of them is assumed.
-    if (year < 1960 && video.height > 1080) video = { ...FHD, codec: video.codec };
+    // 1080p at most, but for the replaced job's film, which has a well-known 4K restoration.
+    if (i !== 0 && video.height > 1080) video = { ...FHD, codec: video.codec, bitDepth: 8 };
     const seconds = minutes * 60;
     const kbps =
       video.height >= 2160
