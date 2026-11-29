@@ -1,19 +1,22 @@
 // The Approval step (docs/dev/engine.md, "Approval"): the rendered and verified output stays in
 // the job's temp dir while a person decides on the job page. Nothing is written meanwhile and
-// the job holds no lane. The wait lives in memory: a restart discards the result (the startup
-// sweep fails the job), and the original is never touched before an approval.
+// the job holds no lane. The wait lives in memory; the row keeps a snapshot of the job, so after
+// a restart the job is picked up again, still waiting (approval-resume.ts). The original is never
+// touched before an approval.
 import { fmtBytes, type JsonValue } from '@transcoda/shared';
 import {
   deleteApproval,
   insertApproval,
   type JobRow,
   parkedBytes,
+  setApprovalResume,
 } from '../../db/repos/jobs/jobs.ts';
 import { APPROVAL_WAITING_PORT } from '../../nodes/availability.ts';
 import type { ApprovalAction } from '../../nodes/core/approval.ts';
 import { jobProbeOf } from '../media/probe.ts';
 import type { JobControl } from '../queue/scheduler.ts';
 import type { GateBranch } from '../walk/walk.ts';
+import { parkedJobOf } from './approval-resume.ts';
 import { takeRejected, takeWaiting } from './branches.ts';
 import type { PipelineCore } from './core.ts';
 import { traceFinish } from './trace.ts';
@@ -62,6 +65,11 @@ export class ApprovalDesk {
     }
   }
 
+  /** The job waits for its answer now. */
+  has(jobId: string): boolean {
+    return this.waiting.has(jobId);
+  }
+
   /** Answers a waiting job; false when it is not waiting (answered already, or never parked). */
   answer(jobId: string, answer: ApprovalAnswer): boolean {
     const waiter = this.waiting.get(jobId);
@@ -95,7 +103,12 @@ const daysText = (n: number): string => `${n} ${n === 1 ? 'day' : 'days'}`;
  * day; see `ApprovalDesk.remind`). The answer is acted on after the steps that are running end.
  * A result that would take the parked results past `TRANSCODA_APPROVAL_MAX_GB` is not parked:
  * the job fails and the original stays. Throws Stop on a cancel (the parked row goes; the
- * pipeline removes the temp dir) or a shutdown (nothing is written; the startup sweep settles it).
+ * pipeline removes the temp dir) or a shutdown (nothing is written: the row and the temp dir stay,
+ * and the job is picked up again after the restart).
+ *
+ * `resumed`: the job parked before a restart and is picked up again (`Pipeline.resume`). Its row,
+ * expiry and trace are kept as they are, it is not measured against the limit again (its bytes
+ * count already), and the steps behind Waiting do not run again; only the reminder still may.
  */
 export async function awaitApproval(
   core: PipelineCore,
@@ -105,53 +118,72 @@ export async function awaitApproval(
   action: ApprovalAction,
   gate: GateBranch | undefined,
   afterBytes: number,
+  { actionIndex, resumed }: { actionIndex: number; resumed: { expiresAt: string } | null },
 ): Promise<{ kind: 'approved'; job: JobRow } | { kind: 'end'; end: End }> {
   const { db, config } = core.deps;
   const desk = core.deps.approvals;
   if (!desk) throw new Error('an Approval step ran without an approval desk');
-  const limit = config.approvalMaxBytes;
-  if (parkedBytes(db) + afterBytes > limit) {
-    const why = `approval: results waiting for approval would take more than ${fmtBytes(limit)}; this one was discarded`;
-    return { kind: 'end', end: fail(final('workflow', why)) };
-  }
-  const now = core.deps.now();
-  const expiresAt = new Date(now.getTime() + action.expireAfterDays * DAY_MS).toISOString();
-  insertApproval(db, {
-    jobId: job.id,
-    nodeId: action.nodeId,
-    parkedAt: now.toISOString(),
-    expiresAt,
-    beforeBytes: p.fp.sizeBytes,
-    afterBytes,
-    plan: p.plan,
-    outputProbe: p.outputProbe && (jobProbeOf(p.outputProbe) as unknown as JsonValue),
-  });
-  job = core.update(job, ctl, { reason: WAITING_FOR_APPROVAL });
   const at = { nodeId: action.nodeId, workflowPath: action.workflowPath, source: 'core' } as const;
   const waits = gate !== undefined && gate.waitingActions.length > 0;
-  traceFinish(core, job, ctl, {
-    ...at,
-    port: waits ? APPROVAL_WAITING_PORT : null,
-    reason: `Approval: waiting for a person, at most ${daysText(action.expireAfterDays)}`,
-  });
+  let expiresAt: string;
+  if (resumed !== null) {
+    expiresAt = resumed.expiresAt;
+  } else {
+    const limit = config.approvalMaxBytes;
+    if (parkedBytes(db) + afterBytes > limit) {
+      const why = `approval: results waiting for approval would take more than ${fmtBytes(limit)}; this one was discarded`;
+      return { kind: 'end', end: fail(final('workflow', why)) };
+    }
+    const now = core.deps.now();
+    expiresAt = new Date(now.getTime() + action.expireAfterDays * DAY_MS).toISOString();
+    insertApproval(
+      db,
+      {
+        jobId: job.id,
+        nodeId: action.nodeId,
+        parkedAt: now.toISOString(),
+        expiresAt,
+        beforeBytes: p.fp.sizeBytes,
+        afterBytes,
+        plan: p.plan,
+        outputProbe: p.outputProbe && (jobProbeOf(p.outputProbe) as unknown as JsonValue),
+      },
+      parkedJobOf(core, job, p, actionIndex),
+    );
+    job = core.update(job, ctl, { reason: WAITING_FOR_APPROVAL });
+    traceFinish(core, job, ctl, {
+      ...at,
+      port: waits ? APPROVAL_WAITING_PORT : null,
+      reason: `Approval: waiting for a person, at most ${daysText(action.expireAfterDays)}`,
+    });
+  }
   // Nothing runs for the job while it waits: the next file takes its lane.
   ctl.releaseLane?.();
-  // The steps behind Waiting, one run after the other; never rejects.
+  // The steps behind Waiting, one run after the other; never rejects. What they add to the job
+  // (warnings, its walk) is kept in the row's snapshot for a restart.
   let steps: Promise<void> = Promise.resolve();
   const runWaiting = (reminder: boolean) => {
     if (!gate || !waits) return;
-    steps = steps.then(() =>
-      takeWaiting(core, job, ctl, p, gate, action, { expiresAt, reminder }, afterBytes).catch(
-        (err: unknown) => {
-          const text = `Approval\u2019s Waiting: ${err instanceof Error ? err.message : String(err)}`;
-          core.warnNode(job, p, at, text);
-        },
-      ),
-    );
+    steps = steps
+      .then(() => takeWaiting(core, job, ctl, p, gate, action, { expiresAt, reminder }, afterBytes))
+      .catch((err: unknown) => {
+        const text = `Approval\u2019s Waiting: ${err instanceof Error ? err.message : String(err)}`;
+        core.warnNode(job, p, at, text);
+      })
+      .then(() => {
+        // A shutdown writes nothing; an answer or cancel waits for these steps before the row goes.
+        if (ctl.signal.aborted) return;
+        try {
+          setApprovalResume(db, job.id, parkedJobOf(core, job, p, actionIndex));
+        } catch (err) {
+          core.deps.log.warn({ msg: 'parked job not saved', job: job.id, error: String(err) });
+        }
+      });
   };
-  // Waiting from here on (an answer is never lost), and then the steps behind Waiting.
+  // Waiting from here on (an answer is never lost), and then the steps behind Waiting (once: a
+  // job picked up after a restart had them already).
   const answered = desk.wait(job.id, ctl.signal, () => runWaiting(true));
-  runWaiting(false);
+  if (resumed === null) runWaiting(false);
   let answer: ApprovalAnswer;
   try {
     answer = await answered;

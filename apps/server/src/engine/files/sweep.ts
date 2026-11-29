@@ -7,6 +7,7 @@ import type { Database } from '../../db/open.ts';
 import {
   appendTrace,
   deleteApproval,
+  findApprovalResume,
   findJob,
   hasReplaceJournal,
   type JobRow,
@@ -56,6 +57,11 @@ export interface SweepResult {
   conflicts: string[];
   /** Restores a crash cut short whose moves were all undone (the job stays `done`). */
   restoresRolledBack: string[];
+  /**
+   * Results still waiting for approval: their row and temp dir are kept, the job stays where it
+   * was, and the engine picks it up again (`Pipeline.resume`).
+   */
+  parked: string[];
   /** Entries removed from the transcode dir plus stray library tmp files. */
   tempRemoved: number;
 }
@@ -232,10 +238,12 @@ export async function killStaleFfmpeg(pidFile: string, log: Logger): Promise<voi
  * Startup recovery, before anything runs:
  * 1. SIGKILL ffmpeg groups left in the transcode dir (`<job>/ffmpeg.pid`).
  * 2. Every job with a replace journal is settled from what is on disk (original O, tmp T, copy C).
- * 3. Jobs whose result waited for approval fail (`interrupted`); other running jobs without a
- *    journal are requeued once (`interrupted`).
- * 4. Everything under the transcode dir is removed, and `.transcoda-<job>.tmp` files in the library
- *    roots whose job had no journal. Nothing else is ever touched.
+ * 3. Jobs whose result waits for approval keep it when it is still there (`parked`); otherwise
+ *    they fail (`interrupted`). Other running jobs without a journal are requeued once
+ *    (`interrupted`).
+ * 4. Everything under the transcode dir but the parked jobs' dirs is removed, and
+ *    `.transcoda-<job>.tmp` files in the library roots whose job had no journal. Nothing else is
+ *    ever touched.
  */
 export async function startupSweep(db: Database, deps: SweepDeps): Promise<SweepResult> {
   const { fs, log } = deps;
@@ -247,6 +255,7 @@ export async function startupSweep(db: Database, deps: SweepDeps): Promise<Sweep
     cleared: [],
     conflicts: [],
     restoresRolledBack: [],
+    parked: [],
     tempRemoved: 0,
   };
   const killStale = deps.killStaleGroup ?? ((p: string) => killStaleFfmpeg(p, log));
@@ -282,13 +291,15 @@ export async function startupSweep(db: Database, deps: SweepDeps): Promise<Sweep
     (outcome === 'rolled-back' ? result.restoresRolledBack : result.conflicts).push(job.id);
   }
 
-  // 2c. Results that waited for approval: the wait lived in memory, and the result goes with the
-  // temp dir below. The original was never touched; the job fails (Retry renders it again).
-  failParkedApprovals(db, now, result);
+  // 2c. Results waiting for approval: kept with their temp dir while the parked output is there
+  // as it was parked; otherwise the job fails and the rest goes with the temp dir below. The
+  // original was never touched either way.
+  await settleParkedApprovals(db, deps, now, result);
+  const parked = new Set(result.parked);
 
   // 3. Interrupted running jobs.
   for (const job of jobsInStates(db, [...RUNNING_JOB_STATES])) {
-    if (job.replaceJournal !== null) continue;
+    if (job.replaceJournal !== null || parked.has(job.id)) continue;
     const row = requeueOnce(db, job, 'interrupted', now);
     if (row.state === 'failed') traceInterrupted(db, job, now);
     result.interrupted.push(job.id);
@@ -296,6 +307,7 @@ export async function startupSweep(db: Database, deps: SweepDeps): Promise<Sweep
 
   // 4. Temp: the whole transcode dir's contents, and stray tmp files in the library roots.
   for (const e of tempEntries) {
+    if (parked.has(e.name)) continue;
     await fs.rm(join(deps.transcodeDir, e.name), { recursive: true });
     result.tempRemoved += 1;
   }
@@ -326,32 +338,87 @@ export async function startupSweep(db: Database, deps: SweepDeps): Promise<Sweep
       interrupted: result.interrupted.length,
       conflicts: result.conflicts.length,
       restoresRolledBack: result.restoresRolledBack.length,
+      parked: result.parked.length,
       tempRemoved: result.tempRemoved,
     });
   }
   return result;
 }
 
-/** The reason of a job whose result waited for approval when the server stopped. */
-export const APPROVAL_RESTART_REASON =
-  'the server restarted while the result waited for approval; the result was discarded and the original is untouched';
+/** The Approval's trace entry of a job whose parked result could not be kept across a restart. */
+export const APPROVAL_RESTART_TRACE = 'the server restarted while waiting for approval';
 
 /**
- * Every parked approval row goes. Its job, still running, fails as interrupted (never requeued:
- * an encode again would park the same question again unasked), with the Approval node's trace
- * saying why. A row whose job ended meanwhile is only dropped.
+ * The reason of a job whose result waited for approval when the server stopped and could not be
+ * picked up again; `why` says what was wrong (null: nothing more to say).
  */
-function failParkedApprovals(db: Database, now: Date, result: SweepResult): void {
-  for (const parked of listApprovals(db)) {
-    deleteApproval(db, parked.jobId);
-    const job = findJob(db, parked.jobId);
-    if (!job || !RUNNING_JOB_STATES.includes(job.state) || job.replaceJournal !== null) continue;
+export function approvalRestartReason(why: string | null): string {
+  const what = why === null ? '' : ` and ${why}`;
+  return `the server restarted while the result waited for approval${what}; the result was discarded and the original is untouched`;
+}
+
+/**
+ * The parked output of `jobId` is there as it was parked: the snapshot names a file in the job's
+ * own temp dir, a regular file (no symlink) of `afterBytes`. Else why not.
+ */
+async function parkedOutputProblem(
+  db: Database,
+  fs: FsOps,
+  transcodeDir: string,
+  jobId: string,
+  afterBytes: number,
+): Promise<string | null> {
+  const resume = findApprovalResume(db, jobId);
+  if (resume === null) return 'nothing was kept to pick it up again';
+  const output = resume.outputPath;
+  const dir = join(transcodeDir, jobId);
+  if (typeof output !== 'string' || dirname(output) !== dir) {
+    return 'what was kept of it cannot be read';
+  }
+  let size: number;
+  try {
+    const st = await fs.lstat(output);
+    if (!st.isFile()) return 'the parked result is not a file';
+    size = st.size;
+  } catch (err) {
+    if (errorCode(err) === 'ENOENT') return 'the parked result is missing';
+    return `the parked result cannot be read: ${message(err)}`;
+  }
+  return size === afterBytes ? null : 'the parked result changed size';
+}
+
+/**
+ * Every parked approval row: a running job whose parked output is still there keeps its row and
+ * its temp dir (`parked`); the engine picks it up again. Any other running one fails as
+ * interrupted (never requeued: an encode again would park the same question again unasked), with
+ * the Approval node's trace saying why, and its row goes. A row whose job ended meanwhile is only
+ * dropped.
+ */
+async function settleParkedApprovals(
+  db: Database,
+  deps: SweepDeps,
+  now: Date,
+  result: SweepResult,
+): Promise<void> {
+  for (const row of listApprovals(db)) {
+    const job = findJob(db, row.jobId);
+    if (!job || !RUNNING_JOB_STATES.includes(job.state) || job.replaceJournal !== null) {
+      deleteApproval(db, row.jobId);
+      continue;
+    }
+    const why = await parkedOutputProblem(db, deps.fs, deps.transcodeDir, job.id, row.afterBytes);
+    if (why === null) {
+      result.parked.push(job.id);
+      continue;
+    }
+    deps.log.warn({ msg: 'parked result not kept across the restart', job: job.id, why });
+    deleteApproval(db, row.jobId);
     updateJob(
       db,
       job.id,
       {
         state: 'failed',
-        reason: APPROVAL_RESTART_REASON,
+        reason: approvalRestartReason(why),
         failureCode: 'interrupted',
         lane: null,
         progress: null,
@@ -362,12 +429,12 @@ function failParkedApprovals(db: Database, now: Date, result: SweepResult): void
     appendTrace(db, job.id, {
       seq: nextTraceSeq(db, job.id),
       attempt: job.attempt,
-      nodeId: parked.nodeId,
+      nodeId: row.nodeId,
       workflowPath: [],
       phase: 'finish',
       source: 'core',
       port: null,
-      reason: 'failed: the server restarted while waiting for approval',
+      reason: `failed: ${APPROVAL_RESTART_TRACE}`,
       findings: {},
       startedAt: at,
       endedAt: at,

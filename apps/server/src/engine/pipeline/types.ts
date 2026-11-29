@@ -1,6 +1,5 @@
 // What every phase of the job pipeline shares: its dependencies, what prepare learned about a
 // job (Prepared), how execute ends (End, Failure), the result fields, and small pure helpers.
-import type { Stats } from 'node:fs';
 import { join } from 'node:path';
 import type { Capabilities } from '@transcoda/contract';
 import type { BuildModel, FileStats, FinishRunContext, ProbeResult } from '@transcoda/sdk';
@@ -29,6 +28,7 @@ import type { RenderInput } from '../model/model.ts';
 import type { JobControl, SlotFit } from '../queue/scheduler.ts';
 import type { ActionNode, DamagedBranch, GateBranch } from '../walk/walk.ts';
 import type { ApprovalDesk } from './approval.ts';
+import type { PlanNotes } from './plan.ts';
 
 /** Job progress is written at most this often. */
 export const PROGRESS_INTERVAL_MS = 1000;
@@ -81,7 +81,6 @@ export interface Prepared {
   /** The library with its root (and recycle folder) as realpaths. */
   library: LibraryRow;
   fp: Fingerprint;
-  stat: Stats;
   probe: ProbeResult;
   model: BuildModel;
   /**
@@ -105,6 +104,8 @@ export interface Prepared {
   /** The walk through `pass` as the build left it; a failing gate swaps the tail for its else. */
   walkPath: WalkStep[];
   plan: JobPlan;
+  /** What `replan` needs besides the probe (kept with a result parked for approval). */
+  planNotes: PlanNotes;
   /**
    * The plan of another model for the same streams (a retarget or the software fallback), or for
    * some of them: `origins` gives each stream's index in the built model (default: the same index).

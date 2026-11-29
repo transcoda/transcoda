@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { type JobRow, updateJob } from '../../db/repos/jobs/jobs.ts';
 import { getSetting, SETTING_KEYS } from '../../db/repos/settings.ts';
 import { type EngineEvent, EngineEvents } from '../events.ts';
-import { Scheduler, type StopReason } from './scheduler.ts';
+import { type ExecuteOutcome, type JobControl, Scheduler, type StopReason } from './scheduler.ts';
 import {
   db,
   events,
@@ -363,5 +363,55 @@ describe('Scheduler', () => {
     expect(errors).toContainEqual(
       expect.objectContaining({ msg: 'scheduler task failed', error: 'publish broke' }),
     );
+  });
+
+  it('resumeParked runs a parked job again without a lane: other jobs take the lanes, pause and cancel reach it', async () => {
+    const resumed: { job: JobRow; ctl: JobControl }[] = [];
+    const parked = new (class extends FakeExecutor {
+      resume(j: JobRow, ctl: JobControl): Promise<ExecuteOutcome | null> {
+        resumed.push({ job: j, ctl });
+        return new Promise((resolve) => {
+          ctl.signal.addEventListener('abort', () => {
+            if (ctl.stopReason() === 'cancel') {
+              updateJob(db, j.id, { state: 'cancelled', lane: null }, now());
+            }
+            resolve(null);
+          });
+        });
+      }
+    })(db);
+    setScheduler(newScheduler(parked));
+    job('w', { state: 'verifying' });
+    updateJob(db, 'w', { lane: 'encode', reason: 'waiting for approval' }, now());
+    job('a', { queuedAt: 1 });
+    scheduler.start();
+    scheduler.resumeParked(['w', 'gone']);
+    await flush();
+    expect(resumed.map((r) => r.job.id)).toEqual(['w']);
+    expect(row('w')).toMatchObject({ state: 'verifying', reason: 'waiting for approval' });
+    // The parked job holds no lane: the next job gets it.
+    parked.ready('a', 'encode');
+    await flush();
+    expect(scheduler.status().lanes.encode).toBe('a');
+    expect(scheduler.pauseJob('w')).toBe('ok');
+    expect(resumed[0]?.ctl.paused()).toBe(true);
+    expect(scheduler.resumeJob('w')).toBe('ok');
+    expect(scheduler.status().lanes.encode).toBe('a');
+    expect(scheduler.cancelJob('w')).toBe('ok');
+    await flush();
+    expect(row('w').state).toBe('cancelled');
+    expect(scheduler.cancelJob('w')).toBe('not-active');
+  });
+
+  it('resumeParked with an executor that cannot resume fails the job as an internal error', async () => {
+    job('w', { state: 'verifying' });
+    scheduler.start();
+    scheduler.resumeParked(['w']);
+    await flush();
+    expect(row('w')).toMatchObject({
+      state: 'failed',
+      failureCode: 'internal',
+      reason: 'internal error: this executor cannot pick up a parked job',
+    });
   });
 });

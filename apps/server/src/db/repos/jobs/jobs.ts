@@ -18,9 +18,11 @@ import {
 export {
   deleteApproval,
   findApproval,
+  findApprovalResume,
   insertApproval,
   listApprovals,
   parkedBytes,
+  setApprovalResume,
 } from './approvals.ts';
 export {
   claimRestoreJournal,

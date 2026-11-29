@@ -271,7 +271,7 @@ A plugin step on Waiting gets `outcome: 'waiting'` and `approval: { expiresAt, r
 | `replacedTo` | `recycle` when the original went to the recycle folder, otherwise `null`. |
 | `approval` | Only with `waiting_for_approval`: `{ "expiresAt": "2026-01-08T00:00:00.000Z", "reminder": false }`, when the result is rejected for want of an answer (UTC), and `true` for the reminder a day before. |
 
-Results that wait take room in the transcode folder until they are answered. Together they may take at most 100 GB (`TRANSCODA_APPROVAL_MAX_GB` in [env.md](env.md)); a result that would go past that is discarded, and the job fails with a reason that says so and keeps the original. Waiting results do not survive a server restart: after a restart those jobs show as failed ("the server restarted while the result waited for approval"), with the original untouched. Run the file again to get a new result to approve.
+Results that wait take room in the transcode folder until they are answered. Together they may take at most 100 GB (`TRANSCODA_APPROVAL_MAX_GB` in [env.md](env.md)); a result that would go past that is discarded, and the job fails with a reason that says so and keeps the original. Waiting results survive a server restart: the job is still waiting afterwards, with the same expiry, and Approve and Reject work as before. The notifications behind Waiting are not sent again; the reminder still comes a day before the result expires. If the result is gone from the transcode folder after the restart, the job fails ("the server restarted while the result waited for approval and the parked result is missing"), with the original untouched. Run the file again to get a new result to approve.
 
 ## If a step fails
 
