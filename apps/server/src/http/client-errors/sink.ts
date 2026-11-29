@@ -61,9 +61,9 @@ export class HttpDelivery {
     this.timeoutMs = opts.timeoutMs ?? SINK_TIMEOUT_MS;
   }
 
-  /** Settles when the attempt ends; never rejects. */
-  async post(url: string, headers: Record<string, string>, body: string): Promise<void> {
-    if (this.opts.now() < this.pausedUntil) return;
+  /** Settles when the attempt ends, true when the far end took it (2xx); never rejects. */
+  async post(url: string, headers: Record<string, string>, body: string): Promise<boolean> {
+    if (this.opts.now() < this.pausedUntil) return false;
     let problem: { status: number } | { reason: string } | null = null;
     try {
       const res = await fetch(url, {
@@ -92,5 +92,6 @@ export class HttpDelivery {
       this.failing = false;
       log.info({ msg: `client_error forwarding to the ${name} works again`, host });
     }
+    return problem === null;
   }
 }

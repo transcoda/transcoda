@@ -57,3 +57,21 @@ test("a job's page shows its result and the steps it took", async ({ page }) => 
     await expect(page.getByText(step, { exact: true }).first()).toBeVisible();
   }
 });
+
+test("a job's trace steps through the path node by node", async ({ page }) => {
+  await page.goto('/jobs');
+  await page
+    .getByRole('table')
+    .getByRole('link', { name: /Harbor Lights/ })
+    .click();
+  const trace = page.getByRole('region', { name: 'Workflow trace' });
+  const detail = trace.getByRole('complementary', { name: 'Selected node' });
+  await trace.getByRole('button', { name: 'Next' }).click();
+  await expect(detail.getByRole('heading', { level: 3 })).toContainText('Library input');
+  await page.keyboard.press('ArrowRight');
+  await expect(detail.getByRole('heading', { level: 3 })).toContainText('Already HEVC?');
+  await expect(detail.getByText('Left by No')).toBeVisible();
+  await expect(trace.getByText(/^Step 2 of \d+$/)).toBeVisible();
+  // The steps list follows the stepper.
+  await expect(page.getByRole('button', { name: /Already HEVC\?/, pressed: true })).toBeVisible();
+});

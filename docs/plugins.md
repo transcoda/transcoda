@@ -152,7 +152,7 @@ Discord's rate limit is handled by Transcoda: it waits and retries once, and a s
 
 ### Apprise
 
-Node: **Notify (Apprise)** (`apprise:notify`, a finish step). Sends a notification through an [Apprise API](https://github.com/caronc/apprise-api) server you run (the `caronc/apprise` container), so one step reaches Telegram, email, Gotify, Pushover, Slack, Matrix and the many other services [Apprise](https://github.com/caronc/apprise) supports. Transcoda talks only to that server; Apprise does the rest. The plugin is new: it is in the catalog from its first release, apprise 1.0.0, which is not out yet.
+Node: **Notify (Apprise)** (`apprise:notify`, a finish step). Sends a notification through an [Apprise API](https://github.com/caronc/apprise-api) server you run (the `caronc/apprise` container), so one step reaches Telegram, email, Gotify, Pushover, Slack, Matrix and the many other services [Apprise](https://github.com/caronc/apprise) supports. Transcoda talks only to that server; Apprise does the rest. The plugin is new: it is in the catalog from the next plugins release (its first, apprise 1.0.0), which is not out yet.
 
 | Setting | What it is |
 | --- | --- |

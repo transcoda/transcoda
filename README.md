@@ -32,7 +32,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 - **Safe by default.** Every file is rewritten at most once. The result is checked (duration, streams, a decode test) before it replaces the original, the original goes to a recycle folder, and a crash halfway through never leaves a broken file behind. Add an Approval step and nothing is replaced until you approve the result on the job page.
 - **Uses your GPU.** NVIDIA (NVENC) and Intel (Quick Sync) encoders are detected and used automatically, with a software fallback if a hardware encode fails.
 - **Smaller pictures, cleaned up.** Encode video can scale 4K down to 1080p (never up), deinterlace interlaced video and crop black bars, found on its own or set by hand ([details](docs/encode-video.md)).
-- **Watch it work.** The Jobs page shows what's running, how much space you've saved each day and how busy the encoder is. Each job draws the path the file took through the workflow.
+- **Watch it work.** The Jobs page shows what's running, how much space you've saved each day and how busy the encoder is. Each job draws the path the file took through the workflow, and you can step through it node by node to see what each one got, decided and passed on.
 - **Titles and posters.** The Jobs list shows each show or movie by its title, with a poster, read from the `.nfo` and `poster.jpg` files next to the file; without them it works the title out from the file name.
 - **Works with your stack.** Official plugins for Sonarr, Radarr, Jellyfin, Bazarr, Seerr, TMDB, ntfy and Discord: branch on a show's original language, rescan after a file changes, get a push when a job is done. Plugins are signed and run sandboxed. [More plugins →](https://github.com/transcoda/transcoda-plugins)
 - **Automate it.** New files in a library are queued on their own: Transcoda watches the folder and checks it every 15 minutes (a network share that another machine writes to sends no notice, so it waits for that check). Scan a library in one click, let the queue run only in the hours you choose, or start a workflow from a webhook. A REST API (`/api/v1`, OpenAPI at `/api/openapi.json`) and an [MCP server](docs/mcp.md) let scripts and AI assistants check jobs and build workflows; activating a workflow always stays with a person.
@@ -50,8 +50,8 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 | Detects damaged source files | ✅ | ✅ | ❌ | ➖ |
 | GPU encoding | NVIDIA, Intel · AMD [planned](https://github.com/transcoda/transcoda/issues/233) | NVIDIA, Intel, AMD, Apple | NVIDIA, Intel, VA-API | NVIDIA, Intel, AMD, Apple |
 | Several machines share the work | ❌ [planned](https://github.com/transcoda/transcoda/issues/239) | ✅ 5 free | ✅ 3 free | 💲 paid |
-| Media servers | Jellyfin · Plex, Emby [planned](https://github.com/transcoda/transcoda/issues/313) | Plex | Jellyfin, Plex | Jellyfin, Plex, Emby |
-| Notifications | Discord, ntfy, webhook · Apprise [plugin, from its first release](docs/plugins.md#apprise) (not out yet) | Apprise, webhook; Discord paid | Discord, Pushbullet | Apprise, Discord, email, Telegram, … |
+| Media servers | Jellyfin · Plex, Emby: [plugins](https://github.com/transcoda/transcoda-plugins), from the next plugins release | Plex | Jellyfin, Plex | Jellyfin, Plex, Emby |
+| Notifications | Discord, ntfy, webhook · Apprise: [plugin](docs/plugins.md#apprise), from the next plugins release | Apprise, webhook; Discord paid | Discord, Pushbullet | Apprise, Discord, email, Telegram, … |
 | Plugins signed and sandboxed | ✅ | not documented | not documented | not documented |
 | Prometheus metrics | ✅ | ❌ | ❌ | not documented |
 | REST API · MCP server for AI assistants | ✅ · ✅ | ✅ · community | ✅ · ❌ | ✅ · ❌ |

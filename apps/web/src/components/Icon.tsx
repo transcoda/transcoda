@@ -1,6 +1,6 @@
 // Stroke icons, copied from the design handoff screens where drawn (alert, chevron-down,
 // chevron-up, trash, play; bypass is lucide's skip-forward); info, check-circle, x-circle,
-// subworkflow, chevron-right, history, search, pencil and pause are not drawn there and follow
+// subworkflow, chevron-right, chevron-left, history, search, pencil and pause are not drawn there and follow
 // the same 24-unit stroke style.
 // Node icons (catalogue names: languages, star, ..., log-out, and the plugin nodes' download,
 // refresh, user, bell, file-type) and the kind icons (kind-trigger is
@@ -107,6 +107,7 @@ const PATHS = {
   /** Screen 05's "Collapse group". */
   'chevron-up': <path d="M6 15l6-6 6 6" />,
   'chevron-right': <path d="M9 6l6 6-6 6" />,
+  'chevron-left': <path d="M15 6l-6 6 6 6" />,
   undo: <path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 010 11H11" />,
   redo: <path d="M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 000 11H13" />,
   history: <path d="M4 12a8 8 0 102.3-5.7M4 4v4h4M12 8v4l3 2" />,
