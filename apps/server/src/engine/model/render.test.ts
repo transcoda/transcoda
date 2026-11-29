@@ -536,9 +536,10 @@ describe('renderArgs: profiles', () => {
     expect(() => videoArgs('libx265', 'main10', null)).toThrow(
       new RenderError('profile main10 needs a pixel format'),
     );
-    expect(() => videoArgs('hevc_vaapi', 'main', 'nv12')).toThrow(
-      new RenderError('profile main is not supported by hevc_vaapi'),
+    expect(() => videoArgs('av1_vaapi', 'main', 'nv12')).toThrow(
+      new RenderError('profile main is not supported by av1_vaapi'),
     );
+    expect(() => videoArgs('hevc_vaapi', 'main10', 'nv12')).toThrow(RenderError);
     expect(() => videoArgs('h264_qsv', 'constrained-baseline', 'nv12')).toThrow(
       new RenderError('profile constrained-baseline is not supported by h264_qsv'),
     );
@@ -551,7 +552,10 @@ describe('renderArgs: profiles', () => {
 
 describe('renderArgs: video bitrate', () => {
   const src = probeOf([{ type: 'video', codec: 'h264' }]);
-  /** The rate-control and speed flags of a converted video stream (between encoder and pix_fmt). */
+  /**
+   * The rate-control and speed flags of a converted video stream (between the encoder and the
+   * pix_fmt, or VA-API's filter, which takes the place of the pix_fmt).
+   */
   const rateArgs = (encoder: string, quality: number | null, bitrateKbps: number | null) => {
     const model = withStream(modelFromProbe(src), 0, {
       mode: 'convert',
@@ -563,7 +567,8 @@ describe('renderArgs: video bitrate', () => {
       pixelFormat: 'yuv420p',
     });
     const args = streamArgs(renderArgs({ model, input: '/i', output: '/o.mkv' }));
-    return args.slice(args.indexOf('-c:0') + 2, args.indexOf('-pix_fmt:0'));
+    const end = args.includes('-pix_fmt:0') ? '-pix_fmt:0' : '-filter:0';
+    return args.slice(args.indexOf('-c:0') + 2, args.indexOf(end));
   };
 
   it('a target bitrate (no quality) renders each encoder in its bitrate mode', () => {
@@ -619,12 +624,13 @@ describe('renderArgs: video bitrate', () => {
       '-preset:0',
       'p5',
     ]);
-    // VAAPI tries QVBR for a quality with a bitrate (ICQ, then CQP, where the driver lacks it).
+    // VAAPI tries QVBR for a quality with a bitrate (then ICQ, then VBR under the cap: a target
+    // equal to the maxrate would pick CBR).
     expect(rateArgs('hevc_vaapi', 24, 4000)).toEqual([
       '-global_quality:0',
       '24',
       '-b:0',
-      '4000k',
+      '3999k',
       '-maxrate:0',
       '4000k',
     ]);

@@ -85,9 +85,10 @@ describe('renderArgs: video filters per encode path', () => {
     expect(after(args, '-pix_fmt:0')).toBe('nv12');
   });
 
-  it('VA-API (no device of its own): the CPU chain', () => {
+  it('VA-API decoding on the CPU: the CPU chain, then the upload (more in render.vaapi.test.ts)', () => {
     const args = render(encode('hevc_vaapi', 'nv12', ALL));
-    expect(after(args, '-filter:0')).toBe(CPU_CHAIN);
+    expect(after(args, '-filter:0')).toBe(`${CPU_CHAIN},format=nv12,hwupload`);
+    expect(args).not.toContain('-pix_fmt:0');
   });
 
   it('without filters nothing changes: no -filter, the vpp_qsv only converts', () => {
