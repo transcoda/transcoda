@@ -1,9 +1,11 @@
 // Subtitle files written next to the video (Extract subtitles to files): extracted from the source
 // into the temp dir while the Render works, staged beside the destination before a replace and
-// put in place after the write (docs/dev/engine.md, "Subtitle files written next to the video").
+// put in place after the write; when they are the only change, written next to the original with
+// the video left as it is (docs/dev/engine.md, "Subtitle files written next to the video").
 import { basename, dirname } from 'node:path';
-import type { JobRow } from '../../db/repos/jobs/jobs.ts';
-import { durableReplaceWrites } from '../files/replace.ts';
+import { fingerprintKey } from '../../db/repos/files.ts';
+import { findJob, type JobRow } from '../../db/repos/jobs/jobs.ts';
+import { durableReplaceWrites, fingerprintFromStats } from '../files/replace.ts';
 import { recycleFile } from '../files/sidecar-recycle.ts';
 import {
   dropStaged,
@@ -16,7 +18,17 @@ import { isPlainFileName, sidecarExtractArgs, sidecarTempPath } from '../model/m
 import type { JobControl } from '../queue/scheduler.ts';
 import type { PipelineCore } from './core.ts';
 import { coverTimeoutMs } from './encode.ts';
-import { type End, fail, final, message, type Prepared, retryable } from './types.ts';
+import { replaceTarget } from './output.ts';
+import {
+  type End,
+  type Failure,
+  fail,
+  final,
+  message,
+  type Prepared,
+  retryable,
+  Stop,
+} from './types.ts';
 
 /** The files the model writes, with where each was extracted to. */
 function filesOf(p: Prepared): SidecarToWrite[] {
@@ -146,29 +158,33 @@ export async function installAfterReplace(
 /**
  * After a move or copy: the files are written next to the destination (staged, then put in
  * place). A file already there is always kept: a move or copy never writes over a file. The
- * original is untouched, so every failure is a problem, never a lost track.
+ * original is untouched, so every failure is a problem, never a lost track. `written` counts the
+ * files put in place.
  */
 export async function writeAfterMoveCopy(
   core: PipelineCore,
   job: JobRow,
   p: Prepared,
   dest: string,
-): Promise<string[]> {
+): Promise<{ written: number; problems: string[] }> {
   if (job.dryRun) throw new Error('a subtitle file reached a dry run');
   const files = filesOf(p);
-  if (files.length === 0) return [];
+  if (files.length === 0) return { written: 0, problems: [] };
   let staged: StagedSidecar[];
   try {
     staged = await stageSidecars(core.deps.fs, stageInput(core, job, dest, files));
   } catch (err) {
-    return [`the subtitle files could not be copied next to ${dest}: ${message(err)}`];
+    return {
+      written: 0,
+      problems: [`the subtitle files could not be copied next to ${dest}: ${message(err)}`],
+    };
   }
   const result = await installSidecars(core.deps.fs, staged, {
     recycle: null,
     log: core.deps.log,
   });
   p.warnings.push(...result.notes);
-  return result.problems;
+  return { written: result.written.length, problems: result.problems };
 }
 
 function stageInput(core: PipelineCore, job: JobRow, video: string, files: SidecarToWrite[]) {
@@ -180,4 +196,90 @@ function stageInput(core: PipelineCore, job: JobRow, video: string, files: Sidec
     owner:
       config.puid !== null && config.pgid !== null ? { uid: config.puid, gid: config.pgid } : null,
   };
+}
+
+/** The job's reason when only subtitle files were written: what was written, and the video kept. */
+export function sidecarsOnlyNote(written: number, mode: 'kept' | 'moved' | 'copied'): string {
+  const files = `${written} subtitle file${written === 1 ? '' : 's'}`;
+  if (mode === 'kept') return `wrote ${files} next to the video; the video was kept as it is`;
+  return `${mode === 'moved' ? 'moved' : 'copied'} the video as it is, with ${files} next to it`;
+}
+
+/** The total size of the extracted files in the temp dir: what an Approval step parks. */
+export async function extractedBytes(core: PipelineCore, p: Prepared): Promise<number> {
+  let total = 0;
+  for (const f of filesOf(p)) total += (await core.deps.fs.stat(f.from)).size;
+  return total;
+}
+
+/**
+ * Replace original when the subtitle files are the only change: the video is not replaced. The
+ * files are staged beside the original and put in place as after a replace (a file already there
+ * is kept, or with `replace` moved to the Replace step's recycle folder first). The original must
+ * still be the file the files were extracted from: a change requeues the job once, as a replace
+ * does, then fails it. Staging that fails writes nothing (retried once). After the install the
+ * job has written: `written` counts the files put in place, `problems` the ones that were not.
+ */
+export async function writeBesideOriginal(
+  core: PipelineCore,
+  job: JobRow,
+  ctl: JobControl,
+  p: Prepared,
+  actionFolder: string | null,
+): Promise<
+  | { kind: 'done'; written: number; problems: string[] }
+  | { kind: 'requeue'; reason: string; requeues: number }
+  | { kind: 'failure'; failure: Failure }
+> {
+  if (job.dryRun) throw new Error('a subtitle file reached a dry run');
+  const { db, fs, log, now } = core.deps;
+  const target = await replaceTarget(core, ctl, p, actionFolder);
+  if (target.kind === 'failure') return target;
+  let same: boolean;
+  try {
+    same = fingerprintKey(fingerprintFromStats(await fs.stat(p.realPath))) === fingerprintKey(p.fp);
+  } catch {
+    same = false;
+  }
+  if (!same) {
+    const fresh = findJob(db, job.id) ?? job;
+    if (fresh.requeues < 1) {
+      return {
+        kind: 'requeue',
+        reason: 'file changed during processing',
+        requeues: fresh.requeues + 1,
+      };
+    }
+    return { kind: 'failure', failure: final('source_changed', 'file changed during processing') };
+  }
+  let staged: StagedSidecar[];
+  try {
+    staged = await stageSidecars(fs, stageInput(core, job, p.realPath, filesOf(p)));
+  } catch (err) {
+    return {
+      kind: 'failure',
+      failure: retryable(
+        'replace',
+        `replace: the subtitle files could not be copied: ${message(err)}`,
+      ),
+    };
+  }
+  // Nothing is in place yet: a stop now leaves the library as it was.
+  if (ctl.signal.aborted) {
+    await dropStaged(fs, staged);
+    throw new Stop();
+  }
+  const recycleTarget = {
+    jobId: job.id,
+    libraryId: target.libraryId,
+    libraryRoot: target.root,
+    recycleFolder: target.recycleFolder,
+  };
+  const recordRecycled = durableReplaceWrites(db, job.id, now, log).recordRecycled;
+  const result = await installSidecars(fs, staged, {
+    recycle: (path) => recycleFile(recycleTarget, { fs, recordRecycled, now, log }, path),
+    log,
+  });
+  p.warnings.push(...result.notes);
+  return { kind: 'done', written: result.written.length, problems: result.problems };
 }

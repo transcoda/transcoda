@@ -211,9 +211,25 @@ function moves(model: BuildModel): Map<number, number> {
  * position are not (it is always copied).
  */
 export function isIdentity(model: BuildModel, probe: ProbeResult): boolean {
+  // Subtitle files to write are a change, even when the video itself stays as it is.
+  return (model.sidecarOutputs ?? []).length === 0 && sameVideo(model, probe);
+}
+
+/**
+ * True when the model's only change is writing subtitle files next to the video: the video itself
+ * would come out as it is ({@link isIdentity} without the files). Such a job extracts the files
+ * from the source and leaves the video alone: no remux, no replace (docs/dev/engine.md, "Subtitle
+ * files written next to the video").
+ */
+export function writesOnlySidecars(model: BuildModel, probe: ProbeResult): boolean {
+  return (model.sidecarOutputs ?? []).length > 0 && sameVideo(model, probe);
+}
+
+/** {@link isIdentity}, leaving the subtitle files to write out of it. */
+function sameVideo(model: BuildModel, probe: ProbeResult): boolean {
   if (model.container !== probe.container) return false;
-  // Subtitle files to write are a change: they are written with the file.
-  if ((model.sidecarOutputs ?? []).length > 0) return false;
+  // A track embedded from a file next to the video is an addition, whatever its index.
+  if (kept(model).some(isExtraStream)) return false;
   const plans = new Map(model.streams.map((s) => [s.sourceIndex, s]));
   for (const p of probe.streams) {
     const s = plans.get(p.index);

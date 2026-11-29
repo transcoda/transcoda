@@ -5,6 +5,7 @@ import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path
 import type { FinishAction } from '@transcoda/sdk';
 import { type FailureCode, RENDER_DONE_PORT } from '@transcoda/shared';
 import { durably } from '../../db/open.ts';
+import { fingerprintKey } from '../../db/repos/files.ts';
 import { findJob, type JobRow, updateJob } from '../../db/repos/jobs/jobs.ts';
 import { ClobberRefused, errorCode, renameNoClobber } from '../../platform/fs-ops.ts';
 import { toVerifyProgress, type VerifyProgress } from '../encode/progress.ts';
@@ -13,6 +14,7 @@ import { defaultRecycleFolder } from '../files/recycle.ts';
 // Two functions are named replaceOriginal: the finish node (nodes/core/finish.ts) and this one.
 import {
   durableReplaceWrites,
+  fingerprintFromStats,
   pollForSpace,
   replaceOriginal as replaceOriginalFile,
   spaceWaitText,
@@ -138,28 +140,21 @@ export async function recycleSidecarsAfterReplace(
   );
 }
 
-export async function replace(
+/**
+ * Where a write next to the original goes: the file and its library root as realpaths, resolved
+ * again right before it, and the recycle folder of the Replace step (its own folder inside the
+ * root, else the library's). A failure when the file moved or a folder is not allowed.
+ */
+export async function replaceTarget(
   core: PipelineCore,
-  job: JobRow,
   ctl: JobControl,
   p: Prepared,
   actionFolder: string | null,
 ): Promise<
-  | {
-      kind: 'done';
-      job: JobRow;
-      replacedTo: 'recycle';
-      /** The recycle folder the replace used (sidecars follow the original there). */
-      recycleFolder: string;
-      libraryRoot: string;
-      lateCancel: boolean;
-      problem: string | null;
-    }
-  | { kind: 'requeue'; reason: string; requeues: number }
+  | { kind: 'target'; root: string; recycleFolder: string; libraryId: string }
   | { kind: 'failure'; failure: Failure }
 > {
-  if (job.dryRun) throw new Error('a replace step reached a dry run');
-  const { db, fs, config } = core.deps;
+  const { db, fs } = core.deps;
   const failure = (reason: string, code: FailureCode = 'replace') => ({
     kind: 'failure' as const,
     failure: final(code, reason),
@@ -188,6 +183,38 @@ export async function replace(
     const folder = check.library.recycleFolder ?? defaultRecycleFolder(root);
     recycleFolder = isAbsolute(folder) ? folder : resolve(root, folder);
   }
+  return { kind: 'target', root, recycleFolder, libraryId: check.library.id };
+}
+
+export async function replace(
+  core: PipelineCore,
+  job: JobRow,
+  ctl: JobControl,
+  p: Prepared,
+  actionFolder: string | null,
+): Promise<
+  | {
+      kind: 'done';
+      job: JobRow;
+      replacedTo: 'recycle';
+      /** The recycle folder the replace used (sidecars follow the original there). */
+      recycleFolder: string;
+      libraryRoot: string;
+      lateCancel: boolean;
+      problem: string | null;
+    }
+  | { kind: 'requeue'; reason: string; requeues: number }
+  | { kind: 'failure'; failure: Failure }
+> {
+  if (job.dryRun) throw new Error('a replace step reached a dry run');
+  const { db, fs, config } = core.deps;
+  const failure = (reason: string, code: FailureCode = 'replace') => ({
+    kind: 'failure' as const,
+    failure: final(code, reason),
+  });
+  const target = await replaceTarget(core, ctl, p, actionFolder);
+  if (target.kind === 'failure') return target;
+  const { root, recycleFolder, libraryId } = target;
   job = core.update(job, ctl, { state: 'replacing', progress: null });
   const result = await replaceOriginalFile(
     {
@@ -200,7 +227,7 @@ export async function replace(
         config.puid !== null && config.pgid !== null
           ? { uid: config.puid, gid: config.pgid }
           : null,
-      libraryId: check.library.id,
+      libraryId,
       libraryRoot: root,
     },
     {
@@ -288,7 +315,9 @@ export async function replace(
 /**
  * Copies (or moves) the output to `outputRoot/<path relative to the library root>` through a
  * tmp beside the destination and a no-clobber rename. Abort-aware: a cancel or shutdown while
- * it writes removes the tmp and throws Stop.
+ * it writes removes the tmp and throws Stop. A job that only writes subtitle files has no output:
+ * the original is copied as it is (with its own extension), for a move too, and it must still be
+ * the file the job read, before and after the copy.
  */
 export async function moveCopy(
   core: PipelineCore,
@@ -305,9 +334,10 @@ export async function moveCopy(
   if (!allowed.some((r) => isWithin(root, r))) {
     return final('replace', `move-copy: ${action.outputRoot} is not a configured output root`);
   }
+  const from = p.sidecarsOnly ? p.realPath : p.outputPath;
   const rel = relative(p.library.path, p.realPath);
   const stem = rel.slice(0, rel.length - extname(rel).length);
-  const dest = join(root, `${stem}${extname(p.outputPath)}`);
+  const dest = join(root, `${stem}${extname(from)}`);
   if (!isWithin(dest, root)) return final('replace', `move-copy: ${dest} is outside ${root}`);
   const tmp = join(dirname(dest), `.transcoda-${job.id}.tmp`);
   /** Removes the tmp; returns the error text when it could not. */
@@ -323,7 +353,12 @@ export async function moveCopy(
   try {
     await fs.mkdir(dirname(dest));
     if (await fs.exists(dest)) return final('replace', `move-copy: ${dest} already exists`);
-    await fs.copyFile(p.outputPath, tmp);
+    if (p.sidecarsOnly && !(await isSource(core, p))) return sourceChanged();
+    await fs.copyFile(from, tmp);
+    if (p.sidecarsOnly && !(await isSource(core, p))) {
+      await dropTmp();
+      return sourceChanged();
+    }
     if (ctl.signal.aborted) {
       const left = await dropTmp();
       if (left) p.warnings.push(`move-copy${left}`);
@@ -346,7 +381,8 @@ export async function moveCopy(
   }
   state.dest = dest;
   state.mode = action.mode === 'move' ? 'moved' : 'copied';
-  if (action.mode === 'move') {
+  // The original is never moved: a move takes the job's output out of the temp dir.
+  if (action.mode === 'move' && !p.sidecarsOnly) {
     try {
       await fs.unlink(p.outputPath);
     } catch (err) {
@@ -357,3 +393,16 @@ export async function moveCopy(
   }
   return null;
 }
+
+/** The original is still the file the job read (its fingerprint); false when it changed or is gone. */
+async function isSource(core: PipelineCore, p: Prepared): Promise<boolean> {
+  try {
+    const now = fingerprintFromStats(await core.deps.fs.stat(p.realPath));
+    return fingerprintKey(now) === fingerprintKey(p.fp);
+  } catch {
+    return false;
+  }
+}
+
+/** The original changed while the job ran: nothing was written, and the job is not retried. */
+const sourceChanged = (): Failure => final('source_changed', 'file changed during processing');

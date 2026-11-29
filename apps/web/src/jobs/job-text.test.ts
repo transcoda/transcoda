@@ -5,6 +5,7 @@ import { fmtDate } from '../lib/time.ts';
 import { fx, job } from '../testing/fixtures/jobs.ts';
 import {
   activityLine,
+  approvalDetail,
   dependsOnSizeText,
   detailLine,
   estimateTag,
@@ -14,6 +15,7 @@ import {
   phoneLine,
   phoneRunningLine,
   reasonOf,
+  sidecarsOnlyText,
   stateWord,
   testEncodeLine,
   testEncodeOutcome,
@@ -447,6 +449,54 @@ describe('jobText', () => {
     expect(verdictOf({ state: 'failed', result: { sourceDamaged: true } })).toBe('failed');
   });
 
+  it('a job that only wrote subtitle files reads "Subtitles written", never "Replaced"', () => {
+    const reason = 'wrote 2 subtitle files next to the video; the video was kept as it is';
+    const subs = job({
+      ...fx.replaced,
+      reason,
+      result: {
+        outcome: 'done',
+        beforeBytes: 1000,
+        afterBytes: 1000,
+        replacedTo: null,
+        sourceDamaged: false,
+        sidecarsOnly: true,
+      },
+    });
+    expect(verdictOf(subs)).toBe('sidecars');
+    expect(stateWord(subs)).toBe('Subtitles written');
+    expect(detailLine(subs)).toBe(
+      'Wrote 2 subtitle files next to the video; the video was kept as it is',
+    );
+    expect(phoneLine(subs)).toBe('Subtitles written · wrote 2 subtitle files next to the video');
+    // A problem after the write still needs attention.
+    expect(verdictOf({ ...subs, problems: ['subtitle file a.en.srt could not be written'] })).toBe(
+      'attention',
+    );
+    // A dry run would write them: it never says it would replace.
+    const dry = job({
+      ...subs,
+      state: 'dry_run',
+      dryRun: true,
+      reason: null,
+      result: { ...(subs.result as NonNullable<typeof subs.result>), outcome: 'dry_run' },
+    });
+    expect(verdictOf(dry)).toBe('dry');
+    expect(stateWord(dry)).toBe('Would write subtitles');
+    // Waiting for approval: the parked files, not a size change of the video.
+    expect(
+      approvalDetail({
+        parkedAt: '2026-01-01T00:00:00.000Z',
+        expiresAt: '2026-01-08T00:00:00.000Z',
+        beforeBytes: 1_000_000,
+        afterBytes: 2000,
+        sidecarsOnly: true,
+      }),
+    ).toBe(
+      `Subtitle files (2.00 kB) · the video is kept as it is · rejected on ${fmtDate('2026-01-08T00:00:00.000Z')} without an answer`,
+    );
+  });
+
   describe('a planned job waiting for a lane (state building, lane set)', () => {
     const waiting = job({ state: 'building', lane: 'encode' });
 
@@ -517,6 +567,15 @@ describe('dry-run estimate', () => {
 
   it('estimateTag is null without an estimate, without a before size, outside a dry run, and for a dry run that would not rewrite', () => {
     expect(estimateTag(dryWith({ estimatedBytes: null }))).toBeNull();
+    const subs = {
+      outcome: 'dry_run',
+      beforeBytes: 1000,
+      afterBytes: null,
+      replacedTo: null,
+      sourceDamaged: false,
+      sidecarsOnly: true,
+    } as const;
+    expect(estimateTag(dryWith({ estimatedBytes: 1000, result: subs }))).toBeNull();
     expect(estimateTag(dryWith({ estimatedBytes: 600, result: null }))).toBeNull();
     expect(
       estimateTag(
@@ -589,6 +648,28 @@ describe('a dry run its size gate decides (#41)', () => {
     expect(
       dependsOnSizeText('Size gate: decides after encoding: keep if it saves less than 25%'),
     ).toBe('Size gate: decides after encoding: keep if it saves less than 25%');
+  });
+});
+
+describe('the canvas words of a job that only writes subtitle files', () => {
+  it('the write steps keep the video, in the plan, dry-run and finished tense', () => {
+    const replace = 'replace the original (recycle folder: library default)';
+    expect(sidecarsOnlyText(replace, 'plan')).toBe(
+      'write the subtitle files next to the video; the video is kept as it is',
+    );
+    expect(sidecarsOnlyText(replace, 'would')).toBe(
+      'would write the subtitle files next to the video; the video is kept as it is',
+    );
+    expect(sidecarsOnlyText(replace, 'did')).toBe(
+      'wrote the subtitle files next to the video; the video is kept as it is',
+    );
+    expect(sidecarsOnlyText('move the result to /out', 'did')).toBe(
+      'moved the video as it is to /out, with its subtitle files',
+    );
+    expect(sidecarsOnlyText('copy the result to /out', 'would')).toBe(
+      'would copy the video as it is to /out, with its subtitle files',
+    );
+    expect(sidecarsOnlyText('notify webhook (POST)', 'did')).toBeNull();
   });
 });
 

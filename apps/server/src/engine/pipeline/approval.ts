@@ -257,7 +257,9 @@ export async function awaitApproval(
       ? `rejected by ${answer.by}`
       : `not approved within ${daysText(action.expireAfterDays)}`;
   const extra = await takeRejected(core, job, ctl, p, gate, action, why, afterBytes);
-  return { kind: 'end', end: await core.keepOriginal(job, ctl, p, why, extra, afterBytes) };
+  // The video of a job that only writes subtitle files is the original: its size is the result's.
+  const keptBytes = p.sidecarsOnly ? p.fp.sizeBytes : afterBytes;
+  return { kind: 'end', end: await core.keepOriginal(job, ctl, p, why, extra, keptBytes) };
 }
 
 /**

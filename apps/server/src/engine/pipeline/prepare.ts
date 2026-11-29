@@ -40,6 +40,9 @@ import {
   renderCommandLine,
   retarget,
   shownSize,
+  sidecarExtractArgs,
+  sidecarTempPath,
+  writesOnlySidecars,
 } from '../model/model.ts';
 import type { ExecuteOutcome, JobControl, SlotFit } from '../queue/scheduler.ts';
 import { confirmSourceDamage } from '../verify/verify.ts';
@@ -66,7 +69,7 @@ import {
   sizeGateDecides,
   slotFitOf,
 } from './plan.ts';
-import { gateFindings, traceFinish, traceGate } from './trace.ts';
+import { gateFindings, traceFinish, traceGate, traceGateSidecarsOnly } from './trace.ts';
 import { trackChangesFor } from './track-changes.ts';
 import {
   fileStatsOf,
@@ -246,16 +249,21 @@ export async function runPrepare(
   if (built.sourceDamagedAt !== null) {
     return sourceDamagedAtCheck(core, job, ctl, { fp, realPath, probe, model: built.model }, built);
   }
-  const { model, actions, gates, damaged } = built;
+  const { model, actions, gates } = built;
   // A picture a node set to convert is copied (see copyPictures).
   const pictureNotes = copyPictures(model, probe);
   // A size gate that writes track changes starts from the plan as built, before the flags below.
   const asBuilt = structuredClone(model);
+  // Only subtitle files to write: the video is kept as it is, never remuxed (no Render runs), so
+  // nothing can find the source damaged and the Damaged side never runs.
+  const sidecarsOnly = writesOnlySidecars(model, probe);
+  const damaged = sidecarsOnly ? null : built.damaged;
   // Default flags as the output will have them (verify compares them strictly); a model that
-  // writes nothing is left as it is.
-  const defaultNotes = isIdentity(model, probe)
-    ? new Map<StreamPlan, string>()
-    : normalizeDefaults(model, probe);
+  // writes nothing, or only subtitle files, is left as it is.
+  const defaultNotes =
+    isIdentity(model, probe) || sidecarsOnly
+      ? new Map<StreamPlan, string>()
+      : normalizeDefaults(model, probe);
   // A stream with both notes keeps both.
   for (const [s, note] of pictureNotes) {
     const other = defaultNotes.get(s);
@@ -263,7 +271,10 @@ export async function runPrepare(
   }
   const originalLanguage = originalLanguageOf(decided);
   const plan = planOf(model, probe, originalLanguage, defaultNotes);
-  const estimatedBytes = estimateBytes(db, job.workflowId, fp.sizeBytes);
+  // The video of a job that only writes subtitle files stays as it is: its size is the estimate.
+  const estimatedBytes = sidecarsOnly
+    ? fp.sizeBytes
+    : estimateBytes(db, job.workflowId, fp.sizeBytes);
   const base = { fp, plan, estimatedBytes };
 
   if (!plan.rewrite) {
@@ -296,17 +307,25 @@ export async function runPrepare(
   }
   let args: string[];
   try {
-    args = [
-      ...PASS_LOG_ARGS,
-      ...renderArgs({
-        model,
-        input: realPath,
-        output: outputPath,
-        coverFiles,
-        extraInputFiles,
-        ...core.renderDevice(),
-      }),
-    ];
+    // Only subtitle files to write: the one ffmpeg run is their extraction, which is what the job
+    // shows as its command (pipeline/sidecars.ts runs it).
+    args = sidecarsOnly
+      ? sidecarExtractArgs(
+          realPath,
+          model.sidecarOutputs ?? [],
+          (model.sidecarOutputs ?? []).map((out, n) => sidecarTempPath(tempDir, n, out)),
+        )
+      : [
+          ...PASS_LOG_ARGS,
+          ...renderArgs({
+            model,
+            input: realPath,
+            output: outputPath,
+            coverFiles,
+            extraInputFiles,
+            ...core.renderDevice(),
+          }),
+        ];
   } catch (err) {
     if (!(err instanceof RenderError)) throw err;
     core.finish(job, ctl, 'failed', { code: 'encode', reason: `render: ${err.message}` }, base);
@@ -329,12 +348,15 @@ export async function runPrepare(
     // says so (the web shows both as possible). A gate before the write makes the outcome
     // "depends on size" (#41), recorded in the plan.
     const tracksWritable = trackChangesFor(asBuilt, probe) !== null;
-    const decides = sizeGateDecides(actions, tracksWritable);
+    // Nothing is encoded when only subtitle files are written: no gate has a size to decide on.
+    const decides = sidecarsOnly ? null : sizeGateDecides(actions, tracksWritable);
     const dryBase = decides ? { ...base, plan: { ...plan, dependsOnSize: decides } } : base;
     // A gate's own step, and a Render with a Damaged side, leave by no port: the result
     // decides, both branches are possible.
     const branching = new Set<string>();
-    if (gates.some((g) => g.elsePath.length > 0)) for (const g of gates) branching.add(g.nodeId);
+    if (!sidecarsOnly && gates.some((g) => g.elsePath.length > 0)) {
+      for (const g of gates) branching.add(g.nodeId);
+    }
     if (damaged !== null) branching.add(damaged.nodeId);
     if (branching.size > 0) {
       const pass = built.path.map((s) =>
@@ -367,6 +389,10 @@ export async function runPrepare(
     for (const g of gates) {
       const action = actions[g.actionIndex];
       const min = gateMinimum(action);
+      if (sidecarsOnly) {
+        traceGateSidecarsOnly(core, job, ctl, g.nodeId, min);
+        continue;
+      }
       const tracks = tracksWritable && action?.kind === 'size-gate' && action.belowMinimum;
       traceGate(core, job, ctl, g.nodeId, {
         port: null,
@@ -405,6 +431,7 @@ export async function runPrepare(
     damaged,
     renderNodeId: renderOnPath(loaded.graph, built.path),
     writes,
+    sidecarsOnly,
     walkPath: built.path.map(stepOf),
     plan,
     // Retarget and the software fallback keep the streams in order, so each note stays with
@@ -430,7 +457,14 @@ export async function runPrepare(
   };
   prepared.fit = reachableFit(core, prepared, slotFitOf(model, auto));
   // A result an Approval step could not park is not encoded: the job waits for room instead.
-  const held = holdForApprovalRoom(core, job, actions, fp.sizeBytes, estimatedBytes);
+  // Files alone park only the small subtitle files, never a copy of the video.
+  const held = holdForApprovalRoom(
+    core,
+    job,
+    actions,
+    fp.sizeBytes,
+    sidecarsOnly ? 0 : estimatedBytes,
+  );
   if (held !== null) return held;
   core.prepared.set(job.id, prepared);
   return { lane: laneFor(model, probe), fit: prepared.fit };

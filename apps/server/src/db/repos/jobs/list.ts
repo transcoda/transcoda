@@ -9,6 +9,7 @@ import {
   type StoredJobMedia,
 } from '@transcoda/shared';
 import type { Database } from '../../open.ts';
+import { SIDECARS_ONLY_SQL } from './prior-runs.ts';
 import {
   ACTIVE_SQL,
   type DbJob,
@@ -34,6 +35,8 @@ export interface JobListRow extends Omit<JobRow, 'media'> {
     replacedTo: 'recycle' | 'deleted' | null;
     /** The original was kept because the source is damaged ("Damaged source"). */
     sourceDamaged: boolean;
+    /** Only subtitle files were (or would be) written; the video is kept as it is. */
+    sidecarsOnly: boolean;
     /** A restore of the original is in effect (not undone). */
     restored: boolean;
   } | null;
@@ -56,6 +59,8 @@ export interface JobListApproval {
   expiresAt: string;
   beforeBytes: number;
   afterBytes: number;
+  /** Only subtitle files wait (`afterBytes` is their size); the video is kept as it is. */
+  sidecarsOnly: boolean;
 }
 
 interface DbJobList extends DbJob {
@@ -66,6 +71,7 @@ interface DbJobList extends DbJob {
   r_after_bytes: number | null;
   r_replaced_to: 'recycle' | 'deleted' | null;
   r_source_damaged: number | null;
+  r_sidecars_only: number | null;
   r_restored: number;
   r_problems_json: string | null;
   r_estimated_bytes: number | null;
@@ -75,6 +81,7 @@ interface DbJobList extends DbJob {
   a_expires_at: string | null;
   a_before_bytes: number | null;
   a_after_bytes: number | null;
+  a_sidecars_only: number | null;
 }
 
 export interface JobListFilter {
@@ -134,12 +141,14 @@ export const JOB_LIST_LIMIT = 200;
 const LIST_SELECT = `SELECT j.*, l.name AS library_name, w.name AS workflow_name,
     r.outcome AS r_outcome, r.before_bytes AS r_before_bytes, r.after_bytes AS r_after_bytes,
     r.replaced_to AS r_replaced_to, r.source_damaged AS r_source_damaged,
+    ${SIDECARS_ONLY_SQL('r')} AS r_sidecars_only,
     r.problems_json AS r_problems_json,
     r.estimated_bytes AS r_estimated_bytes, r.plan AS r_plan,
     EXISTS (SELECT 1 FROM restores x WHERE x.job_id = j.id AND x.undone_at IS NULL) AS r_restored,
     (SELECT source FROM runs WHERE runs.id = j.run_id) AS run_source,
     a.parked_at AS a_parked_at, a.expires_at AS a_expires_at,
-    a.before_bytes AS a_before_bytes, a.after_bytes AS a_after_bytes
+    a.before_bytes AS a_before_bytes, a.after_bytes AS a_after_bytes,
+    ${SIDECARS_ONLY_SQL('a')} AS a_sidecars_only
   FROM jobs j
   LEFT JOIN libraries l ON l.id = j.library_id
   LEFT JOIN workflows w ON w.id = j.workflow_id
@@ -165,6 +174,7 @@ const toListRow = (r: DbJobList): JobListRow => {
             afterBytes: r.r_after_bytes,
             replacedTo: r.r_replaced_to,
             sourceDamaged: r.r_source_damaged === 1,
+            sidecarsOnly: r.r_sidecars_only === 1,
             restored: r.r_restored === 1,
           },
     problems: r.r_problems_json === null ? [] : parseStringList(r.r_problems_json),
@@ -180,6 +190,7 @@ const toListRow = (r: DbJobList): JobListRow => {
             expiresAt: r.a_expires_at ?? r.a_parked_at,
             beforeBytes: r.a_before_bytes ?? 0,
             afterBytes: r.a_after_bytes ?? 0,
+            sidecarsOnly: r.a_sidecars_only === 1,
           },
   };
 };

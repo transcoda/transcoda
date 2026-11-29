@@ -1,5 +1,6 @@
 // The subtitle file nodes' step sentences on the job page: Embed subtitle files (files read next
-// to the video) and Extract subtitles to files (tracks written next to it).
+// to the video) and Extract subtitles to files (tracks written next to it), and the write steps of
+// a job whose only change is those files.
 import type { JsonValue, TraceChanges } from '@transcoda/shared';
 import type { Decision } from '../../editor/trace/trace-overlay.ts';
 
@@ -11,7 +12,7 @@ const strings = (v: JsonValue | undefined): string[] | null =>
   Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : null;
 
 /** "A", "A and B", "A, B and C". */
-function listAnd(items: string[]): string {
+export function listAnd(items: string[]): string {
   if (items.length <= 1) return items.join('');
   return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
@@ -59,4 +60,26 @@ export function extractSubtitles(
   const verb = past ? 'Wrote' : 'Writes';
   const tail = removed ? `, and ${past ? 'removed' : 'removes'} the tracks from the file` : '';
   return { sentence: `${verb} ${listAnd(files)} next to the video${tail}`, notes };
+}
+
+/**
+ * A write step (Replace original, Move or copy) of a job whose only change is writing subtitle
+ * files: the video is kept as it is. Replace original writes the files next to it; Move or copy
+ * copies the video as it is (a move too: the original is never taken away) with the files.
+ */
+export function sidecarsOnlyWrite(
+  type: string,
+  outputRoot: string,
+  ctx: { dryRun: boolean; final: boolean; past: boolean },
+): string {
+  if (type === 'core:move-copy') {
+    const how = ctx.dryRun ? 'Would copy' : ctx.past ? 'Copied' : 'Copies';
+    return `${how} the video as it is to ${outputRoot}, with the subtitle files next to it`;
+  }
+  if (ctx.dryRun) {
+    return 'Would write the subtitle files next to the video and keep the video as it is';
+  }
+  if (!ctx.final) return 'Writes the subtitle files next to the video once they are extracted';
+  if (ctx.past) return 'Wrote the subtitle files next to the video; the video was kept as it is';
+  return 'Writes the subtitle files next to the video and keeps the video as it is';
 }

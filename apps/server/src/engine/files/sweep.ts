@@ -7,7 +7,6 @@ import type { Database } from '../../db/open.ts';
 import {
   appendTrace,
   deleteApproval,
-  findApprovalResume,
   findJob,
   hasReplaceJournal,
   type JobRow,
@@ -32,6 +31,7 @@ import {
 } from '../../platform/fs-ops.ts';
 import type { Logger } from '../../platform/logger.ts';
 import { sameFingerprint } from './fingerprint.ts';
+import { parkedOutputProblem } from './parked-output.ts';
 import { recordRecycledRow } from './recycle.ts';
 import { fingerprintFromStats } from './replace.ts';
 import { rollBackRestore } from './restore.ts';
@@ -355,36 +355,6 @@ export const APPROVAL_RESTART_TRACE = 'the server restarted while waiting for ap
 export function approvalRestartReason(why: string | null): string {
   const what = why === null ? '' : ` and ${why}`;
   return `the server restarted while the result waited for approval${what}; the result was discarded and the original is untouched`;
-}
-
-/**
- * The parked output of `jobId` is there as it was parked: the snapshot names a file in the job's
- * own temp dir, a regular file (no symlink) of `afterBytes`. Else why not.
- */
-async function parkedOutputProblem(
-  db: Database,
-  fs: FsOps,
-  transcodeDir: string,
-  jobId: string,
-  afterBytes: number,
-): Promise<string | null> {
-  const resume = findApprovalResume(db, jobId);
-  if (resume === null) return 'nothing was kept to pick it up again';
-  const output = resume.outputPath;
-  const dir = join(transcodeDir, jobId);
-  if (typeof output !== 'string' || dirname(output) !== dir) {
-    return 'what was kept of it cannot be read';
-  }
-  let size: number;
-  try {
-    const st = await fs.lstat(output);
-    if (!st.isFile()) return 'the parked result is not a file';
-    size = st.size;
-  } catch (err) {
-    if (errorCode(err) === 'ENOENT') return 'the parked result is missing';
-    return `the parked result cannot be read: ${message(err)}`;
-  }
-  return size === afterBytes ? null : 'the parked result changed size';
 }
 
 /**

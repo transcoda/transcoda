@@ -27,7 +27,8 @@ export type Verdict =
   | 'cancelled'
   | 'already'
   | 'attention'
-  | 'damaged';
+  | 'damaged'
+  | 'sidecars';
 
 const VERDICT_OF: Record<JobState, Verdict> = {
   queued: 'queued',
@@ -51,15 +52,17 @@ const VERDICT_OF: Record<JobState, Verdict> = {
  * A job that finished `done` but left problems behind (a required plugin finish step failed, the
  * server stopped before the remaining steps) needs attention: the file was replaced, something
  * after it was not. A kept original whose source turned out damaged is "Damaged source", not a
- * plain kept original and never a failure.
+ * plain kept original and never a failure. A `done` job that only wrote subtitle files kept its
+ * video as it is: "Subtitles written", never "Replaced".
  */
 export function verdictOf(job: {
   state: JobState;
   problems?: readonly string[];
-  result?: { sourceDamaged?: boolean } | null;
+  result?: { sourceDamaged?: boolean; sidecarsOnly?: boolean | undefined } | null;
 }): Verdict {
   if (job.state === 'done' && (job.problems?.length ?? 0) > 0) return 'attention';
   if (job.state === 'kept_original' && job.result?.sourceDamaged === true) return 'damaged';
+  if (job.state === 'done' && job.result?.sidecarsOnly === true) return 'sidecars';
   return VERDICT_OF[job.state];
 }
 
@@ -76,6 +79,7 @@ export const VERDICT_WORD: Record<Verdict, string> = {
   already: 'Already processed',
   attention: 'Needs attention',
   damaged: 'Damaged source',
+  sidecars: 'Subtitles written',
 };
 
 export const PHASE_WORD: Record<RunningState, string> = {
@@ -133,7 +137,7 @@ export function stateWord(
   job: Pick<Job, 'state'> & {
     lane?: Job['lane'];
     problems?: readonly string[];
-    result?: { sourceDamaged?: boolean } | null;
+    result?: { sourceDamaged?: boolean; sidecarsOnly?: boolean | undefined } | null;
     dryRun?: boolean;
     dependsOnSize?: Job['dependsOnSize'];
     approval?: Job['approval'];
@@ -145,8 +149,15 @@ export function stateWord(
   const depends = dependsWord(job);
   if (depends) return depends;
   const verdict = verdictOf(job);
+  // A dry run that would only write subtitle files would not replace anything.
+  if (job.dryRun && verdict === 'dry' && job.result?.sidecarsOnly === true) {
+    return WOULD_WRITE_SUBTITLES;
+  }
   return (job.dryRun && WOULD_WORD[verdict]) || VERDICT_WORD[verdict];
 }
+
+/** A dry run's word when the job would only write subtitle files and keep the video. */
+export const WOULD_WRITE_SUBTITLES = 'Would write subtitles';
 
 /**
  * The size change a dry run estimates, as the real-run percent words it ("−34%"); null when there
@@ -173,6 +184,8 @@ export function estimateTag(
   if (job.dependsOnSize) return null;
   // The size gate would write the track changes alone: the encode's size is not what a run writes.
   if (writesTrackChangesOnly(job.reason)) return null;
+  // Only subtitle files would be written: the video keeps its size, nothing to estimate.
+  if (job.result?.sidecarsOnly) return null;
   const after = job.testEncode ? (job.result?.afterBytes ?? null) : job.estimatedBytes;
   return estimatePercent(job.result?.beforeBytes ?? null, after);
 }
@@ -284,6 +297,9 @@ export function testEncodeOutcome(
   if (tracks?.[1] && tracks[2]) {
     const detail = reEncodeWords(tracks[1], tracks[2]);
     if (detail !== null) return { word: 'Would write track changes', detail };
+  }
+  if (job.state === 'dry_run' && job.result?.sidecarsOnly) {
+    return { word: WOULD_WRITE_SUBTITLES, detail: 'the video is kept as it is' };
   }
   if (job.state === 'dry_run') {
     const before = job.result?.beforeBytes ?? null;
@@ -465,9 +481,14 @@ function verifyDetail(job: Job): string {
   return RUNNING_DETAIL.verifying;
 }
 
-/** A waiting result's line: its sizes, and when it is rejected without an answer. */
+/**
+ * A waiting result's line: its sizes, and when it is rejected without an answer. Only subtitle
+ * files waiting say so: the video is kept, so there is no size change to show.
+ */
 export function approvalDetail(a: NonNullable<Job['approval']>): string {
-  const sizes = `${fmtBytes(a.beforeBytes)} → ${fmtBytes(a.afterBytes)}, ${fmtSaving(a.beforeBytes, a.afterBytes)}`;
+  const sizes = a.sidecarsOnly
+    ? `Subtitle files (${fmtBytes(a.afterBytes)}) · the video is kept as it is`
+    : `${fmtBytes(a.beforeBytes)} → ${fmtBytes(a.afterBytes)}, ${fmtSaving(a.beforeBytes, a.afterBytes)}`;
   return `${sizes} · rejected on ${fmtDate(a.expiresAt)} without an answer`;
 }
 
@@ -587,6 +608,8 @@ export function detailLine(job: Job, opts: { queuePaused?: boolean; now?: Date }
       const first = job.problems[0];
       if (first !== undefined) return `done · needs attention: ${first}`;
       const r = job.result;
+      // Only subtitle files were written: the engine's reason says which, and that the video stayed.
+      if (r?.sidecarsOnly) return job.reason ? sentence(job.reason) : 'Video kept as it is';
       if (!r || r.beforeBytes === null || r.afterBytes === null) return 'Replaced';
       // A size gate that saved too little wrote the track changes alone: say so first.
       const tracks = writesTrackChangesOnly(job.reason) ? 'Track changes only · ' : '';
@@ -645,6 +668,23 @@ export function phoneRunningLine(job: Job): string {
  */
 export function wouldText(reason: string): string {
   return /^(replace|move|copy) /.test(reason) ? `would ${reason}` : reason;
+}
+
+/**
+ * A write step's reason on the canvas when the only change is writing subtitle files
+ * (`plan.sidecarsOnly`), in a plan's, a dry run's or a finished run's words: the video is kept as
+ * it is. Null for any other reason.
+ */
+export function sidecarsOnlyText(reason: string, tense: 'plan' | 'would' | 'did'): string | null {
+  const verb = (base: string, past: string) =>
+    tense === 'did' ? past : tense === 'would' ? `would ${base}` : base;
+  if (/^replace the original\b/.test(reason)) {
+    return `${verb('write', 'wrote')} the subtitle files next to the video; the video is kept as it is`;
+  }
+  const m = /^(move|copy) the result to (.+)$/.exec(reason);
+  if (!m?.[1] || !m[2]) return null;
+  const past = m[1] === 'move' ? 'moved' : 'copied';
+  return `${verb(m[1], past)} the video as it is to ${m[2]}, with its subtitle files`;
 }
 
 /** What a dry run its size gate decides says on its Replace original step (#41). */

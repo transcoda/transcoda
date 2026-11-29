@@ -18,6 +18,7 @@ import {
   outputOrder,
   resolveEncoder,
   streamsOf,
+  writesOnlySidecars,
 } from './model.ts';
 
 const probe = probeOf([
@@ -63,6 +64,30 @@ describe('modelFromProbe / isIdentity', () => {
     const reordered = withStream(withStream(model, 1, { order: 2 }), 2, { order: 1 });
     expect(isIdentity(reordered, probe)).toBe(false);
     expect(isIdentity({ ...model, container: 'mp4' }, probe)).toBe(false);
+  });
+
+  it('subtitle files to write are a change; with the video as it is they are the only one', () => {
+    const model = modelFromProbe(probe);
+    const files = {
+      ...model,
+      sidecarOutputs: [
+        {
+          sourceIndex: 3,
+          file: 'Example.en.forced.srt',
+          codec: 'copy' as const,
+          format: 'srt' as const,
+          ifExists: 'keep' as const,
+          label: { language: 'eng', forced: true, sdh: false, codec: 'subrip' },
+        },
+      ],
+    };
+    expect(isIdentity(files, probe)).toBe(false);
+    expect(writesOnlySidecars(files, probe)).toBe(true);
+    // Nothing to write, or another change besides the files: not files alone.
+    expect(writesOnlySidecars(model, probe)).toBe(false);
+    expect(writesOnlySidecars(withStream(files, 3, { keep: false }), probe)).toBe(false);
+    expect(writesOnlySidecars({ ...files, container: 'mp4' }, probe)).toBe(false);
+    expect(writesOnlySidecars(withStream(files, 0, { mode: 'convert' }), probe)).toBe(false);
   });
 
   it('a data stream (tmcd) is kept as copy and its mode is ignored by isIdentity; a .ts input maps to mkv and is not identity', () => {

@@ -295,7 +295,7 @@ export function jobReportText(r: JobReport): string {
   if (r.result) {
     const bytes = (n: number | null) => (n === null ? '?' : String(n));
     lines.push(
-      `Result: ${r.result.outcome}, ${bytes(r.result.beforeBytes)} → ${bytes(r.result.afterBytes)} bytes, ${r.result.replacedTo ?? 'nothing replaced'}${r.result.sourceDamaged ? ', source damaged' : ''}`,
+      `Result: ${r.result.outcome}, ${bytes(r.result.beforeBytes)} → ${bytes(r.result.afterBytes)} bytes, ${r.result.replacedTo ?? 'nothing replaced'}${r.result.sourceDamaged ? ', source damaged' : ''}${r.result.sidecarsOnly ? ', only subtitle files written (video kept as it is)' : ''}`,
     );
   }
   if (r.plan) {

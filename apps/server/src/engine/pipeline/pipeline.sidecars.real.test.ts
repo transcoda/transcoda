@@ -1,7 +1,8 @@
 // Extract subtitles to files with the real ffmpeg: the files are extracted from the source, put
 // next to the replaced file (an old one recycled), next to a move or copy, and never in a dry run.
+// When they are the only change, the video is left as it is: no remux, no replace.
 import { execFile } from 'node:child_process';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { JobPlan, JobState } from '@transcoda/shared';
@@ -186,12 +187,82 @@ describe.skipIf(!fixturesAvailable())('Extract subtitles to files with real ffmp
       node('xs', 'core:extract-subtitles', { languages: ['en'] }),
       node('mc', 'core:move-copy', { mode: 'copy', outputRoot: out }),
     ]);
-    expect([r.job?.state, r.job?.reason]).toEqual(['done', null]);
+    expect([r.job?.state, r.job?.reason]).toEqual([
+      'done',
+      'copied the video as it is, with 1 subtitle file next to it',
+    ]);
     expect((await readdir(join(out, 'Harbor Lights'))).sort()).toEqual([
       'Harbor Lights S01E04.en.srt',
       'Harbor Lights S01E04.mkv',
     ]);
+    // Only the files change: the copy is the original, byte for byte, not a remux.
+    expect(r.plan.sidecarsOnly).toBe(true);
+    expect(await readFile(join(out, 'Harbor Lights', 'Harbor Lights S01E04.mkv'))).toEqual(
+      await readFile(r.file),
+    );
     expect(await readdir(r.show)).toEqual(['Harbor Lights S01E04.mkv']);
+  }, 120_000);
+
+  it('files alone: written next to the original, which is left as it is and stays processed', async () => {
+    let before: Buffer | null = null;
+    const r = await run(
+      'only',
+      'no-default-sub.mkv',
+      'Harbor Lights S01E06',
+      [
+        node('xs', 'core:extract-subtitles', { ifExists: 'replace' }),
+        node('ro', 'core:replace-original'),
+      ],
+      {
+        before: async (dir) => {
+          await writeFile(join(dir, 'Harbor Lights S01E06.de.srt'), 'old German\n');
+          before = await readFile(join(dir, 'Harbor Lights S01E06.mkv'));
+        },
+      },
+    );
+    const st = await stat(r.file);
+    expect([r.job?.state, r.job?.reason]).toEqual([
+      'done',
+      'wrote 2 subtitle files next to the video; the video was kept as it is',
+    ]);
+    expect(r.plan.sidecarsOnly).toBe(true);
+    expect((await readdir(r.show)).sort()).toEqual([
+      'Harbor Lights S01E06.de.srt',
+      'Harbor Lights S01E06.en.srt',
+      'Harbor Lights S01E06.mkv',
+    ]);
+    expect(await readFile(join(r.show, 'Harbor Lights S01E06.en.srt'), 'utf8')).toMatch(
+      /^1\r?\n\d\d:\d\d:\d\d,\d{3} --> /,
+    );
+    // The video is the original, untouched: same bytes, both subtitle tracks still in it.
+    expect(await readFile(r.file)).toEqual(before);
+    expect(await codecs(r.file)).toEqual(['h264', 'aac', 'subrip', 'subrip']);
+    // Nothing was replaced: only the old German file went to the recycle folder.
+    const result = findJobResult(r.a.db, r.id);
+    expect(result).toMatchObject({ replacedTo: null, afterBytes: st.size, beforeBytes: st.size });
+    expect(listRecycled(r.a.db).map((x) => x.kind)).toEqual(['sidecar']);
+    expect(result?.command).toMatch(/ -map 0:2 -c:s copy -f srt /);
+    expect((await readdir(r.show)).some((f) => f.endsWith('.tmp'))).toBe(false);
+
+    // The file is the job's source and its output: the next run finds it processed.
+    const again = await r.a.deps.engine.queue.queue({
+      path: r.file,
+      workflowId: (findJob(r.a.db, r.id) as JobRow).workflowId,
+      dryRun: false,
+      force: false,
+      priority: 0,
+      createdBy: 'u',
+    });
+    if (again.kind !== 'queued') throw new Error(JSON.stringify(again));
+    const second = (again.jobs[0] as JobRow).id;
+    let job: JobRow | null = null;
+    for (let i = 0; i < 2400 && !(job && FINAL.includes(job.state)); i += 1) {
+      await new Promise((res) => setTimeout(res, 25));
+      job = findJob(r.a.db, second);
+      if (job?.state === 'already_processed') break;
+    }
+    expect(job?.state).toBe('already_processed');
+    expect(job?.reason).toMatch(/that job wrote its subtitle files next to this file/);
   }, 120_000);
 
   it('a dry run lists the files and writes none', async () => {
@@ -203,6 +274,7 @@ describe.skipIf(!fixturesAvailable())('Extract subtitles to files with real ffmp
       { dryRun: true },
     );
     expect(r.job?.state).toBe('dry_run');
+    expect(r.plan.sidecarsOnly).toBe(true);
     expect(r.plan.sidecars?.map((s) => [s.file, s.action, s.note])).toEqual([
       ['Harbor Lights S01E05.en.srt', 'extract', 'from subtitle #2'],
       ['Harbor Lights S01E05.de.srt', 'extract', 'from subtitle #3'],

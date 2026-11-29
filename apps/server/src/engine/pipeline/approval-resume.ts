@@ -9,6 +9,7 @@ import type { Fingerprint } from '../../db/repos/files.ts';
 import { findApprovalResume, type JobRow } from '../../db/repos/jobs/jobs.ts';
 import type { LibraryRow } from '../../db/repos/libraries.ts';
 import type { EngineFinishAction } from '../../nodes/core/approval.ts';
+import { writesOnlySidecars } from '../model/model.ts';
 import type { GateBranch } from '../walk/walk.ts';
 import type { PipelineCore } from './core.ts';
 import { type PlanNotes, replanFor } from './plan.ts';
@@ -178,6 +179,7 @@ export function preparedFromParked(core: PipelineCore, job: JobRow, parked: Park
     damaged: null,
     renderNodeId: parked.renderNodeId,
     writes: parked.writes,
+    sidecarsOnly: writesOnlySidecars(parked.model, parked.probe),
     walkPath: (job.walkPath ?? []).map(stepOf),
     plan: parked.plan,
     planNotes: parked.planNotes,

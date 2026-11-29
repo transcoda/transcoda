@@ -107,6 +107,12 @@ export interface Prepared {
   renderNodeId: string | null;
   /** The main path writes the result (a replace or move-copy); else it only renders. */
   writes: boolean;
+  /**
+   * The only change is writing subtitle files (`writesOnlySidecars`): nothing is encoded or
+   * verified, the files are extracted from the source, and the write steps leave the video as it
+   * is (a replace writes the files next to it, a move or copy copies the original as it is).
+   */
+  sidecarsOnly: boolean;
   /** The walk through `pass` as the build left it; a failing gate swaps the tail for its else. */
   walkPath: WalkStep[];
   plan: JobPlan;

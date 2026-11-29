@@ -49,6 +49,7 @@ import {
   detailLine,
   isWaitingForLane,
   percentOf,
+  sidecarsOnlyText,
   verdictOf,
   wouldText,
 } from '../job-text.ts';
@@ -255,15 +256,24 @@ function JobView({ id }: { id: string }) {
   // A dry run changed nothing: its write steps read "would replace the original" on the canvas,
   // never as done; one its size gate decides says the replace is conditional (#41). A real run
   // that wrote says it did ("replaced the original"), like its steps.
+  // Only subtitle files to write: the write steps keep the video as it is.
   const trace = useMemo(() => {
+    const own = data?.plan?.sidecarsOnly === true;
+    const side = (r: string, tense: 'plan' | 'would' | 'did') =>
+      own ? sidecarsOnlyText(r, tense) : null;
     if (!data?.dryRun) {
-      if (data?.state !== 'done') return data?.trace;
-      return data.trace.map((e) => ({ ...e, reason: didText(e.reason) }));
+      if (data?.state !== 'done') {
+        return own
+          ? data?.trace.map((e) => ({ ...e, reason: side(e.reason, 'plan') ?? e.reason }))
+          : data?.trace;
+      }
+      return data.trace.map((e) => ({ ...e, reason: side(e.reason, 'did') ?? didText(e.reason) }));
     }
     const depends = data.state === 'dry_run' && data.dependsOnSize != null;
     return data.trace.map((e) => ({
       ...e,
-      reason: depends ? dependsOnSizeText(e.reason) : wouldText(e.reason),
+      reason:
+        side(e.reason, 'would') ?? (depends ? dependsOnSizeText(e.reason) : wouldText(e.reason)),
     }));
   }, [data]);
   const source = useMemo<TraceSource | null>(
@@ -300,6 +310,7 @@ function JobView({ id }: { id: string }) {
             dependsOnSize: job.state === 'dry_run' && job.dependsOnSize != null,
             replacedTo: job.result?.replacedTo ?? null,
             sourceDamaged: job.result?.sourceDamaged === true,
+            sidecarsOnly: job.plan?.sidecarsOnly === true,
             nodeProblems: job.result?.nodeProblems ?? [],
             videoConversion: videoConversionOf(job.plan),
             damagedSide: job.graph

@@ -52,7 +52,8 @@ export function resultLines(job: Job): {
   if (job.dryRun) return null;
   if (job.state !== 'done' && job.state !== 'kept_original') return null;
   const r = job.result;
-  if (!r || r.restored) return null;
+  // Only subtitle files were written: the video kept its size; the detail line says what was.
+  if (!r || r.restored || r.sidecarsOnly) return null;
   const { beforeBytes: before, afterBytes: after } = r;
   if (before === null || after === null || !(before > 0)) return null;
   const diff = before - after;

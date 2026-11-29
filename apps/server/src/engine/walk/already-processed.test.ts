@@ -31,6 +31,8 @@ function result(o: {
   outputHash?: string | null;
   dryRun?: boolean;
   reason?: string;
+  /** The job only wrote subtitle files (its plan's `sidecarsOnly`). */
+  sidecarsOnly?: boolean;
 }): string {
   n += 1;
   const id = `j${n}`;
@@ -63,7 +65,9 @@ function result(o: {
     afterBytes: 600,
     estimatedBytes: null,
     command: null,
-    plan: null,
+    plan: o.sidecarsOnly
+      ? { container: { from: 'mkv', to: 'mkv' }, streams: [], rewrite: true, sidecarsOnly: true }
+      : null,
     replacedTo: null,
     logPath: null,
     warnings: [],
@@ -187,6 +191,13 @@ describe('already processed', () => {
       findings: { matched: 'source', evidence: 'fingerprint' },
     });
     expect(hashed).toBe(0);
+  });
+
+  it('yes for a file a job only wrote subtitle files next to: it says so, not "original"', async () => {
+    result({ fingerprint: FILE, output: FILE, sidecarsOnly: true });
+    expect((await ask(subject())).reason).toBe(
+      `done by Save space v3 on ${day} (it wrote subtitle files next to this file)`,
+    );
   });
 
   it('yes by content hash when no fingerprint matched: a copy of the output, or of a source', async () => {
