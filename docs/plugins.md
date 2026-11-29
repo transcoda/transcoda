@@ -231,6 +231,34 @@ After the rescan Bazarr lists the languages as embedded instead of as files, pro
 
 **Running the chain again.** **Get subtitles now** treats a language the video already holds as a track (with the same forced and SDH flags) as present, so a re-run on a file whose subtitles were embedded asks Bazarr for nothing.
 
+## Subtitle tracks as files next to the video
+
+**Extract subtitles to files** (`core:extract-subtitles`, a core node) is the opposite of Embed subtitle files. It writes subtitle tracks from inside the video as files next to it, named the way Jellyfin and Plex read them: `Example Show S01E03.en.srt`, `Example Show S01E03.de.forced.ass`, `Example Show S01E03.en.sdh.srt`. A track without a language gets no language in its name.
+
+| Setting | What it does |
+| --- | --- |
+| **languages** | Which languages to write (empty: all). |
+| **tracks** | All tracks, only forced, all but forced, or only the default track. |
+| **imageSubtitles** | Off by default. On: Blu-ray (PGS) tracks are written as `.sup` files too. |
+| **removeFromFile** | Off by default. On: the written tracks are removed from the video. |
+| **ifExists** | What to do when a file of that name is already there. **keep** (the default) leaves the file and also leaves the track in the video. **replace** moves the old file to the recycle folder first. |
+
+Formats:
+
+- SubRip, WebVTT and ASS tracks are written as they are (`.srt`, `.vtt`, `.ass`).
+- An mp4's `mov_text` tracks become `.srt`.
+- DVD (VobSub) and DVB subtitles cannot be written to a file. They stay in the video, and the trace says why.
+- Turning image subtitles into text (OCR) is planned ([#345](https://github.com/transcoda/transcoda/issues/345)).
+- When two tracks would get the same name (two English tracks, one a commentary), the first is written. The other stays in the video.
+
+*Library input → Extract subtitles to files → Replace original*
+
+- **When the files are written.** Nothing is written until the result is. Replace original writes the files next to the new file, and Move or copy writes them next to the copy. Move or copy never writes over a file that is already there.
+- **If the job does not write.** When a size gate keeps the original, or the job fails, no file is written and every track stays in the video.
+- **Before the replace.** The files are copied next to the video first, so a full disk fails the job before anything changes.
+- **Dry runs.** The dry-run plan lists each file under **Subtitle files** with the track it comes from. A dry run never writes one.
+- **Files alone change the video too.** A workflow that only writes files, with every track kept, still rewrites the video (without re-encoding) and recycles the original, because the files are written by the write step. Writing only the files is planned in [#350](https://github.com/transcoda/transcoda/issues/350).
+
 ## When the size gate keeps the original
 
 The **Size gate** asks "Saved at least n%?" and has two outputs. **Yes**: the result saves at least the minimum, and the finish steps wired to it run as usual (Replace original, then notifications). **No**: the result does not save enough, so the original is kept, the job ends **kept original**, and only the finish steps wired to **No** run. Only steps that write nothing may follow No (notifications, Sonarr, Radarr, Jellyfin and other plugin finish steps); Replace original and Move or copy cannot, and the editor says so. Several steps can hang off No (or Yes) at once; they run in phase order, like the steps after Replace original. Steps wired only to Yes are skipped on No and the other way round. The job's Decisions list says which branch was taken ("No, kept original: saved 2.9%, below 20%") and dims the other; a dry run cannot know and shows both as possible. Every two-way condition reads the same way: **Yes** and **No** on the node, "Yes: video is hevc" in the Decisions list. Under the names the stored port ids are still `pass` and `else`, so saved workflows, the API and plugin manifests are unchanged.

@@ -414,6 +414,7 @@ const ADVANCED_SETTINGS: Readonly<Record<string, readonly string[]>> = {
   ],
   'core:remux': ['subtitleConversion'],
   'core:embed-sidecar-subtitles': ['afterEmbed', 'skipExisting'],
+  'core:extract-subtitles': ['imageSubtitles', 'ifExists'],
   'core:notify-webhook': ['method'],
 };
 

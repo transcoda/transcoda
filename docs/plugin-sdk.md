@@ -172,6 +172,10 @@ A data node with one `data:*` output returns that port's value as `value`. With 
 
 Since SDK 1.6.0, `StreamPlan.loudness` (`{ integrated, truePeak, range }`: LUFS, dBTP, LU) marks a converted audio stream that core's `core:encode-audio` normalizes in two passes: the engine measures the source track first, then encodes with what it measured. A plugin build hook may read it (to see that a track is a normalized copy) or drop such a stream, but must not set it on a stream or change it: the walk fails the node with `plugin build hooks cannot change loudness normalization`. The field is optional, so plugins built against an earlier 1.x SDK stay compatible.
 
+## Subtitle files to write in the build model
+
+Since SDK 1.6.0, `BuildModel.sidecarOutputs` lists subtitle tracks of the source that core's `core:extract-subtitles` writes as files next to the video (`Example Show S01E03.en.forced.srt`): each names the source stream (`sourceIndex`), the file's name (`file`), how ffmpeg writes it (`codec`, `format`), what to do with a file already there (`ifExists`) and a `label` for the plan. A plugin build hook may read the list, but must not add, remove or change an entry: the walk fails the node with `plugin build hooks cannot change subtitle files to write`. A hook may still drop a subtitle stream; the file is extracted from the source either way. The field is optional, so plugins built against an earlier 1.x SDK stay compatible.
+
 ## Testing helpers (`@transcoda/sdk/testing`)
 
 - `fakePluginContext({ settings, responses, mappings, dryRun })`: a `ctx.plugin` whose `fetch` answers from a script (`match: { url: string | RegExp, method? }`, consumed in order); an unscripted call throws a `failed`-kind error. Its fetch errors are plain `Error`s with `name` and `kind`, not instances of the SDK classes, exactly as a bundle sees the host's, so `instanceof` misuse fails in your tests. It records `calls` and `logs`.
