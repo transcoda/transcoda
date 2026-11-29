@@ -75,7 +75,7 @@ The plugins repository's nightly uses the same two actions.
 
 ## Immutable releases
 
-GitHub's release immutability is on for this repository, `transcoda-plugins` and `.github`: once a release is published, its files and notes can't be changed and its tag can't be moved or deleted. So every workflow that makes a release attaches everything to a draft and publishes last, and none uses `gh release upload --clobber` or edits a published release.
+GitHub's release immutability is on for this repository, `transcoda-plugins` and `.github`: once a release is published, its files can't be changed or added to and its tag can't be moved or deleted (its title and notes stay editable). So every workflow that makes a release attaches everything to a draft and publishes last, and none uses `gh release upload --clobber` or edits a published release.
 
 - Here: `release.yml` creates the draft, `docker.yml` attaches the files and the digest and publishes it (above).
 - `transcoda-plugins`: its `release.yml` creates the release as a draft with all five files and then publishes it.

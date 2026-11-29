@@ -75,7 +75,10 @@ jobs:
         run: |
           set -eu
           # A re-run must not add a second draft for the same tag (docker.yml would pick either).
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          # Lists drafts too (this token can write); a failed lookup fails the step instead of
+          # reading as "no release".
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == env.TAG) | .id')"
+          if [ -n "$existing" ]; then
             echo "::error::a release for $TAG already exists"; exit 1
           fi
           flags=()

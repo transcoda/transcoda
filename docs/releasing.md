@@ -26,7 +26,7 @@ The plugin SDK (`packages/sdk`) and each official plugin in [transcoda-plugins](
 
 A pre-release tag (`v0.3.0-rc.1`) publishes only its own version tag, never `latest` or `0.3`.
 
-Every pushed image (releases and `main`) gets a signed build provenance and an SBOM attestation, stored in GHCR next to it; on a release tag the Docker workflow also attaches both to the GitHub Release (`transcoda-v<version>.sigstore.json`, the same provenance as `transcoda-v<version>.intoto.jsonl`, and `transcoda-v<version>.spdx.json`). The Docker workflow also adds the image's digest to the release notes, with the command that verifies it. All of this happens while the release is still a draft; GitHub Releases are immutable once published, so their files, notes and tag never change afterwards. How to check them is in [`SECURITY.md`](../SECURITY.md#verifying-the-image).
+Every pushed image (releases and `main`) gets a signed build provenance and an SBOM attestation, stored in GHCR next to it; on a release tag the Docker workflow also attaches both to the GitHub Release (`transcoda-v<version>.sigstore.json`, the same provenance as `transcoda-v<version>.intoto.jsonl`, and `transcoda-v<version>.spdx.json`). The Docker workflow also adds the image's digest to the release notes, with the command that verifies it. All of this happens while the release is still a draft; GitHub Releases are immutable once published, so their files and tag never change afterwards (only the title and notes stay editable). How to check them is in [`SECURITY.md`](../SECURITY.md#verifying-the-image).
 
 ## Schedule
 
@@ -85,4 +85,4 @@ A patch release is the same, from `main`. If `main` already has features meant f
 
 To check the package before a release: `pnpm --filter @transcoda/sdk build && pnpm --filter @transcoda/sdk pack`.
 
-Release tags are protected: once pushed, a tag can't be moved or deleted. Published releases are immutable: their files and notes can't be changed either. If a release is broken, cut the next patch version; never re-tag.
+Release tags are protected: once pushed, a tag can't be moved or deleted. Published releases are immutable: their files can't be changed or added to either. If a release is broken, cut the next patch version; never re-tag.
