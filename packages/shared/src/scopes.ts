@@ -3,6 +3,7 @@ export const TOKEN_SCOPES = [
   'plan',
   'jobs:create',
   'jobs:manage',
+  'jobs:approve',
   'workflows:write',
   'metrics',
 ] as const;
