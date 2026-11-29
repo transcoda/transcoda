@@ -71,6 +71,9 @@ describe('contract', () => {
       'files',
       'file',
       'stats',
+      'savings',
+      'estimateSavings',
+      'cancelSavings',
     ]);
     expect(contract.libraries.file['~orpc'].route).toMatchObject({
       method: 'GET',

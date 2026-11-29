@@ -129,6 +129,11 @@ test('main pages', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Statistics', level: 1 })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Video Codec' })).toBeVisible();
   await expect(page.getByText('Not read yet')).toHaveCount(0);
+  // Likely savings, estimated with the workflow that feeds the library. Each project estimates
+  // again (the server keeps the last estimate), so every shot shows a finished one.
+  const savings = page.getByRole('region', { name: 'Likely savings' });
+  await savings.getByRole('button', { name: /^Estimate/ }).click();
+  await expect(savings.getByText(/^Estimated /)).toBeVisible();
   await shot(page, 'library-stats');
 
   for (const path of ['recycle', 'plugins', 'settings']) {

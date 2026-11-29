@@ -206,6 +206,9 @@ const ENCODER_ARGS: Record<string, EncoderArgs> = {
   h264_vaapi: vaapi,
 };
 
+/** The video encoders the render knows rate-control flags for (`-c:N <encoder>`). */
+export const VIDEO_ENCODERS: ReadonlySet<string> = new Set(Object.keys(ENCODER_ARGS));
+
 /** Subtitle codec → the ffmpeg encoder that writes it. */
 const SUBTITLE_ENCODERS: Record<string, string> = { subrip: 'srt' };
 
@@ -285,6 +288,15 @@ function codecArgs(
   if (chain !== null) args.push(`-filter:${i}`, chain);
   args.push(...opt('pix_fmt', i, s.pixelFormat));
   return args;
+}
+
+/**
+ * The codec flags of one planned stream as the encode writes them at output index `i`, on the
+ * default device: `-c:i <encoder>`, its rate control, filters and pixel format. What a measured
+ * result's command line can be compared by (the likely-savings estimate).
+ */
+export function streamCodecArgs(s: StreamPlan, i: number): string[] {
+  return codecArgs(s, i);
 }
 
 function metadataArgs(s: StreamPlan, i: number): string[] {

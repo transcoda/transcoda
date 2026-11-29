@@ -5,17 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Route } from 'wouter';
 
 const mocks = vi.hoisted(() => ({
-  libraries: { get: vi.fn(), stats: vi.fn() },
+  libraries: { get: vi.fn(), stats: vi.fn(), savings: vi.fn() },
   events: { subscribe: vi.fn() },
 }));
-vi.mock('../api/client.ts', async () => {
+vi.mock('../../api/client.ts', async () => {
   const orpc = await import('@orpc/client');
   return { api: mocks, isDefinedError: orpc.isDefinedError, safe: orpc.safe };
 });
 
-import { EventsProvider } from '../hooks/use-events.ts';
-import { fakeEventSource } from '../testing/fake-event-stream.ts';
-import { renderAt } from '../testing/render.tsx';
+import { EventsProvider } from '../../hooks/use-events.ts';
+import { fakeEventSource } from '../../testing/fake-event-stream.ts';
+import { renderAt } from '../../testing/render.tsx';
 import { LibraryStatsPage, shareText } from './LibraryStatsPage.tsx';
 
 const at = '2026-11-20T18:00:00.000Z';
@@ -78,6 +78,7 @@ beforeEach(() => {
     replaceDamaged: [],
   });
   mocks.libraries.stats.mockReset().mockResolvedValue(STATS);
+  mocks.libraries.savings.mockReset().mockResolvedValue({ estimate: null, workflows: [] });
 });
 afterEach(cleanup);
 
@@ -115,6 +116,9 @@ describe('LibraryStatsPage', () => {
     expect(rowOf('Video Resolution', 'Unknown size')).toBeTruthy();
     expect(rowOf('Video HDR', 'Dolby Vision').textContent).toContain('20.0 GB');
     expect(rowOf('Video HDR', 'SDR')).toBeTruthy();
+    // The estimate has its own section, under the totals.
+    expect(screen.getByRole('heading', { level: 2, name: 'Likely savings' })).toBeTruthy();
+    expect(mocks.libraries.savings).toHaveBeenCalledWith({ id: 'l1' });
   });
 
   it('names languages, untagged tracks and files without a track', async () => {

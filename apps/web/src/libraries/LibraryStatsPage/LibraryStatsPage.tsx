@@ -1,31 +1,25 @@
 import type { LibraryStatsOutput, StatBucket, StatCount } from '@transcoda/contract';
 import { useCallback, useId } from 'react';
 import { useParams } from 'wouter';
-import { api } from '../api/client.ts';
-import { describeError } from '../api/errors.ts';
-import { GroupLabel, SectionHeading } from '../components/Headings.tsx';
-import { Icon } from '../components/Icon.tsx';
-import { Loading } from '../components/Loading.tsx';
-import { NotFound } from '../components/NotFound.tsx';
-import { StatTile } from '../components/StatTile.tsx';
-import { useAsync } from '../hooks/use-async.ts';
-import { languageNameOf } from '../jobs/plan-text.ts';
-import { fmtBytes } from '../lib/bytes.ts';
-import { usePageTitle } from '../lib/page-title.ts';
-import { Crumbs } from './Crumbs.tsx';
-import { shortCodec } from './probe-facts.ts';
-import { useLibraryRefetch } from './use-library-listing.ts';
+import { api } from '../../api/client.ts';
+import { describeError } from '../../api/errors.ts';
+import { GroupLabel, SectionHeading } from '../../components/Headings.tsx';
+import { Icon } from '../../components/Icon.tsx';
+import { Loading } from '../../components/Loading.tsx';
+import { NotFound } from '../../components/NotFound.tsx';
+import { StatTile } from '../../components/StatTile.tsx';
+import { useAsync } from '../../hooks/use-async.ts';
+import { languageNameOf } from '../../jobs/plan-text.ts';
+import { fmtBytes } from '../../lib/bytes.ts';
+import { usePageTitle } from '../../lib/page-title.ts';
+import { Crumbs } from '../Crumbs.tsx';
+import { shortCodec } from '../probe-facts.ts';
+import { useLibraryRefetch } from '../use-library-listing.ts';
+import { LikelySavings } from './LikelySavings.tsx';
+import { filesText, RESOLUTIONS } from './labels.ts';
 
 const num = new Intl.NumberFormat('en-US');
-const files = (n: number) => `${num.format(n)} ${n === 1 ? 'file' : 'files'}`;
 
-const RESOLUTIONS: Record<string, string> = {
-  '2160p': '4K (2160p)',
-  '1440p': '1440p',
-  '1080p': '1080p',
-  '720p': '720p',
-  sd: 'SD (below 720p)',
-};
 const RANGES: Record<string, string> = {
   none: 'SDR',
   hdr10: 'HDR10',
@@ -129,7 +123,7 @@ function Breakdown({
   );
 }
 
-function StatsBody({ stats }: { stats: LibraryStatsOutput }) {
+function StatsBody({ stats, libraryId }: { stats: LibraryStatsOutput; libraryId: string }) {
   const read = stats.total.files - stats.unread.files;
   const withVideo = read - stats.video.none.files;
   return (
@@ -143,7 +137,7 @@ function StatsBody({ stats }: { stats: LibraryStatsOutput }) {
         <StatTile
           label="Saved"
           value={fmtBytes(stats.replaced.savedBytes)}
-          sub={`by replacing ${files(stats.replaced.files)}`}
+          sub={`by replacing ${filesText(stats.replaced.files)}`}
           zero={stats.replaced.savedBytes === 0}
           className="has-accent-value"
         />
@@ -155,6 +149,8 @@ function StatsBody({ stats }: { stats: LibraryStatsOutput }) {
           />
         ) : null}
       </ul>
+
+      <LikelySavings libraryId={libraryId} />
 
       <section className="stats-section" aria-labelledby="stats-video">
         <SectionHeading
@@ -190,7 +186,7 @@ function StatsBody({ stats }: { stats: LibraryStatsOutput }) {
           />
         </div>
         {stats.video.none.files > 0 ? (
-          <p className="stats-note">{`${files(stats.video.none.files)} without a video stream.`}</p>
+          <p className="stats-note">{`${filesText(stats.video.none.files)} without a video stream.`}</p>
         ) : null}
       </section>
 
@@ -310,7 +306,7 @@ export function LibraryStatsPage() {
         stats.data.total.files === 0 ? (
           <p className="library-empty">No files yet. Scan the library to list its files.</p>
         ) : (
-          <StatsBody stats={stats.data} />
+          <StatsBody stats={stats.data} libraryId={lib.id} />
         )
       ) : stats.error ? (
         <LoadError what="the statistics" error={stats.error} onRetry={stats.reload} />

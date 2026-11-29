@@ -156,6 +156,7 @@ The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server 
 
 - [Environment variables](docs/env.md) and reverse proxies
 - [Encode video: scale down, deinterlace and crop](docs/encode-video.md)
+- [Likely savings: what a workflow would save on a library](docs/likely-savings.md)
 - [Plugins: install and set up](docs/plugins.md) · [write your own](docs/plugin-sdk.md) · [settings forms](docs/settings-forms.md)
 - [MCP server for AI assistants](docs/mcp.md)
 - [Metrics for Prometheus, Grafana and Home Assistant](docs/metrics.md)
