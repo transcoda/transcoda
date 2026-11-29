@@ -3,6 +3,7 @@
 // rest of the folder (render, targets, retarget, fallback, changes) through the re-exports here.
 import type { BuildModel, ProbeResult, StreamPlan } from '@transcoda/sdk';
 import { isPicture, type ProbeStream } from '@transcoda/shared';
+import { filterNotes } from './filters.ts';
 import {
   containerCanHold,
   coverFile,
@@ -14,6 +15,7 @@ import {
 
 export { modelChanges } from './changes.ts';
 export { ffmpegFailure, looksLikeGpuFailure, softwareFallback } from './fallback.ts';
+export { hasFilters, type Size, shownSize } from './filters.ts';
 export {
   type LoudnessMeasured,
   type LoudnessMeasurements,
@@ -152,6 +154,7 @@ export function copyPictures(model: BuildModel, probe: ProbeResult): Map<StreamP
       channels: null,
       profile: null,
       pixelFormat: null,
+      videoFilters: undefined,
     });
     notes.set(s, 'a picture, copied: pictures are never encoded');
   }
@@ -304,7 +307,10 @@ export function diffFromProbe(model: BuildModel, probe: ProbeResult): string[] {
     const p = isExtraStream(s) ? undefined : probes.get(s.sourceIndex);
     if (!p || p.type === 'data') continue;
     const changes: string[] = [];
-    if (s.mode === 'convert') changes.push(`convert ${p.codec}→${s.codec} (${conversion(s)})`);
+    if (s.mode === 'convert') {
+      changes.push(`convert ${p.codec}→${s.codec} (${conversion(s)})`);
+      if (s.type === 'video') changes.push(...filterNotes(s.videoFilters));
+    }
     if (s.loudness !== undefined) changes.push(loudnessNote(s.loudness));
     const to = moved.get(s.sourceIndex);
     if (to !== undefined) changes.push(`moved to output #${to}`);

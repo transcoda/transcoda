@@ -112,6 +112,14 @@ test('main pages', async ({ page }) => {
   await expect(page.getByText(/No damaged files in Movies/)).toBeVisible();
   await shot(page, 'damaged-files');
 
+  // Built from the probes the scan's jobs stored: every fixture is read by now.
+  await page.goto(library);
+  await page.getByRole('link', { name: 'Statistics' }).click();
+  await expect(page.getByRole('heading', { name: 'Statistics', level: 1 })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Video Codec' })).toBeVisible();
+  await expect(page.getByText('Not read yet')).toHaveCount(0);
+  await shot(page, 'library-stats');
+
   for (const path of ['recycle', 'plugins', 'settings']) {
     await page.goto(`/${path}`);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

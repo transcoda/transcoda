@@ -540,6 +540,47 @@ describe('validateWorkflow', () => {
     expect(validateWorkflow(auto, off)).toEqual([]);
   });
 
+  it('picture settings need their ffmpeg filters: an error on the setting when one is missing', () => {
+    const g = mainWith(
+      node('ev', 'core:encode-video', {
+        maxResolution: '1080p',
+        deinterlace: 'auto',
+        crop: 'auto',
+      }),
+    );
+    const all = { ...caps, filters: ['scale', 'bwdif', 'crop', 'cropdetect'] };
+    expect(validateWorkflow(g, ctx({ capabilities: all }))).toEqual([]);
+    const none = { ...caps, filters: [] };
+    expect(
+      validateWorkflow(g, ctx({ capabilities: none })).map((i) => [
+        i.code,
+        i.settingPath,
+        i.message,
+      ]),
+    ).toEqual([
+      [
+        'INVALID_SETTINGS',
+        'maxResolution',
+        'Encode video: this ffmpeg has no scale filter, needed to scale the video down',
+      ],
+      [
+        'INVALID_SETTINGS',
+        'deinterlace',
+        'Encode video: this ffmpeg has no bwdif filter, needed to deinterlace',
+      ],
+      [
+        'INVALID_SETTINGS',
+        'crop',
+        'Encode video: this ffmpeg has no cropdetect filter, needed to find black bars',
+      ],
+      ['INVALID_SETTINGS', 'crop', 'Encode video: this ffmpeg has no crop filter, needed to crop'],
+    ]);
+    // Settings left off need nothing.
+    expect(
+      validateWorkflow(mainWith(node('ev', 'core:encode-video')), ctx({ capabilities: none })),
+    ).toEqual([]);
+  });
+
   it('move-copy is unavailable without output roots and its outputRoot must be configured', () => {
     const g = (outputRoot: string) =>
       chain(

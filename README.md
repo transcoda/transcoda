@@ -31,6 +31,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 - **Try before anything changes.** A dry run on one file encodes it for real, verifies it and measures the saving, but writes nothing to your library. Play or download the result from the job page. When it looks right, activate that version of the workflow; saving never changes what runs.
 - **Safe by default.** Every file is rewritten at most once. The result is checked (duration, streams, a decode test) before it replaces the original, the original goes to a recycle folder, and a crash halfway through never leaves a broken file behind. Add an Approval step and nothing is replaced until you approve the result on the job page.
 - **Uses your GPU.** NVIDIA (NVENC) and Intel (Quick Sync) encoders are detected and used automatically, with a software fallback if a hardware encode fails.
+- **Smaller pictures, cleaned up.** Encode video can scale 4K down to 1080p (never up), deinterlace interlaced video and crop black bars, found on its own or set by hand ([details](docs/encode-video.md)).
 - **Watch it work.** The Jobs page shows what's running, how much space you've saved each day and how busy the encoder is. Each job draws the path the file took through the workflow.
 - **Titles and posters.** The Jobs list shows each show or movie by its title, with a poster, read from the `.nfo` and `poster.jpg` files next to the file; without them it works the title out from the file name.
 - **Works with your stack.** Official plugins for Sonarr, Radarr, Jellyfin, Bazarr, Seerr, TMDB, ntfy and Discord: branch on a show's original language, rescan after a file changes, get a push when a job is done. Plugins are signed and run sandboxed. [More plugins →](https://github.com/transcoda/transcoda-plugins)
@@ -154,6 +155,7 @@ The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server 
 ## Documentation
 
 - [Environment variables](docs/env.md) and reverse proxies
+- [Encode video: scale down, deinterlace and crop](docs/encode-video.md)
 - [Plugins: install and set up](docs/plugins.md) · [write your own](docs/plugin-sdk.md) · [settings forms](docs/settings-forms.md)
 - [MCP server for AI assistants](docs/mcp.md)
 - [Metrics for Prometheus, Grafana and Home Assistant](docs/metrics.md)

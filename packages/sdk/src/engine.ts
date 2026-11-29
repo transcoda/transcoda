@@ -194,15 +194,38 @@ export interface StreamPlan {
    */
   dropReason?: string | undefined;
   /**
-   * A converted audio stream normalized to this loudness (EBU R128, ffmpeg's `loudnorm`): the
-   * engine measures the source track in a first pass and normalizes with the measured values in
-   * the encode. Set by core's Encode audio only: a plugin build hook may read it, or drop the
-   * stream, but the walk fails a hook that adds or changes it.
+   * Picture changes for a video stream in convert mode (since 1.6.0); ignored in copy mode. See
+   * {@link VideoFilters}. Absent: the picture is encoded as the source has it.
+   */
+  videoFilters?: VideoFilters | undefined;
+  /**
+   * A converted audio stream normalized to this loudness (EBU R128, ffmpeg's `loudnorm`; since
+   * 1.6.0): the engine measures the source track in a first pass and normalizes with the measured
+   * values in the encode. Set by core's Encode audio only: a plugin build hook may read it, or drop
+   * the stream, but the walk fails a hook that adds or changes it.
    */
   loudness?: LoudnessTarget | undefined;
 }
 
-/** Loudness normalization targets: integrated loudness (LUFS), true peak (dBTP), range (LU). */
+/**
+ * Picture changes a video encode applies before the encoder, in this order: deinterlace, crop,
+ * scale (since 1.6.0). Sizes are whole pixels in the picture as it is shown (after ffmpeg turns a
+ * rotated source upright), and even: 4:2:0 video has one color sample per 2×2 pixels. The render
+ * refuses anything else.
+ */
+export interface VideoFilters {
+  /** Deinterlace every frame (bwdif on the CPU, the GPU's own deinterlacer on Intel QSV). */
+  deinterlace?: boolean | undefined;
+  /** The part of the picture kept: its size and its top-left corner. */
+  crop?: { width: number; height: number; x: number; y: number } | undefined;
+  /** The output size, after the crop. */
+  scale?: { width: number; height: number } | undefined;
+}
+
+/**
+ * Loudness normalization targets (since 1.6.0): integrated loudness (LUFS), true peak (dBTP),
+ * loudness range (LU).
+ */
 export interface LoudnessTarget {
   integrated: number;
   truePeak: number;

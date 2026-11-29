@@ -21,7 +21,7 @@ type Stream = JobProbe['streams'][number];
 const CHANNELS: Record<number, string> = { 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' };
 
 /** "HEVC", "H.264", "AAC": the short name, without the "/ H.265" alias of the codec picker. */
-function shortCodec(media: 'video' | 'audio', codec: string): string {
+export function shortCodec(media: 'video' | 'audio', codec: string): string {
   if (codec.startsWith('pcm_')) return 'PCM';
   return codecName(media, codec).split(' / ')[0] ?? codec;
 }

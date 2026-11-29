@@ -48,6 +48,23 @@ function targetIssues(type: string, s: Record<string, JsonValue>): TargetIssue[]
   }
 }
 
+/**
+ * The CPU filters Encode video's picture settings run with (engine/model/filters.ts), as
+ * [setting, filter, what it does]. QSV runs them on the GPU, but the CPU path is the fallback.
+ */
+function filtersNeeded(s: Record<string, JsonValue>): [string, string, string][] {
+  const needed: [string, string, string][] = [];
+  if (s.maxResolution !== undefined && s.maxResolution !== 'source') {
+    needed.push(['maxResolution', 'scale', 'scale the video down']);
+  }
+  if (s.deinterlace !== undefined && s.deinterlace !== 'off') {
+    needed.push(['deinterlace', 'bwdif', 'deinterlace']);
+  }
+  if (s.crop === 'auto') needed.push(['crop', 'cropdetect', 'find black bars']);
+  if (s.crop !== undefined && s.crop !== 'off') needed.push(['crop', 'crop', 'crop']);
+  return needed;
+}
+
 /** Setting-aware checks on nodes with valid current settings: output roots, targets, encoders. */
 /** An absolute path resolved: no trailing slash, no `.`/`..` segments. */
 const normalRoot = (p: string): string => resolvePath(p);
@@ -100,6 +117,21 @@ function checkSettingValues(
             : `${name}: encoder ${encoder} is not available`;
         issues.push(
           error('ENCODER_UNAVAILABLE', message, { nodeId: n.id, settingPath: 'encoder' }),
+        );
+      }
+    }
+    if (def.type === 'core:encode-video' && caps.available) {
+      for (const [setting, filter, what] of filtersNeeded(s)) {
+        if (caps.filters.includes(filter)) continue;
+        issues.push(
+          error(
+            'INVALID_SETTINGS',
+            `${name}: this ffmpeg has no ${filter} filter, needed to ${what}`,
+            {
+              nodeId: n.id,
+              settingPath: setting,
+            },
+          ),
         );
       }
     }

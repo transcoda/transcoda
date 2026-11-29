@@ -1,6 +1,6 @@
 # Writing a Transcoda plugin
 
-For plugin authors. The SDK is `@transcoda/sdk` (version `1.5.0`; the surface is frozen for 1.x and the full reference is [`packages/sdk/README.md`](../packages/sdk/README.md)). A plugin is one self-contained JavaScript file, built from TypeScript, that Transcoda installs into `/config/plugins` and runs in its own sandboxed process. Official plugins live in the separate `transcoda-plugins` repository; its `plugins/example` is the smallest working one. Install the SDK from npm with `npm install --save-dev @transcoda/sdk zod` (plugins bundle it, so it is a dev dependency).
+For plugin authors. The SDK is `@transcoda/sdk` (version `1.6.0`; the surface is frozen for 1.x and the full reference is [`packages/sdk/README.md`](../packages/sdk/README.md)). A plugin is one self-contained JavaScript file, built from TypeScript, that Transcoda installs into `/config/plugins` and runs in its own sandboxed process. Official plugins live in the separate `transcoda-plugins` repository; its `plugins/example` is the smallest working one. Install the SDK from npm with `npm install --save-dev @transcoda/sdk zod` (plugins bundle it, so it is a dev dependency).
 
 ## What a plugin is
 
@@ -170,7 +170,7 @@ A data node with one `data:*` output returns that port's value as `value`. With 
 
 ## Loudness targets in the build model
 
-`StreamPlan.loudness` (`{ integrated, truePeak, range }`: LUFS, dBTP, LU) marks a converted audio stream that core's `core:encode-audio` normalizes in two passes: the engine measures the source track first, then encodes with what it measured. A plugin build hook may read it (to see that a track is a normalized copy) or drop such a stream, but must not set it on a stream or change it: the walk fails the node with `plugin build hooks cannot change loudness normalization`. The field is optional, so plugins built against an earlier 1.x SDK stay compatible.
+Since SDK 1.6.0, `StreamPlan.loudness` (`{ integrated, truePeak, range }`: LUFS, dBTP, LU) marks a converted audio stream that core's `core:encode-audio` normalizes in two passes: the engine measures the source track first, then encodes with what it measured. A plugin build hook may read it (to see that a track is a normalized copy) or drop such a stream, but must not set it on a stream or change it: the walk fails the node with `plugin build hooks cannot change loudness normalization`. The field is optional, so plugins built against an earlier 1.x SDK stay compatible.
 
 ## Testing helpers (`@transcoda/sdk/testing`)
 

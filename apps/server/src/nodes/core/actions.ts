@@ -30,6 +30,7 @@ import {
   TEXT_SUBTITLES,
   targetWarnings,
 } from '../../engine/model/model.ts';
+import type { CoreTools } from '../core-tools.ts';
 import { retitle } from './audio-title.ts';
 import { filePort, LanguageCodeSchema, languageInput, SHOW_WHEN } from './common.ts';
 import { loudnessSettings, normalizedCopy } from './loudness.ts';
@@ -48,6 +49,7 @@ import {
   sortByLanguage,
   tag,
 } from './stream-rules.ts';
+import { planVideoFilters, videoFilterSettings } from './video-filters.ts';
 
 function sourceOf(probe: ProbeResult, s: StreamPlan): ProbeStream | undefined {
   return probe.streams.find((p) => p.index === s.sourceIndex);
@@ -81,7 +83,15 @@ function unsupported(issues: TargetIssue[]): NodeHookError {
 /** The conversion fields that describe a copy (cleared when a stream goes back to copy). */
 const COPY: Pick<
   StreamPlan,
-  'mode' | 'encoder' | 'quality' | 'preset' | 'bitrateKbps' | 'channels' | 'profile' | 'pixelFormat'
+  | 'mode'
+  | 'encoder'
+  | 'quality'
+  | 'preset'
+  | 'bitrateKbps'
+  | 'channels'
+  | 'profile'
+  | 'pixelFormat'
+  | 'videoFilters'
 > = {
   mode: 'copy',
   encoder: null,
@@ -91,6 +101,7 @@ const COPY: Pick<
   channels: null,
   profile: null,
   pixelFormat: null,
+  videoFilters: undefined,
 };
 
 /**
@@ -466,6 +477,7 @@ export const encodeVideo = defineNode({
         "Never above the source bitrate; caps the encode at the source video's bitrate (the whole file's when the stream has none)",
       ),
     preset: z.string().default('medium').describe('Encoder preset'),
+    ...videoFilterSettings,
     skipIf: z
       .enum(['never', 'already-target-codec', 'plays-on-all-targets'])
       .default('already-target-codec')
@@ -490,17 +502,24 @@ export const encodeVideo = defineNode({
       return src ? !isPicture(src, ctx.probe.streams) : !s.attachedPic;
     });
     if (videos.length === 0) return { model, reason: 'no video stream' };
-    const reasons = videos.map((s) => {
+    const core = (ctx as { core?: CoreTools }).core;
+    const reasons: string[] = [];
+    for (const s of videos) {
       // What the stream will be as planned so far: an earlier node may already convert it.
       const converting = s.mode === 'convert';
-      const from = converting ? s.codec : (sourceOf(ctx.probe, s)?.codec ?? s.codec);
+      const src = sourceOf(ctx.probe, s);
+      const from = converting ? s.codec : (src?.codec ?? s.codec);
       const skipped = converting
         ? `video already converted to ${from} → unchanged`
         : `video already ${from} → copy`;
+      // A picture change needs an encode, whatever the skip rule says.
+      const picture = await planVideoFilters(settings, src, core);
+      const changesPicture = picture.filters !== undefined;
       let reason: string;
-      if (settings.skipIf === 'already-target-codec' && from === codec) {
+      if (!changesPicture && settings.skipIf === 'already-target-codec' && from === codec) {
         reason = skipped;
       } else if (
+        !changesPicture &&
         settings.skipIf === 'plays-on-all-targets' &&
         targets.length > 0 &&
         planIssues(s, ctx.probe, targets).length === 0
@@ -509,8 +528,7 @@ export const encodeVideo = defineNode({
           ? `video already converted to ${from}, plays on all targets → unchanged`
           : `video ${from} plays on all targets → copy`;
       } else {
-        const pixelFormat =
-          sourceOf(ctx.probe, s)?.bitDepth === 10 && codec === 'hevc' ? 'yuv420p10le' : 'yuv420p';
+        const pixelFormat = src?.bitDepth === 10 && codec === 'hevc' ? 'yuv420p10le' : 'yuv420p';
         const rate = videoRate(settings, encoder, sourceBitrate(ctx.probe, s));
         Object.assign(s, COPY, {
           mode: 'convert',
@@ -520,16 +538,18 @@ export const encodeVideo = defineNode({
           bitrateKbps: rate.bitrateKbps,
           preset: settings.preset,
           pixelFormat,
+          videoFilters: picture.filters,
         });
         reason = `video ${from} → ${codec} (${rate.how})${rate.note}`;
         if (settings.skipIf === 'plays-on-all-targets' && targets.length === 0) {
           reason += '; plays-on-all-targets has no targets to check';
         }
       }
+      if (picture.notes.length > 0) reason += `; ${picture.notes.join('; ')}`;
       const issues = planIssues(s, ctx.probe, targets);
       if (issues.length > 0) throw unsupported(issues);
-      return reason;
-    });
+      reasons.push(reason);
+    }
     return { model, reason: reasons.join('; ') };
   },
 });

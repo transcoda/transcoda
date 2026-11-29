@@ -332,12 +332,22 @@ export function LibraryPage() {
               <span className="mono">{lib.path}</span>
               <span className="library-count">{fileCount(count)}</span>
               {show === undefined ? (
-                <Link
-                  href={`/libraries/${encodeURIComponent(lib.id)}/health`}
-                  className={`library-damaged text-target${lib.damagedCount > 0 ? ' has-damage' : ''}`}
-                >
-                  {damagedCount(lib.damagedCount)}
-                </Link>
+                <>
+                  <Link
+                    href={`/libraries/${encodeURIComponent(lib.id)}/health`}
+                    className={`library-damaged text-target${lib.damagedCount > 0 ? ' has-damage' : ''}`}
+                  >
+                    {damagedCount(lib.damagedCount)}
+                  </Link>
+                  {empty ? null : (
+                    <Link
+                      href={`/libraries/${encodeURIComponent(lib.id)}/stats`}
+                      className="library-stats-link text-target"
+                    >
+                      Statistics
+                    </Link>
+                  )}
+                </>
               ) : null}
             </p>
           </div>

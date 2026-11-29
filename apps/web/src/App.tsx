@@ -15,6 +15,7 @@ import { LibrariesPage } from './libraries/LibrariesPage.tsx';
 import { LibraryFilePage } from './libraries/LibraryFilePage.tsx';
 import { LibraryHealthPage } from './libraries/LibraryHealthPage.tsx';
 import { LibraryPage } from './libraries/LibraryPage.tsx';
+import { LibraryStatsPage } from './libraries/LibraryStatsPage.tsx';
 import { PluginsPage } from './plugins/PluginsPage/PluginsPage.tsx';
 import { RecyclePage } from './recycle/RecyclePage.tsx';
 import { SettingsPage } from './settings/SettingsPage.tsx';
@@ -108,6 +109,15 @@ export function App() {
             <RequireAuth>
               <Shell>
                 <LibraryHealthPage key={params.id} />
+              </Shell>
+            </RequireAuth>
+          )}
+        </Route>
+        <Route path="/libraries/:id/stats">
+          {(params) => (
+            <RequireAuth>
+              <Shell>
+                <LibraryStatsPage key={params.id} />
               </Shell>
             </RequireAuth>
           )}

@@ -18,6 +18,7 @@ import {
   LibraryFilesOutputSchema,
   LibrarySeasonsInputSchema,
   LibrarySeasonsOutputSchema,
+  LibraryStatsOutputSchema,
   LibraryTitlesInputSchema,
   LibraryTitlesOutputSchema,
 } from '../schemas/library-files.ts';
@@ -108,4 +109,14 @@ export const libraries = {
     .errors({ ...authedErrors, ...pickErrors('NOT_FOUND') })
     .input(LibraryFileInputSchema)
     .output(LibraryFileDetailSchema),
+  stats: oc
+    .route({
+      method: 'GET',
+      path: '/libraries/{id}/stats',
+      tags,
+      summary: 'Break down what the files of a library hold: codecs, resolutions, HDR, languages',
+    })
+    .errors({ ...authedErrors, ...pickErrors('NOT_FOUND') })
+    .input(LibraryIdInputSchema)
+    .output(LibraryStatsOutputSchema),
 };
