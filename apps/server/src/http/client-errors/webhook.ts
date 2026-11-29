@@ -16,7 +16,6 @@ import type { ErrorWebhookTarget } from '../../platform/error-webhook.ts';
 import type { Logger } from '../../platform/logger.ts';
 import { VERSION } from '../../platform/version.ts';
 import { type ClientErrorReport, type ClientErrorSink, HttpDelivery } from './sink.ts';
-import { LogThrottle } from './throttle.ts';
 
 /** The payload's `schema`; raised only when a field changes meaning or goes away. */
 export const ERROR_WEBHOOK_SCHEMA = 1;
@@ -66,12 +65,13 @@ export interface ErrorWebhookPayload {
 
 /**
  * A frame without what changes from build to build: `:line:column` and a bundle's content hash
- * (`at f (/assets/index-abc123.js:1:5)` → `at f (/assets/index.js)`).
+ * (`at f (/assets/index-Bx3k9_aZ.js:1:5)` → `at f (/assets/index.js)`). Vite's hash is the last 8
+ * characters before `.js`; a chunk name with dashes (`vendor-react`) is kept whole.
  */
 export function normalizeFrame(frame: string): string {
   return frame
     .replace(/:\d+:\d+(\)?)$/, '$1')
-    .replace(/(\/assets\/[^\s()]*?)-[\w-]{6,12}\.js\b/, '$1.js');
+    .replace(/(\/assets\/[^\s()]*?)-[\w-]{8}\.js\b/, '$1.js');
 }
 
 /**
@@ -179,7 +179,24 @@ export function createWebhookSink(
     'user-agent': `transcoda/${VERSION}`,
     ...(target.authorization === null ? {} : { authorization: target.authorization }),
   };
-  const opens = new LogThrottle(OPENED_LIMIT_PER_HOUR, () => now().getTime(), 3_600_000);
+  // New groups opened this hour plus openings still on their way count against the limit; a failed
+  // opening gives its place back, so a webhook that was down does not use up the hour.
+  const opens = { windowStart: Number.NEGATIVE_INFINITY, done: 0, onTheWay: 0, warned: false };
+  function mayOpen(): boolean {
+    const t = now().getTime();
+    if (t - opens.windowStart >= 3_600_000 || t < opens.windowStart) {
+      Object.assign(opens, { windowStart: t, done: 0, warned: false });
+    }
+    if (opens.done + opens.onTheWay < OPENED_LIMIT_PER_HOUR) return true;
+    if (!opens.warned) {
+      opens.warned = true;
+      log.warn({
+        msg: 'client_error groups over the hourly limit are not sent to the error webhook yet',
+        limitPerHour: OPENED_LIMIT_PER_HOUR,
+      });
+    }
+    return false;
+  }
   /** Groups with an event on its way, and for an `opened` one, the repeats reported meanwhile. */
   const inFlight = new Map<string, number>();
 
@@ -201,8 +218,10 @@ export function createWebhookSink(
       previousSentAt: null,
     };
     inFlight.set(key, 0);
+    opens.onTheWay += 1;
     try {
       if (!(await post(errorWebhookPayload('opened', r, state, now())))) return;
+      opens.done += 1;
       const meanwhile = inFlight.get(key) ?? 0;
       insertClientErrorGroup(db, {
         key,
@@ -213,6 +232,7 @@ export function createWebhookSink(
         lastSentAt: now().toISOString(),
       });
     } finally {
+      opens.onTheWay -= 1;
       inFlight.delete(key);
     }
   }
@@ -248,14 +268,7 @@ export function createWebhookSink(
         inFlight.set(key, pending + r.count);
         return;
       }
-      const verdict = opens.take();
-      if (verdict === 'first-drop') {
-        log.warn({
-          msg: 'client_error groups over the hourly limit are not sent to the error webhook yet',
-          limitPerHour: OPENED_LIMIT_PER_HOUR,
-        });
-      }
-      if (verdict === 'log') background(open(key, r, at));
+      if (mayOpen()) background(open(key, r, at));
       return;
     }
     countClientErrorGroup(db, key, r.count, at);

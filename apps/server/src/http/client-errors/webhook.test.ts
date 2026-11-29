@@ -34,7 +34,13 @@ const report = (over: Partial<ClientErrorReport> = {}): ClientErrorReport => ({
 describe('normalizeFrame', () => {
   it('drops the line and column and a bundle hash, keeps the function and file', () => {
     expect(normalizeFrame('at f (src/jobs/JobPage.tsx:12:5)')).toBe('at f (src/jobs/JobPage.tsx)');
-    expect(normalizeFrame('at f (/assets/index-abc123.js:1:5)')).toBe('at f (/assets/index.js)');
+    expect(normalizeFrame('at f (/assets/index-Bx3k9_aZ.js:1:5)')).toBe('at f (/assets/index.js)');
+    expect(normalizeFrame('at f (/assets/foo-bar-abcdefgh.js:1:1)')).toBe(
+      'at f (/assets/foo-bar.js)',
+    );
+    expect(normalizeFrame('at f (/assets/foo-baz-abcdefgh.js:1:1)')).toBe(
+      'at f (/assets/foo-baz.js)',
+    );
     expect(normalizeFrame('at /assets/vendor-react-a1B2c3D4.js:1:9')).toBe(
       'at /assets/vendor-react.js',
     );
@@ -266,6 +272,18 @@ describe('createWebhookSink', () => {
     await settle();
     expect(endpoint.received).toHaveLength(1);
     expect(getClientErrorGroup(db, errorGroupKey(report()))?.totalCount).toBe(2);
+  });
+
+  it('gives a failed opening its place back under the hourly limit', async () => {
+    endpoint.answer = 500;
+    const s = sink();
+    for (let i = 0; i < OPENED_LIMIT_PER_HOUR + 2; i += 1) {
+      s.send(report({ receivedAt: at(i * 1_000) }));
+      await vi.waitFor(() => expect(endpoint.received).toHaveLength(i + 1));
+    }
+    endpoint.answer = 200;
+    s.send(report({ receivedAt: at(60_000) }));
+    await vi.waitFor(() => expect(getClientErrorGroup(db, errorGroupKey(report()))).not.toBeNull());
   });
 
   it(`opens at most ${OPENED_LIMIT_PER_HOUR} new groups an hour and says so once`, async () => {

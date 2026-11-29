@@ -43,7 +43,7 @@ const event = (over: Record<string, unknown> = {}) => ({
   version: '0.10.0',
   name: 'TypeError',
   message: 'x is not a function',
-  stack: ['at f (/assets/index-abc123.js:1:5)'],
+  stack: ['at f (/assets/index-Bx3k9_aZ.js:1:5)'],
   count: 1,
   ...over,
 });
@@ -105,7 +105,7 @@ describe('the error webhook', () => {
     await t.close();
     await setup(true, db);
     expect(
-      (await post([event({ name: 'RangeError', stack: ['at f (/assets/index-def456.js:2:9)'] })]))
+      (await post([event({ name: 'RangeError', stack: ['at f (/assets/index-Q7m-2pLc.js:2:9)'] })]))
         .status,
     ).toBe(204);
     await new Promise((r) => setTimeout(r, 100));

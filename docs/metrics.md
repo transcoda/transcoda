@@ -153,7 +153,7 @@ Instead of (or as well as) a tracker that groups errors itself, the server can o
 - `opened`: the first report of a group. Open an issue.
 - `recurred`: the same group reported again. It is sent with the first report a day or more after the group's previous event, and carries the counts since then; in between, reports are only counted. Add a comment to the group's issue, or ignore it if you only want the issues.
 
-At most 10 new groups are sent an hour (a page in an error loop with a changing message cannot flood your tracker); one over that waits until it is reported again after the hour. Only the reports the log takes (60 a minute) are counted. Delivery is the same as for GlitchTip: a 5-second timeout, no retry, the first failure logged once, and a `429` pauses sending for its `Retry-After`. When the webhook does not answer `2xx` to an `opened` event, nothing is remembered, and the group's next report tries again. The server keeps, per group, the key, the counts and three times (first and last seen, last sent), and nothing of the error's text, in its database.
+At most 10 new groups are sent an hour (a page in an error loop with a changing message cannot flood your tracker); one over that waits until it is reported again after the hour. An opening the webhook refused does not count. Only the reports the log takes (60 a minute) are counted. Delivery is the same as for GlitchTip: a 5-second timeout, no retry, the first failure logged once, and a `429` pauses sending for its `Retry-After`. When the webhook does not answer `2xx` to an `opened` event, nothing is remembered, and the group's next report tries again. The server keeps, per group, the key, the counts and three times (first and last seen, last sent), and nothing of the error's text, in its database.
 
 #### The payload
 
@@ -211,7 +211,7 @@ A short n8n workflow does it; Node-RED or any small script works the same way.
    - Gitea: `POST https://gitea.example.net/api/v1/repos/<owner>/<repo>/issues`, header `Authorization: token <access token with issue write access>`.
    - GitHub: `POST https://api.github.com/repos/<owner>/<repo>/issues`, header `Authorization: Bearer <fine-grained token with Issues: read and write on that repository>`. You can add `labels` (for example `["web-ui-error"]`).
 4. On `recurred`, an **HTTP Request** node that finds the issue by its group key, then one that comments on it (`body` = `{{ $('Webhook').item.json.body.body }}`, since `$json` is now the search result):
-   - Gitea: `GET https://gitea.example.net/api/v1/repos/<owner>/<repo>/issues?type=issues&state=all&q={{ $json.body.group }}`, then `POST …/repos/<owner>/<repo>/issues/{{ $json[0].number }}/comments`.
+   - Gitea: `GET https://gitea.example.net/api/v1/repos/<owner>/<repo>/issues?type=issues&state=all&q={{ $json.body.group }}`, then `POST …/repos/<owner>/<repo>/issues/{{ $json.number }}/comments` (n8n turns the array Gitea returns into one item per issue).
    - GitHub: `GET https://api.github.com/search/issues?q=repo:<owner>/<repo>+is:issue+{{ $json.body.group }}`, then `POST https://api.github.com/repos/<owner>/<repo>/issues/{{ $json.items[0].number }}/comments`.
 
    Reopen a closed issue the same way if you want (`PATCH` the issue with `{"state": "open"}`).
