@@ -82,6 +82,35 @@ function actionOf(s: StreamPlan): 'keep' | 'drop' | 'convert' {
 }
 
 /**
+ * What the plan of a built model needs besides the model and the probe: the file's original
+ * language and the default-flag notes of the built model's streams, by index (null: none). Plain
+ * data, so a job parked for approval keeps it across a restart.
+ */
+export interface PlanNotes {
+  originalLanguage: string | null;
+  notes: (string | null)[];
+}
+
+/**
+ * The plan of another model for the same streams (a retarget, the software fallback, a size gate's
+ * track changes), or for some of them: `origins` gives each stream's index in the built model
+ * (default: the same index), so each note stays with its stream.
+ */
+export function replanFor(
+  probe: ProbeResult,
+  n: PlanNotes,
+): (model: BuildModel, origins?: readonly number[]) => JobPlan {
+  return (other, origins) => {
+    const notes = new Map<StreamPlan, string>();
+    for (const [i, s] of other.streams.entries()) {
+      const note = n.notes[origins?.[i] ?? i];
+      if (note !== undefined && note !== null) notes.set(s, note);
+    }
+    return planOf(other, probe, n.originalLanguage, notes);
+  };
+}
+
+/**
  * The model per stream for the job screens: one entry per probe stream (dropped ones `drop`), then
  * one per stream the model adds (a second plan for the same source, e.g. an added audio track).
  * Notes come from diffFromProbe's per-stream lines.

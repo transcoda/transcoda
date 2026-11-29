@@ -193,6 +193,7 @@ describe('startupSweep without journals', () => {
       cleared: [],
       conflicts: [],
       restoresRolledBack: [],
+      parked: [],
       tempRemoved: 1,
     });
     expect(findJob(db, 'enc')).toMatchObject({
@@ -213,40 +214,87 @@ describe('startupSweep without journals', () => {
     });
   });
 
-  it('a job whose result waited for approval is failed, not requeued; its parked result goes with the temp dir', async () => {
-    job('ap', 'verifying');
-    // A stale row of a job that ended meanwhile is dropped, and the job is left as it was.
-    job('old', 'done');
-    for (const id of ['ap', 'old']) {
-      insertApproval(db, {
+  /** Parks `id`'s result: its row (with a snapshot naming `output`, unless null) and the file. */
+  async function park(id: string, o: { output?: string | null; bytes?: string } = {}) {
+    const output = o.output === undefined ? join(tc, id, 'out.mkv') : o.output;
+    insertApproval(
+      db,
+      {
         jobId: id,
         nodeId: 'gate',
         parkedAt: now.toISOString(),
         expiresAt: now.toISOString(),
         beforeBytes: 10,
-        afterBytes: 5,
+        afterBytes: 8,
         plan: null,
         outputProbe: null,
-      });
-    }
-    await mkdir(join(tc, 'ap'));
-    await writeFile(join(tc, 'ap', 'out.mkv'), 'verified');
+      },
+      output === null ? null : { version: 1, outputPath: output },
+    );
+    await mkdir(join(tc, id), { recursive: true });
+    await writeFile(join(tc, id, 'out.mkv'), o.bytes ?? 'verified');
+  }
+
+  it('a job whose result waits for approval keeps it: row, temp dir and state stay, never requeued', async () => {
+    job('ap', 'verifying');
+    updateJob(db, 'ap', { reason: 'waiting for approval', lane: 'encode' }, now);
+    await park('ap');
+    // A stale row of a job that ended meanwhile is dropped, and the job is left as it was.
+    job('old', 'done');
+    await park('old');
+    job('enc', 'encoding');
+    await mkdir(join(tc, 'enc'));
     const result = await startupSweep(db, sweepDeps());
-    expect(result).toMatchObject({ interrupted: ['ap'], tempRemoved: 1 });
+    expect(result).toMatchObject({ parked: ['ap'], interrupted: ['enc'], tempRemoved: 2 });
     expect(findJob(db, 'ap')).toMatchObject({
-      state: 'failed',
-      failureCode: 'interrupted',
+      state: 'verifying',
+      reason: 'waiting for approval',
       requeues: 0,
-      reason:
-        'the server restarted while the result waited for approval; the result was discarded and the original is untouched',
+      failureCode: null,
     });
+    expect(listApprovals(db).map((r) => r.jobId)).toEqual(['ap']);
     expect(findJob(db, 'old')?.state).toBe('done');
-    expect(listApprovals(db)).toEqual([]);
-    expect(listTrace(db, 'ap').map((e) => [e.nodeId, e.port, e.reason])).toEqual([
-      ['gate', null, 'failed: the server restarted while waiting for approval'],
-    ]);
-    expect(await readdir(tc)).toEqual([]);
+    expect(listTrace(db, 'ap')).toEqual([]);
+    expect(await readdir(tc)).toEqual(['ap']);
+    expect(await readFile(join(tc, 'ap', 'out.mkv'), 'utf8')).toBe('verified');
   });
+
+  type Parked = { output?: string | null; bytes?: string };
+  it.each<[string, Parked, string]>([
+    [
+      'no snapshot (parked by an older version)',
+      { output: null },
+      'nothing was kept to pick it up again',
+    ],
+    [
+      'a snapshot naming another folder',
+      { output: '/elsewhere/out.mkv' },
+      'what was kept of it cannot be read',
+    ],
+    ['no parked file', { output: 'TC/ap/gone.mkv' }, 'the parked result is missing'],
+    ['a parked file of another size', { bytes: 'cut' }, 'the parked result changed size'],
+  ])(
+    'with %s the job fails as interrupted, not requeued, and the result goes with the temp dir',
+    async (_, o, why) => {
+      job('ap', 'verifying');
+      // `TC` stands for the transcode dir, made per test.
+      const output = typeof o.output === 'string' ? o.output.replace(/^TC/, tc) : o.output;
+      await park('ap', { ...o, ...(output !== undefined ? { output } : {}) });
+      const result = await startupSweep(db, sweepDeps());
+      expect(result).toMatchObject({ parked: [], interrupted: ['ap'], tempRemoved: 1 });
+      expect(findJob(db, 'ap')).toMatchObject({
+        state: 'failed',
+        failureCode: 'interrupted',
+        requeues: 0,
+        reason: `the server restarted while the result waited for approval and ${why}; the result was discarded and the original is untouched`,
+      });
+      expect(listApprovals(db)).toEqual([]);
+      expect(listTrace(db, 'ap').map((e) => [e.nodeId, e.port, e.reason])).toEqual([
+        ['gate', null, 'failed: the server restarted while waiting for approval'],
+      ]);
+      expect(await readdir(tc)).toEqual([]);
+    },
+  );
 
   it('a job failed as interrupted while it encoded or verified: its Render reads failed on the trace; a requeued one, or one still deciding, gets nothing', async () => {
     const graph = mainGraph(

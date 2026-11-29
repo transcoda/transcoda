@@ -280,6 +280,8 @@ export class EngineService {
       await this.finishCleaning(job, j);
     }
     this.scheduler.start();
+    // Results that waited for approval when the server stopped wait again (the sweep kept them).
+    this.scheduler.resumeParked(sweep.parked);
     this.mediaPass.kick();
     return sweep;
   }

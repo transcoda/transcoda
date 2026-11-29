@@ -4,9 +4,11 @@ import {
   type ApprovalRow,
   deleteApproval,
   findApproval,
+  findApprovalResume,
   insertApproval,
   listApprovals,
   parkedBytes,
+  setApprovalResume,
 } from './approvals.ts';
 import { insertTestJob, now, seededDb } from './testing.ts';
 
@@ -59,5 +61,22 @@ describe('job approvals', () => {
       "UPDATE job_approvals SET plan = 'nope', output_probe = '{' WHERE job_id = 'a'",
     ).run();
     expect(findApproval(db, 'a')).toMatchObject({ plan: null, outputProbe: null });
+  });
+
+  it('keeps what a parked job needs after a restart, apart from the row the job page reads', () => {
+    insertTestJob(db, 'a', { state: 'verifying' });
+    insertTestJob(db, 'b', { state: 'verifying' });
+    insertApproval(db, parked('a'), { version: 1, outputPath: '/t/a/out.mkv' });
+    insertApproval(db, parked('b'));
+    expect(findApprovalResume(db, 'a')).toEqual({ version: 1, outputPath: '/t/a/out.mkv' });
+    expect(findApprovalResume(db, 'b')).toBeNull();
+    expect(findApproval(db, 'a')).toEqual(parked('a'));
+    expect(setApprovalResume(db, 'b', { version: 1, warnings: ['w'] })).toBe(true);
+    expect(findApprovalResume(db, 'b')).toEqual({ version: 1, warnings: ['w'] });
+    expect(setApprovalResume(db, 'none', { version: 1 })).toBe(false);
+    expect(findApprovalResume(db, 'none')).toBeNull();
+    // A cell that is not a JSON object reads as none.
+    db.prepare(`UPDATE job_approvals SET resume = '[1]' WHERE job_id = 'a'`).run();
+    expect(findApprovalResume(db, 'a')).toBeNull();
   });
 });

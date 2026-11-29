@@ -3,12 +3,17 @@
 import { readFile, stat } from 'node:fs/promises';
 import type { JsonValue, WorkflowGraph } from '@transcoda/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { findJobResult, listTrace } from '../../db/repos/jobs/jobs.ts';
+import { createTestApp } from '../../app/testing/app.ts';
+import { findApproval, findJobResult, listTrace } from '../../db/repos/jobs/jobs.ts';
 import { edge, mainGraph, node } from '../../workflows/testing.ts';
 import { probeOf } from '../testing/builders.ts';
 import {
+  caps,
+  configDir,
   fake,
+  fakeExec,
   file,
+  fsOps,
   listAll,
   queue,
   row,
@@ -324,5 +329,55 @@ describe('pipeline: size gate writes the track changes', () => {
     fake.outputProbe = remuxProbe();
     await spawner.complete({ bytes: 990 });
     expect(await settled(second)).toMatchObject({ state: 'done', workflowVersion: 3 });
+  });
+
+  it('with an Approval after the gate, a restart while it waits keeps the track changes as the reason', async () => {
+    const graph = mainGraph(
+      [
+        node('in', 'core:input-manual'),
+        node('sd', 'core:set-default-track', { audioLanguages: ['fr'] }),
+        toH264(),
+        node('sg', 'core:size-gate', { minSavingPercent: 50, belowMinimum: 'write-track-changes' }),
+        node('ap', 'core:approval', { expireAfterDays: 7 }),
+        node('ro', 'core:replace-original'),
+      ],
+      [
+        edge('in', 'sd'),
+        edge('sd', 'ev'),
+        edge('ev', 'sg'),
+        edge('sg', 'ap', { from: 'pass' }),
+        edge('ap', 'ro', { from: 'pass' }),
+      ],
+    );
+    const id = await queue(file(), workflow(graph));
+    await t.deps.engine.start();
+    await until('encode', () => spawner.calls.length >= 1);
+    await spawner.complete({ bytes: 900 });
+    await until('remux', () => spawner.calls.length >= 2);
+    fake.outputProbe = remuxProbe();
+    await spawner.complete({ bytes: 990 });
+    await until('parked', () => findApproval(t.db, id) !== null);
+    await t.deps.engine.stop();
+
+    const app = createTestApp({
+      db: t.db,
+      config: { configDir, transcodeDir, ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe' },
+      capabilities: caps,
+      fsOps,
+      exec: fakeExec,
+    });
+    try {
+      expect((await app.deps.engine.start()).parked).toEqual([id]);
+      await until('the job to wait again', () => app.deps.engine.approvals.has(id));
+      expect(app.deps.engine.approve(id, 'alice')).toBe('ok');
+      expect(await settled(id)).toMatchObject({
+        state: 'done',
+        reason: 'saved only 10.0%, below 50% → wrote track changes without re-encoding',
+      });
+      expect((await stat(file())).size).toBe(990);
+      expect(findJobResult(t.db, id)).toMatchObject({ outcome: 'done', afterBytes: 990 });
+    } finally {
+      await app.deps.engine.stop();
+    }
   });
 });

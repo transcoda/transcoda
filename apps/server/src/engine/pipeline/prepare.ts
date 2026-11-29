@@ -58,8 +58,10 @@ import {
   estimateBytes,
   laneFor,
   originalLanguageOf,
+  type PlanNotes,
   planOf,
   renderOnPath,
+  replanFor,
   sizeGateDecides,
   slotFitOf,
 } from './plan.ts';
@@ -385,11 +387,14 @@ export async function runPrepare(
   }
 
   const auto = autoStreams(model, built.autoPicks);
+  const planNotes: PlanNotes = {
+    originalLanguage,
+    notes: model.streams.map((s) => defaultNotes.get(s) ?? null),
+  };
   const prepared: Prepared = {
     realPath,
     library,
     fp,
-    stat,
     probe,
     model,
     asBuilt,
@@ -403,14 +408,8 @@ export async function runPrepare(
     plan,
     // Retarget and the software fallback keep the streams in order, so each note stays with
     // the stream at its index.
-    replan: (other, origins) => {
-      const notes = new Map<StreamPlan, string>();
-      for (const [i, s] of other.streams.entries()) {
-        const note = defaultNotes.get(model.streams[origins?.[i] ?? i] as StreamPlan);
-        if (note !== undefined) notes.set(s, note);
-      }
-      return planOf(other, probe, originalLanguage, notes);
-    },
+    planNotes,
+    replan: replanFor(probe, planNotes),
     tempDir,
     outputPath,
     logPath: logPathFor(config, job),
