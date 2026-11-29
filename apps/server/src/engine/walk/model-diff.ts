@@ -1,5 +1,5 @@
-// What a plugin build hook changed in the model: the extra input files and loudness targets it
-// must leave alone, and the video encoders it picked.
+// What a plugin build hook changed in the model: the extra input files, subtitle files to write
+// and loudness targets it must leave alone, and the video encoders it picked.
 import type { BuildModel } from '@transcoda/sdk';
 import { type AutoPick, isExtraStream } from '../model/model.ts';
 
@@ -62,13 +62,18 @@ function changesLoudness(before: BuildModel, after: BuildModel): boolean {
 /**
  * What a plugin build hook must leave alone, read before it runs; the check returns why the hook's
  * model is refused (null: it is not). Only core nodes choose input files (a plugin could otherwise
- * make ffmpeg read any path) and set loudness targets (a pass over the source of their own).
+ * make ffmpeg read any path), set loudness targets (a pass over the source of their own) and
+ * choose subtitle files to write (a plugin could otherwise name any file in the library).
  */
 export function pluginGuard(before: BuildModel): (after: BuildModel) => string | null {
   const files = inputFilesOf(before);
+  const sidecars = JSON.stringify(before.sidecarOutputs ?? []);
   return (after) => {
     if (inputFilesOf(after) !== files || repointsSourceStream(after)) {
       return 'plugin build hooks cannot change input files';
+    }
+    if (JSON.stringify(after.sidecarOutputs ?? []) !== sidecars) {
+      return 'plugin build hooks cannot change subtitle files to write';
     }
     if (changesLoudness(before, after)) {
       return 'plugin build hooks cannot change loudness normalization';
