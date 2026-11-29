@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.10.1",
+    "date": "2026-11-29",
+    "entries": [
+      {
+        "type": "fixed",
+        "text": "On a job's workflow drawing, the step that is running no longer has its outline cut off along the bottom, and the progress text on an encoding step is readable in dark mode."
+      }
+    ]
+  },
+  {
     "version": "0.10.0",
     "date": "2026-11-29",
     "entries": [
