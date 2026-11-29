@@ -37,6 +37,11 @@ export interface Config {
   ffmpegPath: string;
   /** Defaults to `ffprobe` beside `ffmpegPath` when that has a directory part. */
   ffprobePath: string;
+  /**
+   * TRANSCODA_VMAF_FFMPEG_PATH: the ffmpeg run only to score VMAF (it must have libvmaf; never
+   * used to encode). Defaults to `ffmpegPath`, which works when that ffmpeg has libvmaf.
+   */
+  vmafFfmpegPath: string;
   /** Absolute roots an output node may write under (none by default). */
   outputRoots: string[];
   /** linuxserver.io-style owner for files the engine writes; null when unset. */
@@ -465,6 +470,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     buildId: parseBuildId(env.TRANSCODA_BUILD_ID),
     ffmpegPath,
     ffprobePath: env.TRANSCODA_FFPROBE_PATH || defaultFfprobe(ffmpegPath),
+    vmafFfmpegPath: env.TRANSCODA_VMAF_FFMPEG_PATH || ffmpegPath,
     outputRoots: parseOutputRoots(env.TRANSCODA_OUTPUT_ROOTS),
     puid: parseId('PUID', env.PUID),
     pgid: parseId('PGID', env.PGID),

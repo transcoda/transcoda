@@ -40,6 +40,14 @@ export function toolPaths(): { ffmpegPath: string; ffprobePath: string } {
   };
 }
 
+/**
+ * The ffmpeg that scores VMAF, as the server picks it (TRANSCODA_VMAF_FFMPEG_PATH, else the main
+ * ffmpeg). The e2e container sets it to the bundled scoring ffmpeg.
+ */
+export function vmafFfmpegPath(): string {
+  return process.env.TRANSCODA_VMAF_FFMPEG_PATH || toolPaths().ffmpegPath;
+}
+
 /** A fresh directory under .local/tmp/; the caller removes it in its afterAll. */
 export async function tempDir(prefix: string): Promise<string> {
   await mkdir(TMP_DIR, { recursive: true });

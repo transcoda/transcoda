@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { loadOrCreateSecretKey } from '../auth/secret-key.ts';
 import { probeGpus, usableHardware } from '../capabilities/devices.ts';
 import { probeFfmpeg } from '../capabilities/ffmpeg.ts';
+import { probeVmaf } from '../capabilities/vmaf.ts';
 import { backupDirOf } from '../db/backup.ts';
 import { backupOnBuildChange, hashBuildFile } from '../db/build-backup.ts';
 import { migrate } from '../db/migrate.ts';
@@ -88,7 +89,14 @@ export async function createDeps(
   const probed = await probeFfmpeg(config.ffmpegPath);
   const listed = probed.available ? { ...probed, gpus: await probeGpus() } : probed;
   const hardware = await usableHardware(listed);
-  const capabilities = hardware.capabilities;
+  // The ffmpeg that only scores VMAF; without it VMAF is unavailable and nothing else changes.
+  const vmaf = await probeVmaf(config.vmafFfmpegPath);
+  const capabilities = { ...hardware.capabilities, vmaf };
+  if (vmaf.available) {
+    log.info(`VMAF scoring with ${vmaf.path} (${vmaf.version})`);
+  } else {
+    log.info(`VMAF scoring unavailable (${vmaf.error}); quality checks that need it cannot run`);
+  }
   for (const what of hardware.dropped) {
     log.info(`hardware encoding unavailable: ${what}; jobs encode without it`);
   }

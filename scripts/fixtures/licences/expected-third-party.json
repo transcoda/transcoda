@@ -11,6 +11,15 @@
       "textKey": "sha256:a5f4c1cc4755a2ebed2c0a4af9a63ffb8f72f41e2cf1e1d52eebb218370fd772"
     },
     {
+      "name": "FFmpeg for VMAF scoring",
+      "version": "8.1 autobuild-2026-10-31-12-59",
+      "licence": "GPL-3.0-or-later",
+      "homepage": "https://github.com/BtbN/FFmpeg-Builds",
+      "origin": "image",
+      "usedBy": ["image"],
+      "textKey": "sha256:0d3165a5f62fc42a4925adcca93b32a58676f61c3de1160a6b06915bbda1c67a"
+    },
+    {
       "name": "jellyfin-ffmpeg",
       "version": "8.1.3-1-bookworm",
       "licence": "GPL-3.0-or-later",
@@ -84,6 +93,7 @@
     }
   ],
   "texts": {
+    "sha256:0d3165a5f62fc42a4925adcca93b32a58676f61c3de1160a6b06915bbda1c67a": "A second FFmpeg is a separate program in the image\n(/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg), run by Transcoda as a process only to measure\nVMAF; it includes libvmaf (BSD-2-Clause-Patent) and further libraries under their own\nlicenses. It is the static GPL build of the FFmpeg 8.1 release branch from\nBtbN/FFmpeg-Builds, release autobuild-2026-10-31-12-59:\nhttps://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-10-31-12-59\nIts source code: the archive name in /usr/lib/transcoda/ffmpeg-vmaf/BUILD names the FFmpeg\ncommit (https://github.com/FFmpeg/FFmpeg), and the build scripts of\nhttps://github.com/BtbN/FFmpeg-Builds at that release name the source of every library\nit includes. On request, the maintainers of Transcoda provide the complete corresponding\nsource through https://github.com/transcoda/transcoda/issues.\n\nhand text GPL-3.0.txt\n",
     "sha256:6dbb0f633035a362f594b5d57e18becf58be673b387e420571dc810de7024199": "MIT License\n\nCopyright (c) Example Author\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software.\n",
     "sha256:6e8d1a7017011bc6df98ec3fda7a450b48d81d197fcdec86bf6b256e0b6fac6c": "Hand-supplied licence text for pkg-d\n",
     "sha256:98306953d88249ecdeb18915358b9a0d9067365d8333802d2da85e4bc10a2108": "Node.js 26.13 (the image's node:26.13-bookworm-slim base; `node --version` in the\ncontainer names the exact release) is licensed under the MIT license and bundles\nthird-party components under their own licenses. The full text, with every bundled\ncomponent, is the LICENSE file of that release, for example\nhttps://github.com/nodejs/node/blob/v26.13.0/LICENSE\n",

@@ -218,6 +218,14 @@ The render refuses filters that are not whole, even pixel counts (`filterProblem
 
 Every write of `failed` names one of `FAILURE_CODES` (`packages/shared/src/engine/states.ts`): `interrupted`, `source_unreadable`, `source_changed`, `encode`, `verify`, `replace`, `workflow`, `internal`. In the pipeline use `final(code, …)` or `retryable(code, …)`; the sweep and the scheduler set their own. Any other final state, and Retry failed, clear it. The code is for metrics; people see the reason.
 
+## VMAF scoring
+
+jellyfin-ffmpeg has no `libvmaf`, so the image ships a second ffmpeg that is used **only to score**: the static GPL build of the matching release branch (`FFMPEG_VMAF_BRANCH`, 8.1) from BtbN/FFmpeg-Builds, installed by `docker/ffmpeg-vmaf/install.sh` at `/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg`. Nothing else in the engine runs it, and it never encodes, decodes for verify or probes.
+
+- **Pins.** `FFMPEG_VMAF_AMD64` and `FFMPEG_VMAF_ARM64` in `docker/Dockerfile` are each `<release tag>@sha256:<archive sha-256>`, on the same month-end release (daily releases are deleted after about two weeks). The archive name holds the ffmpeg commit, so the script reads it from the release's `checksums.sha256`, but the checksum it trusts is the pinned one. Renovate updates tag and checksum together (custom datasources in `renovate.json` that read GitHub's asset digests). `e2e/Dockerfile` installs the same build from the same pins (`scripts/e2e-docker.sh` passes them), so the real-ffmpeg tier scores with it. The third-party notices name it (`imageEntries` in `scripts/third-party-notices.ts`).
+- **Probe** (`capabilities/vmaf.ts`): at start, `TRANSCODA_VMAF_FFMPEG_PATH` (default: the main ffmpeg) is asked for its version and `-filters`, and each model in `VMAF_MODELS` scores one second of grey frames. Any failure gives `capabilities.vmaf` `available: false` with the reason, and the server starts as usual. Outside the image a local ffmpeg with `libvmaf` (Homebrew's has it) works as is.
+- **Models**: the ones built into libvmaf, so no model files ship: `vmaf_v0.6.1`, and `vmaf_4k_v0.6.1` for 4K outputs (`VMAF_MODELS`).
+
 ## ffmpeg versions
 
 The image ships jellyfin-ffmpeg 8 (`JELLYFIN_FFMPEG_VERSION` in `docker/Dockerfile`); local development often has ffmpeg 9. Code must work on both:
