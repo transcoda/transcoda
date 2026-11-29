@@ -22,7 +22,6 @@ import {
   isMkvCover,
   kept,
   outputOrder,
-  writesOnlySidecars,
   yuv420Depth,
 } from '../model/model.ts';
 import type { SlotFit } from '../queue/scheduler.ts';
@@ -189,7 +188,6 @@ export function planOf(
     streams,
     ...(sidecars.length > 0 ? { sidecars } : {}),
     rewrite: !isIdentity(model, probe),
-    ...(writesOnlySidecars(model, probe) ? { sidecarsOnly: true as const } : {}),
     output: outputOrder(model)
       .filter((s) => !isMkvCover(model, s))
       .map((s) => outputTrack(s, probe)),

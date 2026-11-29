@@ -270,14 +270,10 @@ export async function runPrepare(
     defaultNotes.set(s, other === undefined ? note : `${note}; ${other}`);
   }
   const originalLanguage = originalLanguageOf(decided);
-  // The plan says what runs: a hook's default flags the normalizing undoes never make a job that
-  // renders read as one that only writes subtitle files.
-  const { sidecarsOnly: _planned, ...planned } = planOf(
-    model,
-    probe,
-    originalLanguage,
-    defaultNotes,
-  );
+  // The plan says what runs (only here: a replan for track changes renders the video): a hook's
+  // default flags the normalizing undoes never make a job that renders read as one that only
+  // writes subtitle files.
+  const planned = planOf(model, probe, originalLanguage, defaultNotes);
   const plan: JobPlan = sidecarsOnly ? { ...planned, sidecarsOnly: true } : planned;
   // The video of a job that only writes subtitle files stays as it is: its size is the estimate.
   const estimatedBytes = sidecarsOnly
@@ -386,7 +382,7 @@ export async function runPrepare(
         return true;
       };
       core.update(job, ctl, {
-        walkPath: [...pass, ...gates.flatMap((g) => g.elsePath), ...(damaged?.path ?? [])]
+        walkPath: [...pass, ...open.flatMap((g) => g.elsePath), ...(damaged?.path ?? [])]
           .filter(once)
           .map(stepOf),
       });
@@ -404,7 +400,8 @@ export async function runPrepare(
     for (const g of gates) {
       const action = actions[g.actionIndex];
       const min = gateMinimum(action);
-      if (sidecarsOnly) {
+      // Only subtitle files to write: a size gate has nothing to measure (an Approval still asks).
+      if (sidecarsOnly && action?.kind === 'size-gate') {
         traceGateSidecarsOnly(core, job, ctl, g.nodeId, min);
         continue;
       }

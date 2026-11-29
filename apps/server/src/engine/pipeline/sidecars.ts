@@ -282,14 +282,15 @@ export async function writeBesideOriginal(
     libraryRoot: target.root,
     recycleFolder: target.recycleFolder,
   };
-  const recordRecycled = durableReplaceWrites(db, job.id, now, log).recordRecycled;
+  const record = durableReplaceWrites(db, job.id, now, log).recordRecycled;
+  // A file moved to the recycle folder is a change, even when the folder sync after it failed.
   let recycled = 0;
+  const recordRecycled: typeof record = (row) => {
+    recycled += 1;
+    record(row);
+  };
   const result = await installSidecars(fs, staged, {
-    recycle: async (path) => {
-      const problem = await recycleFile(recycleTarget, { fs, recordRecycled, now, log }, path);
-      if (problem === null) recycled += 1;
-      return problem;
-    },
+    recycle: (path) => recycleFile(recycleTarget, { fs, recordRecycled, now, log }, path),
     log,
   });
   p.warnings.push(...result.notes);

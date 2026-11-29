@@ -3,9 +3,17 @@
 // when the files are the only change, the video is left alone.
 import { readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { JsonValue } from '@transcoda/shared';
 import { describe, expect, it } from 'vitest';
 import { createTestApp } from '../../app/testing/app.ts';
-import { findApproval, findJobResult, listTrace, parkedBytes } from '../../db/repos/jobs/jobs.ts';
+import {
+  findApproval,
+  findApprovalResume,
+  findJobResult,
+  listTrace,
+  parkedBytes,
+  setApprovalResume,
+} from '../../db/repos/jobs/jobs.ts';
 import { node } from '../../workflows/testing.ts';
 import { probeOf } from '../testing/builders.ts';
 import {
@@ -264,6 +272,39 @@ describe('pipeline: subtitle files written next to the video', () => {
       expect((await readdir(show())).sort()).toEqual(['a.en.srt', 'a.mkv']);
     });
 
+    it('a file moved to the recycle folder is a change: a failed sync after it is not retried', async () => {
+      withSubtitles();
+      await writeFile(join(show(), 'a.en.srt'), 'old');
+      const eio = () => Object.assign(new Error('EIO'), { code: 'EIO' });
+      const { fsyncDir } = fsOps;
+      const faulty = {
+        ...fsOps,
+        // The recycle folder's copy of Show (never the library's own folder) cannot be synced.
+        fsyncDir: async (p: string) => {
+          if (p.endsWith('Show') && p !== show()) throw eio();
+          return fsyncDir(p);
+        },
+      };
+      await setup({ fs: faulty });
+      const id = await queue(
+        file(),
+        workflow(
+          line(
+            node('in', 'core:input-manual'),
+            node('xs', 'core:extract-subtitles', { ifExists: 'replace' }),
+            replaceNode(),
+          ),
+        ),
+      );
+      await t.deps.engine.start();
+      expect(await settled(id)).toMatchObject({ state: 'done', attempt: 1 });
+      // The new file waits for the old one's move to be durable, so only the move happened.
+      expect(findJobResult(t.db, id)?.problems).toEqual([
+        'subtitle file a.en.srt was moved to the recycle folder but the folder sync failed: EIO; the new a.en.srt was not written',
+      ]);
+      expect(await readdir(show())).toEqual(['a.mkv']);
+    });
+
     it('a move copies the original as it is and never takes it out of the library', async () => {
       withSubtitles();
       const original = await readFile(file());
@@ -327,6 +368,63 @@ describe('pipeline: subtitle files written next to the video', () => {
       expect(result?.command).toContain('-c:s copy -f srt');
       expect(extractCalls()).toHaveLength(0);
       expect(await readdir(show())).toEqual(['a.mkv']);
+    });
+
+    it('a dry run: the size gate has nothing to measure, an Approval is still undecided', async () => {
+      withSubtitles();
+      const id = await queue(
+        file(),
+        only(
+          node('sg', 'core:size-gate', { minSavingPercent: 50 }),
+          node('ap', 'core:approval', { expireAfterDays: 7 }),
+          replaceNode(),
+        ),
+        { dryRun: true },
+      );
+      await t.deps.engine.start();
+      expect(await settled(id)).toMatchObject({ state: 'dry_run' });
+      const last = (nodeId: string) =>
+        listTrace(t.db, id)
+          .filter((e) => e.nodeId === nodeId && e.phase === 'finish')
+          .at(-1);
+      expect(last('sg')).toMatchObject({ port: 'pass', findings: { sidecarsOnly: true } });
+      expect(last('ap')?.port ?? null).toBeNull();
+      expect(last('ap')?.findings).not.toMatchObject({ sidecarsOnly: true });
+    });
+
+    it('a result parked before the plan said files alone is an encoded output: it is kept and replaces the original', async () => {
+      withSubtitles();
+      const id = await queue(
+        file(),
+        only(node('ap', 'core:approval', { expireAfterDays: 7 }), replaceNode()),
+      );
+      await t.deps.engine.start();
+      await until('parked', () => findApproval(t.db, id) !== null);
+      await t.deps.engine.stop();
+      // As an older version parked it: no flag in the plan, and an encode of 8 bytes as output.
+      const resume = findApprovalResume(t.db, id) as {
+        plan: Record<string, unknown>;
+        outputPath: string;
+      };
+      delete resume.plan.sidecarsOnly;
+      setApprovalResume(t.db, id, resume as unknown as JsonValue);
+      await writeFile(resume.outputPath, 'encoded!');
+      const app = createTestApp({
+        db: t.db,
+        config: { configDir, transcodeDir, ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe' },
+        capabilities: caps,
+        fsOps,
+        exec: fakeExec,
+      });
+      try {
+        expect((await app.deps.engine.start()).parked).toEqual([id]);
+        await until('waiting again', () => app.deps.engine.approvals.has(id));
+        expect(app.deps.engine.approve(id, 'alice')).toBe('ok');
+        expect(await settled(id)).toMatchObject({ state: 'done' });
+        expect(await readFile(file(), 'utf8')).toBe('encoded!');
+      } finally {
+        await app.deps.engine.stop();
+      }
     });
   });
 });
