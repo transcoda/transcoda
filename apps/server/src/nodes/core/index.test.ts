@@ -60,6 +60,15 @@ describe('core nodes', () => {
     expect(types.indexOf('core:embed-sidecar-subtitles')).toBe(types.indexOf('core:remux') + 1);
   });
 
+  it('extract-subtitles is a version 1 action with a build hook, after the embed node', () => {
+    const def = find('core:extract-subtitles');
+    expect([def.version, def.kind, def.build !== undefined]).toEqual([1, 'action', true]);
+    const types = coreNodes.map((d) => d.type);
+    expect(types.indexOf('core:extract-subtitles')).toBe(
+      types.indexOf('core:embed-sidecar-subtitles') + 1,
+    );
+  });
+
   it('has-stream accepts defaults and rejects a bad language code', () => {
     expect(parseSettings(find('core:has-stream'), {})).toMatchObject({
       ok: true,
@@ -77,6 +86,7 @@ describe('core nodes', () => {
       'core:embed-sidecar-subtitles',
       'core:encode-audio',
       'core:encode-video',
+      'core:extract-subtitles',
       'core:file-matches',
       'core:has-stream',
       'core:input-library',
@@ -263,6 +273,7 @@ describe('N12 on-node settings', () => {
       'core:keep-languages': ['languages'],
       'core:reorder-tracks': ['languages'],
       'core:embed-sidecar-subtitles': ['languages'],
+      'core:extract-subtitles': ['languages', 'removeFromFile'],
     });
   });
 });
