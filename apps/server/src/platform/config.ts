@@ -1,5 +1,6 @@
 import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { type ErrorTrackerTarget, parseErrorTrackerDsn } from './error-tracker.ts';
 import {
   OFFICIAL_BLOCKLIST_URL,
   OFFICIAL_CATALOG_URL,
@@ -94,6 +95,11 @@ export interface Config {
   updateCheck: boolean;
   /** TRANSCODA_METRICS (default true): false turns `/metrics` and `system.status` off (404). */
   metrics: boolean;
+  /**
+   * TRANSCODA_ERROR_TRACKER_DSN: a self-hosted GlitchTip or Sentry the web UI's error reports are
+   * forwarded to after scrubbing; null (the default) forwards nothing.
+   */
+  errorTracker: ErrorTrackerTarget | null;
 }
 
 function parsePositive(
@@ -408,6 +414,18 @@ function parseBuildId(value: string | undefined): string | null {
   return v;
 }
 
+function parseErrorTracker(value: string | undefined): ErrorTrackerTarget | null {
+  if (unset(value)) return null;
+  try {
+    return parseErrorTrackerDsn(value as string);
+  } catch (err) {
+    // The message never repeats the value: a DSN holds a key.
+    throw new ConfigError(
+      `TRANSCODA_ERROR_TRACKER_DSN ${err instanceof Error ? err.message : 'is invalid'}`,
+    );
+  }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const secret = env.TRANSCODA_SECRET_KEY;
   if (secret !== undefined && secret !== '' && !/^[0-9a-fA-F]{64}$/.test(secret)) {
@@ -462,6 +480,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pluginIsolationOff: parseIsolationSwitch(env.TRANSCODA_PLUGIN_ISOLATION),
     updateCheck: parseOnUnlessFalse('TRANSCODA_UPDATE_CHECK', env.TRANSCODA_UPDATE_CHECK),
     metrics: parseOnUnlessFalse('TRANSCODA_METRICS', env.TRANSCODA_METRICS),
+    errorTracker: parseErrorTracker(env.TRANSCODA_ERROR_TRACKER_DSN),
     healthStallHours: parsePositive(
       'TRANSCODA_HEALTH_STALL_HOURS',
       'hours',
