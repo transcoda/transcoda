@@ -1,13 +1,16 @@
-// The showcase library behind the README screenshots (scripts/screenshots/take.ts): invented
+// The showcase library behind the README screenshots (scripts/screenshots/take.ts): public-domain
 // movies and shows, a week of finished jobs and the probes the Statistics page reads, written
 // through the repositories into a stopped throwaway server's database.
 //
 // The few jobs the screenshots open ran for real on tiny fixture files; their plan, trace and
-// command are kept and only restyled to the sizes of a 4K film. Every other job is added here,
+// command are kept and only restyled to the sizes of a feature film. Every other job is added here,
 // with no trace. The files on disk are sparse files of the sizes the database names, so the
 // server's catch-up scan finds each one as it was recorded and queues nothing.
 //
-// Titles are invented. Never use a real film, show or person here.
+// Titles are public domain in the US only, as the website's are (docs/dev/testing.md, "README
+// screenshots"): films published before 1929, or later ones widely documented as public domain
+// (no notice, or no renewal), and only the episodes of a show documented as such. Never a title
+// still under copyright, a real person, or a title from the test fixtures.
 import {
   closeSync,
   existsSync,
@@ -110,78 +113,84 @@ interface Item {
 }
 
 /**
- * Invented titles only. The first five and the last two are the files that really run (take.ts,
- * REAL); the last two were not run this week, so the rest of the library stays as it was.
+ * Public-domain titles only, with their running time in minutes. The first five and the last two
+ * are the files that really run (take.ts, REAL); the last two were not run this week, so the rest
+ * of the library stays as it was.
  */
-const MOVIES: [string, number][] = [
-  ['The Brass Cartographer', 2020],
-  ['Kestrel Point Rescue', 2019],
-  ['The Tidewater Clockmaker', 2023],
-  ['Saltwater Parade', 2021],
-  ['Northbound Lanterns', 2018],
-  ['A Map of Small Rivers', 2022],
-  ['The Copper Meridian', 2017],
-  ['Winter at Halloway Station', 2016],
-  ['The Long Quiet of Marrow Hill', 2021],
-  ['Seven Bells for Agnes', 2014],
-  ['Harbor Lights', 1931],
-  ['Quiet Meadow', 1934],
-  ['The Paper Lantern', 1928],
-  ['Otter and Finch', 2021],
-  ['The Orchid Ledger', 2015],
-  ['Midnight at the Glassworks', 2018],
-  ['Lowtide Choir', 2020],
-  ['The Ninth Lighthouse', 2012],
-  ['Bramblewood Junction', 2011],
-  ['Sparrows Over Calder Bay', 2022],
-  ['The Weathervane Society', 2013],
-  ['The Cartwright Inheritance', 2010],
-  ['Fathoms Below Pellham', 2017],
-  ['The Last Tram to Oakhollow', 2021],
-  ['Juniper and the Kiln', 2016],
-  ["The Salt Merchant's Son", 2014],
-  ['Clockwork Harvest', 2018],
-  ['Ashgrove Nocturne', 2020],
-  ['The Moth Collector of Brill Street', 2023],
-  ['Signal from Tamsin Ridge', 2015],
-  ['Larkspur Avenue Blues', 2012],
-  ['The Unfinished Atlas of Wren Hollow', 2019],
-  ['Copperhead Lullaby', 2017],
-  ["The Ferryman's Almanac", 2022],
-  ['Driftwood Embassy', 2020],
-  ['Thirteen Kites over Velling', 2011],
-  ['The Glass Barometer', 2016],
-  ['Halcyon Underpass', 2021],
-  ["The Lamplighter's Rival", 2013],
-  ['Pebble Street Irregulars', 2018],
-  ['The Owl and the Ironmonger', 2024],
-  ['Riverglass Summer', 2010],
-  ['The Quiet Engine of Dunmore', 2023],
-  ['Kettle Island Radio', 2019],
-  ['The Velvet Signal Hour', 2015],
+const MOVIES: [string, number, number][] = [
+  ['Night of the Living Dead', 1968, 96],
+  ['Charade', 1963, 113],
+  ['Carnival of Souls', 1962, 78],
+  ['The Last Man on Earth', 1964, 86],
+  ['His Girl Friday', 1940, 92],
+  ['Nosferatu', 1922, 94],
+  ['The General', 1926, 78],
+  ['Sherlock Jr.', 1924, 45],
+  ['Safety Last!', 1923, 74],
+  ['The Gold Rush', 1925, 95],
+  ['The Cabinet of Dr. Caligari', 1920, 76],
+  ['The Kid', 1921, 68],
+  ['The Phantom of the Opera', 1925, 93],
+  ['Battleship Potemkin', 1925, 75],
+  ['The Lost World', 1925, 93],
+  ['Steamboat Bill, Jr.', 1928, 70],
+  ['The Passion of Joan of Arc', 1928, 82],
+  ['Sunrise', 1927, 94],
+  ['The Thief of Bagdad', 1924, 140],
+  ['Wings', 1927, 144],
+  ['The Jazz Singer', 1927, 88],
+  ['My Man Godfrey', 1936, 94],
+  ['Nothing Sacred', 1937, 77],
+  ['A Star Is Born', 1937, 111],
+  ['Meet John Doe', 1941, 122],
+  ['Scarlet Street', 1945, 102],
+  ['The Stranger', 1946, 95],
+  ['Penny Serenade', 1941, 119],
+  ['Kansas City Confidential', 1952, 99],
+  ['The Hitch-Hiker', 1953, 71],
+  ['Reefer Madness', 1936, 66],
+  ['Beat the Devil', 1953, 89],
+  ['The Little Shop of Horrors', 1960, 72],
+  ['Plan 9 from Outer Space', 1957, 79],
+  ['House on Haunted Hill', 1959, 75],
+  ['McLintock!', 1963, 127],
+  ['The Terror', 1963, 79],
+  ['Dementia 13', 1963, 75],
+  ['Santa Claus Conquers the Martians', 1964, 81],
+  ["The Brain That Wouldn't Die", 1962, 82],
+  ['Royal Wedding', 1951, 93],
+  ['Suddenly', 1954, 77],
+  ["Father's Little Dividend", 1951, 82],
+  ['Detour', 1945, 68],
+  ['The Man with the Golden Arm', 1955, 119],
 ];
 
-const SHOWS: { title: string; seasons: number[]; video: Video; hevc?: boolean }[] = [
+/**
+ * Shows, with only episodes documented as public domain: Flash Gordon's one season, and the first
+ * season of The Beverly Hillbillies (its copyright was not renewed).
+ */
+const SHOWS: {
+  title: string;
+  year: number;
+  seasons: number[];
+  minutes: number;
+  video: Video;
+  hevc?: boolean;
+}[] = [
   {
-    title: 'Harborview Precinct',
-    seasons: [10, 10],
-    video: { codec: 'h264', width: 1920, height: 1080, hdr: 'none', bitDepth: 8 },
-  },
-  {
-    title: 'The Lantern Keepers',
-    seasons: [8],
-    video: { codec: 'h264', width: 1920, height: 1080, hdr: 'none', bitDepth: 8 },
-  },
-  {
-    title: 'Copper and Pine',
-    seasons: [12],
-    video: { codec: 'hevc', width: 3840, height: 2160, hdr: 'hdr10', bitDepth: 10 },
-    hevc: true,
-  },
-  {
-    title: 'Small Hours Bakery',
-    seasons: [6],
+    title: 'Flash Gordon',
+    year: 1954,
+    seasons: [24],
+    minutes: 26,
     video: { codec: 'h264', width: 1280, height: 720, hdr: 'none', bitDepth: 8 },
+  },
+  {
+    title: 'The Beverly Hillbillies',
+    year: 1962,
+    seasons: [22],
+    minutes: 25,
+    video: { codec: 'hevc', width: 1920, height: 1080, hdr: 'none', bitDepth: 8 },
+    hevc: true,
   },
 ];
 
@@ -232,25 +241,22 @@ const FHD: Video = { codec: 'h264', width: 1920, height: 1080, hdr: 'none', bitD
 function movieItems(media: string): Item[] {
   const rnd = prng(19);
   const pick = <T>(xs: readonly T[]) => xs[Math.floor(rnd() * xs.length)] as T;
-  return MOVIES.map(([title, year], i) => {
+  return MOVIES.map(([title, year, minutes], i) => {
     const name = `${title} (${year})`;
     const folder = join(media, 'Movies', name);
     // The five real ones, then: 16 replaced, 4 kept, 5 already HEVC, the rest not run yet.
     let video: Video;
     let outcome: Outcome;
     if (i === 0) [video, outcome] = [UHD, 'done'];
-    else if (i === 1)
-      [video, outcome] = [{ ...UHD, codec: 'hevc', hdr: 'hdr10', bitDepth: 10 }, 'nothing_to_do'];
-    else if (i === 2) [video, outcome] = [UHD, 'not_yet'];
-    else if (i === 3) [video, outcome] = [UHD, 'not_yet'];
+    else if (i === 1) [video, outcome] = [{ ...FHD, codec: 'hevc' }, 'nothing_to_do'];
+    else if (i === 2) [video, outcome] = [FHD, 'not_yet'];
+    else if (i === 3) [video, outcome] = [FHD, 'not_yet'];
     else if (i === 4) [video, outcome] = [FHD, 'not_yet'];
     else if (i < 21) [video, outcome] = [rnd() < 0.45 ? UHD : FHD, 'done'];
     else if (i < 25) [video, outcome] = [FHD, 'kept_original'];
     else if (i < 30)
       [video, outcome] = [
-        rnd() < 0.5
-          ? { ...UHD, codec: 'hevc', hdr: pick(['hdr10', 'dolby-vision'] as const), bitDepth: 10 }
-          : { ...FHD, codec: 'hevc' },
+        rnd() < 0.5 ? { ...UHD, codec: 'hevc', bitDepth: 10 } : { ...FHD, codec: 'hevc' },
         'nothing_to_do',
       ];
     else if (i === 30)
@@ -261,8 +267,9 @@ function movieItems(media: string): Item[] {
     else if (i === 31) [video, outcome] = [{ ...FHD, codec: 'vc1' }, 'not_yet'];
     else if (i < 34) [video, outcome] = [{ ...FHD, width: 1280, height: 720 }, 'not_yet'];
     else [video, outcome] = [rnd() < 0.3 ? UHD : FHD, 'not_yet'];
-    if (year < 1960) video = { ...FHD, codec: video.codec };
-    const seconds = Math.round((95 + rnd() * 55) * 60);
+    // 1080p at most, but for the replaced job's film, which has a well-known 4K restoration.
+    if (i !== 0 && video.height > 1080) video = { ...FHD, codec: video.codec, bitDepth: 8 };
+    const seconds = minutes * 60;
     const kbps =
       video.height >= 2160
         ? video.codec === 'hevc'
@@ -334,14 +341,13 @@ function showItems(media: string): Item[] {
   const rnd = prng(7);
   const out: Item[] = [];
   for (const show of SHOWS) {
-    const folder = join(media, 'TV Shows', show.title);
+    const name = `${show.title} (${show.year})`;
+    const folder = join(media, 'TV Shows', name);
     show.seasons.forEach((count, s) => {
       for (let e = 1; e <= count; e++) {
         const code = `S${String(s + 1).padStart(2, '0')}E${String(e).padStart(2, '0')}`;
         const seasonFolder = join(folder, `Season ${String(s + 1).padStart(2, '0')}`);
-        const seconds = Math.round(
-          (show.title === 'Small Hours Bakery' ? 24 : 42 + rnd() * 14) * 60,
-        );
+        const seconds = Math.round((show.minutes + rnd() * 2) * 60);
         const kbps =
           show.video.height >= 2160
             ? 12_000 + rnd() * 4_000
@@ -356,11 +362,11 @@ function showItems(media: string): Item[] {
         out.push({
           library: 'shows',
           title: show.title,
-          year: null,
+          year: show.year,
           season: s + 1,
           episode: e,
           folder: seasonFolder,
-          path: join(seasonFolder, `${show.title} - ${code}.mkv`),
+          path: join(seasonFolder, `${name} - ${code}.mkv`),
           poster: join(folder, 'poster.jpg'),
           video: show.video,
           audio: [
@@ -629,6 +635,8 @@ function fingerprintOf(path: string) {
 // ---- seeding ----
 
 const iso = (ms: number) => new Date(ms).toISOString();
+/** About the time libx265 takes on a CPU: a little over real time for 1080p, more for 4K. */
+const encodeMs = (it: Item) => it.seconds * 1000 * (it.video.height >= 2160 ? 2.6 : 0.9);
 
 /** A raw update for what the repositories never change after the fact (times, sizes). */
 function patchRow(
@@ -682,13 +690,13 @@ function seed(db: Database, media: string, ids: ShowcaseIds): void {
     return it;
   };
   const real = {
-    replaced: byTitle('The Brass Cartographer'),
-    nothingToDo: byTitle('Kestrel Point Rescue'),
-    failed: byTitle('The Tidewater Clockmaker'),
-    dryRun: byTitle('Saltwater Parade'),
-    approval: byTitle('Northbound Lanterns'),
-    qualityGate: byTitle('The Velvet Signal Hour'),
-    subtitles: byTitle('Kettle Island Radio'),
+    replaced: byTitle('Night of the Living Dead'),
+    nothingToDo: byTitle('Charade'),
+    failed: byTitle('Carnival of Souls'),
+    dryRun: byTitle('The Last Man on Earth'),
+    approval: byTitle('His Girl Friday'),
+    qualityGate: byTitle('The Man with the Golden Arm'),
+    subtitles: byTitle('Detour'),
   };
   // Not run this week (the spread stays as it was), but replaced by its real job just now.
   real.qualityGate.outcome = 'done';
@@ -815,8 +823,7 @@ function seed(db: Database, media: string, ids: ShowcaseIds): void {
   for (const it of items) {
     if (it.finishedAt === null) continue;
     const encodes = it.outcome === 'done' || it.outcome === 'kept_original';
-    // About the time libx265 takes on a CPU: a little over real time for 1080p, more for 4K.
-    const took = encodes ? it.seconds * 1000 * (it.video.height >= 2160 ? 2.6 : 0.9) : 4_000;
+    const took = encodes ? encodeMs(it) : 4_000;
     const startedAt = it.finishedAt - took;
     const kbps = (it.sizeBytes * 8) / it.seconds / 1000;
     const after = Math.round(it.sizeBytes * it.ratio);
@@ -865,7 +872,7 @@ function seed(db: Database, media: string, ids: ShowcaseIds): void {
 
   // The real jobs, restyled: the newest of the week.
   restyleReal(db, ids.realJobs.replaced, real.replaced, {
-    startedAt: NOW - 6.6 * HOUR,
+    startedAt: NOW - 28 * 60_000 - encodeMs(real.replaced),
     finishedAt: NOW - 28 * 60_000,
     afterBytes: Math.round(real.replaced.sizeBytes * real.replaced.ratio),
   });
@@ -881,7 +888,7 @@ function seed(db: Database, media: string, ids: ShowcaseIds): void {
   });
   real.dryRun.ratio = 0.41;
   restyleReal(db, ids.realJobs.dryRun, real.dryRun, {
-    startedAt: NOW - 1.3 * HOUR - real.dryRun.seconds * 1000 * 2.6,
+    startedAt: NOW - 1.3 * HOUR - encodeMs(real.dryRun),
     finishedAt: NOW - 1.3 * HOUR,
     afterBytes: Math.round(real.dryRun.sizeBytes * real.dryRun.ratio),
   });
