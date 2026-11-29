@@ -56,30 +56,41 @@ function mappingsIn(schema: unknown, values: JsonObject): PathMapping[] {
     });
 }
 
+/** What a library check answers: see `libraryCheck` in service/helpers.ts. */
+type LibraryCheck = { ok: boolean; message: string; notInLibrary?: string };
+
 /**
  * A warning for each root folder (as the service sees it) that is not inside a library once
- * mapped: every file lookup in a folder Transcoda cannot place fails.
+ * mapped: every file lookup in a folder Transcoda cannot place fails. `notInLibrary` lists the
+ * folders (as Transcoda sees them) that exist but lie outside every library, which a new library
+ * would fix; the UI offers to create one.
  */
 export function rootWarnings(
   roots: string[],
   mappings: PathMapping[],
-  libraryCheck: (local: string) => { ok: boolean; message: string },
-): string[] {
+  libraryCheck: (local: string) => LibraryCheck,
+): { warnings: string[]; notInLibrary: string[] } {
   const paths = createPaths(mappings);
-  return roots.flatMap((root) => {
+  const warnings: string[] = [];
+  const notInLibrary: string[] = [];
+  for (const root of roots) {
     // Trailing slashes dropped (a loop: a /\/+$/ regex is quadratic on many slashes).
     let end = root.length;
     while (end > 1 && root[end - 1] === '/') end--;
     const remote = root.slice(0, end);
     const local = paths.toLocal(remote);
     const check = libraryCheck(local);
-    if (check.ok) return [];
-    return local === remote
-      ? [
-          `root folder ${remote} is not inside any library: add a path mapping from ${remote} to the matching library folder, or a library for it`,
-        ]
-      : [`root folder ${remote} maps to ${local}, but ${check.message}`];
-  });
+    if (check.ok) continue;
+    warnings.push(
+      local === remote
+        ? `root folder ${remote} is not inside any library: add a path mapping from ${remote} to the matching library folder, or a library for it`
+        : `root folder ${remote} maps to ${local}, but ${check.message}`,
+    );
+    if (check.notInLibrary !== undefined && !notInLibrary.includes(check.notInLibrary)) {
+      notInLibrary.push(check.notInLibrary);
+    }
+  }
+  return { warnings, notInLibrary };
 }
 
 /**
@@ -173,7 +184,7 @@ export interface PluginSettingsDeps {
   /** Why the plugin's nodes cannot run now, or null. */
   unavailable(name: string): string | null;
   /** Whether a folder on this server is inside a library (the path-mapping check). */
-  libraryCheck(local: string): { ok: boolean; message: string };
+  libraryCheck(local: string): LibraryCheck;
 }
 
 export class PluginSettings {
@@ -431,17 +442,20 @@ export class PluginSettings {
       const roots = strings(r.roots)
         .filter((p) => p.startsWith('/'))
         .slice(0, MAX_ROOTS);
-      const warnings = [
-        ...strings(r.warnings),
-        ...rootWarnings(roots, mappingsIn(integration.settingsSchema, candidate), (local) =>
-          this.deps.libraryCheck(local),
-        ),
-      ].map(clean);
+      const outside = rootWarnings(
+        roots,
+        mappingsIn(integration.settingsSchema, candidate),
+        (local) => this.deps.libraryCheck(local),
+      );
+      const warnings = [...strings(r.warnings), ...outside.warnings].map(clean);
+      // A folder whose path a secret happens to contain is left out: a redacted path is no path.
+      const notInLibrary = outside.notInLibrary.filter((p) => clean(p) === p);
       return {
         ok: true,
         message: clean(r.message),
         ...(typeof r.version === 'string' ? { version: clean(r.version) } : {}),
         ...(Array.isArray(r.warnings) || warnings.length > 0 ? { warnings } : {}),
+        ...(notInLibrary.length > 0 ? { notInLibrary } : {}),
       };
     }
     const kinds = ['unreachable', 'unauthorized', 'wrong-product', 'too-old', 'other'] as const;

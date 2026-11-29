@@ -1,7 +1,9 @@
 // POST /api/client-errors: the web UI's error reports (docs/dev/server-api.md, "Web UI error
 // reports"). A signed-in browser session only. The body is the session's CSRF token and up to 20
 // scrubbed events; each becomes a `client_error` log line and counts in
-// `transcoda_client_errors_total`. Nothing is stored and nothing leaves the server.
+// `transcoda_client_errors_total`. Nothing is stored. Nothing leaves the server unless
+// `TRANSCODA_ERROR_TRACKER_DSN` names a GlitchTip or Sentry: then each line the throttle lets
+// through is forwarded there too (sentry.ts), exactly as logged.
 import { join } from 'node:path';
 import { ClientErrorBatchSchema } from '@transcoda/shared';
 import type { Context } from 'hono';
@@ -11,6 +13,8 @@ import { checkOrigin } from '../../auth/host-check.ts';
 import type { Logger } from '../../platform/logger.ts';
 import type { AppDeps } from '../../rpc/context.ts';
 import type { ResolvedAuth } from '../auth-context.ts';
+import { createSentrySink } from './sentry.ts';
+import type { ClientErrorSink } from './sink.ts';
 import { SourceMaps } from './source-maps.ts';
 import { LogThrottle } from './throttle.ts';
 
@@ -36,6 +40,20 @@ export const clientErrorsBodyLimit = bodyLimit({
 const refuse = (c: Context, status: 400 | 401 | 403, code: string, message: string) =>
   c.json({ code, message }, status);
 
+/** Where reports go besides the log, each only when its environment variable is set. */
+function createSinks(deps: Pick<AppDeps, 'config' | 'now'>, log: Logger): ClientErrorSink[] {
+  const sinks: ClientErrorSink[] = [];
+  const tracker = deps.config.errorTracker;
+  if (tracker !== null) {
+    sinks.push(createSentrySink(tracker, { log, now: deps.now, environment: deps.config.nodeEnv }));
+    log.info({
+      msg: 'client_error reports are forwarded to the error tracker',
+      host: tracker.host,
+    });
+  }
+  return sinks;
+}
+
 /** The route's handler; one per app, holding the log throttle and the parsed source maps. */
 export function createClientErrorsHandler(
   deps: Pick<AppDeps, 'config' | 'allowedHosts' | 'secretKey' | 'metrics' | 'now'>,
@@ -45,6 +63,7 @@ export function createClientErrorsHandler(
   const maps = new SourceMaps(
     deps.config.webDistDir === null ? null : join(deps.config.webDistDir, 'assets'),
   );
+  const sinks = createSinks(deps, log);
 
   return async (c, resolved) => {
     const { auth } = resolved;
@@ -92,6 +111,7 @@ export function createClientErrorsHandler(
         count: e.count,
         stack,
       });
+      for (const sink of sinks) sink.send({ ...e, stack, receivedAt: deps.now() });
     }
     return c.body(null, 204);
   };

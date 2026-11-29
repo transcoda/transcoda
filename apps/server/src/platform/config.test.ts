@@ -129,6 +129,23 @@ describe('loadConfig', () => {
     );
   });
 
+  it('TRANSCODA_ERROR_TRACKER_DSN: off when unset or blank; a DSN is read; a bad one stops the start without repeating it', () => {
+    expect(loadConfig({}).errorTracker).toBeNull();
+    expect(loadConfig({ TRANSCODA_ERROR_TRACKER_DSN: ' ' }).errorTracker).toBeNull();
+    expect(
+      loadConfig({ TRANSCODA_ERROR_TRACKER_DSN: 'https://abc@tracker.example.net/5' }).errorTracker,
+    ).toEqual({
+      envelopeUrl: 'https://tracker.example.net/api/5/envelope/',
+      publicKey: 'abc',
+      host: 'tracker.example.net',
+    });
+    const bad = () =>
+      loadConfig({ TRANSCODA_ERROR_TRACKER_DSN: 'https://abc@tracker.example.net' });
+    expect(bad).toThrow(ConfigError);
+    expect(bad).toThrow(/^TRANSCODA_ERROR_TRACKER_DSN must be a DSN like/);
+    expect(bad).not.toThrow(/abc|tracker\.example/);
+  });
+
   it('parses allowed hosts trimmed and lowercased', () => {
     const c = loadConfig({ TRANSCODA_ALLOWED_HOSTS: 'Media.Local, nas.lan ' });
     expect(c.allowedHosts).toEqual(['media.local', 'nas.lan']);
