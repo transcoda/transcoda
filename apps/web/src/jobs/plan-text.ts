@@ -94,11 +94,22 @@ export function dropLine(dropped: JobPlan['streams']): string | null {
   return `Drop ${dropped.length} more in ${langs}: ${names.slice(0, SHOWN_NAMES).join(', ')}${more}`;
 }
 
-/** "2 of 3 embedded" for the subtitle files table; null when the plan has no sidecars. */
+/**
+ * "2 of 3 embedded" for the subtitle files table, "2 written" for files written from tracks, both
+ * when it has both; null when the plan has no sidecars.
+ */
 export function sidecarSummary(plan: JobPlan): string | null {
   const all = plan.sidecars ?? [];
   if (all.length === 0) return null;
-  return `${all.filter((s) => s.action === 'embed').length} of ${all.length} embedded`;
+  const read = all.filter((s) => s.action !== 'extract');
+  const written = all.length - read.length;
+  const parts = [
+    ...(read.length > 0
+      ? [`${read.filter((s) => s.action === 'embed').length} of ${read.length} embedded`]
+      : []),
+    ...(written > 0 ? [`${written} written`] : []),
+  ];
+  return parts.join(', ');
 }
 
 export function wouldDo(plan: JobPlan): 'Rewrite once' | 'Nothing' {

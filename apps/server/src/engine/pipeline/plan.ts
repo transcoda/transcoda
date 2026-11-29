@@ -215,8 +215,32 @@ function outputTrack(s: StreamPlan, probe: ProbeResult): NonNullable<JobPlan['ou
   return track;
 }
 
-/** One entry per extra input file (input order): embedded, or dropped with the reason. */
+/**
+ * One entry per extra input file (input order): embedded, or dropped with the reason; then one
+ * per subtitle file written from a track (`extract`), saying which track and whether it leaves the
+ * file.
+ */
 function sidecarsOf(model: BuildModel): NonNullable<JobPlan['sidecars']> {
+  const written = (model.sidecarOutputs ?? []).map((out) => {
+    const stream = model.streams.find(
+      (s) => !isExtraStream(s) && s.sourceIndex === out.sourceIndex,
+    );
+    const removed = stream === undefined || !stream.keep;
+    const codec = out.codec === 'copy' ? out.label.codec : out.codec === 'srt' ? 'subrip' : 'ass';
+    return {
+      file: out.file,
+      language: out.label.language,
+      forced: out.label.forced,
+      sdh: out.label.sdh,
+      codec,
+      action: 'extract' as const,
+      note: `from subtitle #${out.sourceIndex}${removed ? ', removed from the file' : ''}`,
+    };
+  });
+  return [...embeddedOf(model), ...written];
+}
+
+function embeddedOf(model: BuildModel): NonNullable<JobPlan['sidecars']> {
   return model.streams
     .filter(isExtraStream)
     .sort((a, b) => (a.input ?? 0) - (b.input ?? 0) || a.order - b.order)

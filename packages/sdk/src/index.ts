@@ -38,6 +38,7 @@ export {
   type LoudnessTarget,
   type PluginFinishAction,
   type ProbeResult,
+  type SidecarOutput,
   STREAM_PLAN_TYPES,
   type StreamPlan,
   type VideoFilters,

@@ -1287,6 +1287,86 @@
       }
     },
     {
+      "type": "core:extract-subtitles",
+      "version": 1,
+      "kind": "action",
+      "title": "Extract subtitles to files",
+      "description": "Writes subtitle tracks as files next to the video (Example.en.srt, Example.en.forced.srt), named so Jellyfin and Plex find them. Can remove the tracks from the file.",
+      "icon": "captions",
+      "inputs": [
+        {
+          "id": "file",
+          "label": "File",
+          "type": "file"
+        }
+      ],
+      "outputs": [
+        {
+          "id": "file",
+          "label": "File",
+          "type": "file"
+        }
+      ],
+      "settingsSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "languages": {
+            "default": [],
+            "description": "Languages to extract (empty: all)",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^([a-z]{2,3}|unknown)$"
+            }
+          },
+          "tracks": {
+            "default": "all",
+            "description": "Which tracks: all, only forced, all but forced, or only the default",
+            "type": "string",
+            "enum": [
+              "all",
+              "forced",
+              "not-forced",
+              "default"
+            ]
+          },
+          "imageSubtitles": {
+            "default": false,
+            "description": "Image subtitles too",
+            "help": "Also write Blu-ray (PGS) tracks, as .sup files. DVD subtitles cannot be written.",
+            "type": "boolean"
+          },
+          "removeFromFile": {
+            "default": false,
+            "description": "Remove from the file",
+            "help": "Take the written tracks out of the video.",
+            "type": "boolean"
+          },
+          "ifExists": {
+            "default": "keep",
+            "description": "When the file is already there: keep it (the track stays in the video) or replace it (the old file goes to the recycle folder)",
+            "type": "string",
+            "enum": [
+              "keep",
+              "replace"
+            ]
+          }
+        }
+      },
+      "onNodeSettings": [
+        "languages",
+        "removeFromFile"
+      ],
+      "finishPhase": null,
+      "source": {
+        "kind": "core"
+      },
+      "availability": {
+        "available": true
+      }
+    },
+    {
       "type": "core:render",
       "version": 1,
       "kind": "finish",

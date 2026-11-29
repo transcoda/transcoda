@@ -263,6 +263,32 @@ describe('planSummary', () => {
     expect(planSummary({ ...base, sidecars: [sidecar('c.sup', 'drop')] })).toBe('rewrite the file');
   });
 
+  it('counts the subtitle files that will be written next to the video', () => {
+    const file = (name: string, action: 'embed' | 'extract') => ({
+      file: name,
+      language: 'eng',
+      forced: false,
+      sdh: false,
+      codec: 'subrip',
+      action,
+      note: '',
+    });
+    const base = plan(true, [stream(0, 'video', 'keep'), stream(1, 'subtitle', 'drop')]);
+    expect(
+      planSummary({
+        ...base,
+        sidecars: [
+          file('a.de.srt', 'embed'),
+          file('a.en.srt', 'extract'),
+          file('a.fr.srt', 'extract'),
+        ],
+      }),
+    ).toBe('drop 1 subtitle track; embed 1 subtitle file; write 2 subtitle files');
+    expect(
+      JobPlanSchema.safeParse({ ...base, sidecars: [file('a.en.srt', 'extract')] }).success,
+    ).toBe(true);
+  });
+
   it('a stored plan without sidecars still parses', () => {
     const parsed = JobPlanSchema.safeParse(plan(false, [stream(0, 'video', 'keep')]));
     expect(parsed.success).toBe(true);

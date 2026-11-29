@@ -59,7 +59,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 | Runs on | Docker | Docker, Windows, macOS, Linux | Docker, pip, Windows, macOS | Docker, Windows, macOS, Linux |
 | Licence · price | GPL-3.0 · free, everything included | closed · free, Pro from $49.99/yr | GPL-3.0 · free, supporter tier | closed · free, from $59.99/yr |
 
-All four watch folders, run in set hours, keep the original when the result isn't smaller enough, and work with Sonarr and Radarr. Also planned: image subtitles to text and subtitle extraction ([#234](https://github.com/transcoda/transcoda/issues/234)).
+All four watch folders, run in set hours, keep the original when the result isn't smaller enough, and work with Sonarr and Radarr. Also planned: image subtitles to text ([#345](https://github.com/transcoda/transcoda/issues/345)).
 
 <sub>Checked 28 Nov 2026 against Tdarr 3.10, Unmanic 0.4.1 and FileFlows 26.11; sources for every cell in [docs/comparison.md](docs/comparison.md). Something wrong or out of date? [Open an issue](https://github.com/transcoda/transcoda/issues/new/choose).</sub>
 

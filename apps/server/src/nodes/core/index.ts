@@ -13,6 +13,7 @@ import { approval } from './approval.ts';
 import { checkSource } from './check-source.ts';
 import { fileMatches, hasStream, videoIs } from './conditions.ts';
 import { embedSidecarSubtitles } from './embed-subtitles.ts';
+import { extractSubtitles } from './extract-subtitles.ts';
 import { moveCopy, notifyWebhook, render, replaceOriginal, sizeGate } from './finish.ts';
 import { removeDuplicateAudio } from './remove-duplicate-audio.ts';
 import { runSubworkflow, subworkflowEnd, subworkflowStart } from './subworkflow.ts';
@@ -39,6 +40,7 @@ export const coreNodes: AnyNodeDefinition[] = [
   removeDuplicateAudio,
   remux,
   embedSidecarSubtitles,
+  extractSubtitles,
   render,
   sizeGate,
   approval,
