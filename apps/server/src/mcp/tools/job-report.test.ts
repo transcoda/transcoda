@@ -38,6 +38,7 @@ const detail: JobDetail = {
   failedGpus: [],
   priority: 0,
   heldByRunHours: null,
+  heldForApprovalRoom: null,
   approval: null,
   dryRun: false,
   testEncode: false,

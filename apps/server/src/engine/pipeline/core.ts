@@ -20,6 +20,7 @@ import type { EngineEvents } from '../events.ts';
 import { SETTLE_MINUTES } from '../files/paths.ts';
 import { contentHash } from '../media/content-hash.ts';
 import { type RenderDevice, RenderError, renderArgs } from '../model/model.ts';
+import { ApprovalRoom } from '../queue/approval-room.ts';
 import type { JobControl } from '../queue/scheduler.ts';
 import type { ActionNode } from '../walk/walk.ts';
 import { jobUrl } from '../walk/walk.ts';
@@ -59,8 +60,13 @@ export class PipelineCore {
   /** Per job, the warnings and problems of this attempt that belong to a node (`noteNode`). */
   readonly nodeProblems = new Map<string, NodeProblem[]>();
 
+  /** The room for results waiting for approval (shared with the scheduler when it is given). */
+  readonly approvalRoom: ApprovalRoom;
+
   constructor(readonly deps: PipelineDeps) {
     this.settleMinutes = deps.settleMinutes ?? SETTLE_MINUTES;
+    this.approvalRoom =
+      deps.approvalRoom ?? new ApprovalRoom(deps.db, deps.config.approvalMaxBytes);
   }
 
   /**

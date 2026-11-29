@@ -61,10 +61,11 @@ class FakeProcess implements RunnerProcess {
   }
 }
 
+type PrepOutcome = { lane: Lane; fit?: SlotFit } | { final: true } | ExecuteOutcome;
 interface Prep {
   job: JobRow;
   ctl: JobControl;
-  d: Deferred<{ lane: Lane; fit?: SlotFit } | { final: true }>;
+  d: Deferred<PrepOutcome>;
 }
 interface Exec {
   job: JobRow;
@@ -90,8 +91,8 @@ export class FakeExecutor implements JobExecutor {
   attachOnExecute = true;
   constructor(private readonly db: Database) {}
 
-  prepare(job: JobRow, ctl: JobControl): Promise<{ lane: Lane; fit?: SlotFit } | { final: true }> {
-    const d = deferred<{ lane: Lane; fit?: SlotFit } | { final: true }>();
+  prepare(job: JobRow, ctl: JobControl): Promise<PrepOutcome> {
+    const d = deferred<PrepOutcome>();
     this.prepareOrder.push(job.id);
     this.preps.set(job.id, { job, ctl, d });
     ctl.signal.addEventListener('abort', () => {
@@ -128,6 +129,10 @@ export class FakeExecutor implements JobExecutor {
   /** Prepares `id` into `lane` (with `fit`, the slots it fits). */
   ready(id: string, lane: Lane, fit?: SlotFit): void {
     this.prep(id).d.resolve(fit ? { lane, fit } : { lane });
+  }
+  /** Ends `id`'s prepare by sending it back to the queue with `outcome`. */
+  requeueFromPrepare(id: string, outcome: ExecuteOutcome): void {
+    this.prep(id).d.resolve(outcome);
   }
   /** Ends `id`'s execute as done. */
   finish(id: string): void {

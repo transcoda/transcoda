@@ -52,6 +52,7 @@ import {
   walkBuild,
   walkDecide,
 } from '../walk/walk.ts';
+import { holdForApprovalRoom } from './approval.ts';
 import { sourceDamagedAtCheck } from './branches.ts';
 import type { PipelineCore } from './core.ts';
 import {
@@ -428,6 +429,9 @@ export async function runPrepare(
     fit: 'software',
   };
   prepared.fit = reachableFit(core, prepared, slotFitOf(model, auto));
+  // A result an Approval step could not park is not encoded: the job waits for room instead.
+  const held = holdForApprovalRoom(core, job, actions, fp.sizeBytes, estimatedBytes);
+  if (held !== null) return held;
   core.prepared.set(job.id, prepared);
   return { lane: laneFor(model, probe), fit: prepared.fit };
 }

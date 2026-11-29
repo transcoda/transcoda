@@ -71,6 +71,11 @@ export interface JobRow {
   encodedOn: string | null;
   /** GPU ids this job's encode already failed on; a retry clears it. */
   failedGpus: string[];
+  /**
+   * A queued job held until its result has room to wait for approval: about the bytes it needs
+   * (`TRANSCODA_APPROVAL_MAX_GB`, engine/queue/approval-room.ts). Null: nothing holds it.
+   */
+  approvalRoomBytes: number | null;
   progress: JobProgress | null;
   reason: string | null;
   /** Why a `failed` job failed (null for any other state, and for failures recorded before migration 0018). */
@@ -137,6 +142,7 @@ export type JobPatch = Partial<
     | 'requeues'
     | 'encodedOn'
     | 'failedGpus'
+    | 'approvalRoomBytes'
     | 'progress'
     | 'reason'
     | 'failureCode'
@@ -168,6 +174,7 @@ export interface DbJob {
   requeues: number;
   encoded_on: string | null;
   failed_gpus: string;
+  approval_room_bytes: number | null;
   progress: string | null;
   reason: string | null;
   failure_code: FailureCode | null;
@@ -251,6 +258,7 @@ export const toJob = (r: DbJob): JobRow => ({
   requeues: r.requeues,
   encodedOn: r.encoded_on,
   failedGpus: parseStringList(r.failed_gpus),
+  approvalRoomBytes: r.approval_room_bytes,
   progress: parseJson<JobProgress>(r.progress),
   reason: r.reason,
   failureCode: r.failure_code,

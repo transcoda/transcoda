@@ -150,6 +150,13 @@ export const JobSchema = z.object({
     .object({ opensAt: z.iso.datetime().nullable(), timeZone: z.string() })
     .nullable(),
   /**
+   * A queued job held until its result has room to wait for approval
+   * (`TRANSCODA_APPROVAL_MAX_GB`): about `needBytes` must be free. It goes back to the queue on its
+   * own once results waiting for approval are answered; `reason` says what it measured. Null when
+   * nothing holds it.
+   */
+  heldForApprovalRoom: z.object({ needBytes: z.number().int().min(0) }).nullable(),
+  /**
    * The job reached an Approval step: its rendered, verified result is parked (state `verifying`)
    * until a person approves or rejects it, or `expiresAt` passes (rejected, the original kept).
    * Null otherwise.

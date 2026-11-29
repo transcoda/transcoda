@@ -25,6 +25,7 @@ import type { SpaceWaits } from '../files/space-waits.ts';
 import type { TestOutputStore } from '../files/test-outputs.ts';
 import { jobProbeOf } from '../media/probe.ts';
 import type { LoudnessMeasurements, RenderInput } from '../model/model.ts';
+import type { ApprovalRoom } from '../queue/approval-room.ts';
 import type { JobControl, SlotFit } from '../queue/scheduler.ts';
 import type { ActionNode, DamagedBranch, GateBranch } from '../walk/walk.ts';
 import type { ApprovalDesk } from './approval.ts';
@@ -73,6 +74,11 @@ export interface PipelineDeps {
   otherGpuFor?(fit: SlotFit, failed: string[]): boolean;
   /** Where results parked by an Approval step wait for their answer (absent: none can park). */
   approvals?: ApprovalDesk;
+  /**
+   * The room for results waiting for approval, shared with the scheduler (absent: one of the
+   * pipeline's own, over `config.approvalMaxBytes`).
+   */
+  approvalRoom?: ApprovalRoom;
 }
 
 /** What prepare learned about a job, kept in memory until it finishes. */
@@ -198,7 +204,14 @@ export class Stop extends Error {}
 /** How execute ended: settled (recorded), a requeue for the scheduler, or a failure. */
 export type End =
   | { kind: 'settled' }
-  | { kind: 'requeue'; reason: string; requeues?: number; failedGpus?: string[] }
+  | {
+      kind: 'requeue';
+      reason: string;
+      requeues?: number;
+      failedGpus?: string[];
+      /** Held until there is room for a result of this size to wait for approval. */
+      approvalRoomBytes?: number;
+    }
   | { kind: 'fail'; failure: Failure };
 export const SETTLED: End = { kind: 'settled' };
 /** What `finish` records as the job's result besides its outcome. */
