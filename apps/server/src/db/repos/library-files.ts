@@ -200,6 +200,17 @@ export function escapeLike(s: string): string {
 /** The file name of `f.path` (after its last `/`). */
 const FILE_NAME_SQL = "substr(f.path, length(rtrim(f.path, replace(f.path, '/', ''))) + 1)";
 
+/**
+ * Whether the output of job `jobId` (an SQL expression; `f` is its file, `r` its result) is what
+ * is at the path now: the file was last seen as the job's input (the job's own probe) or as its
+ * output; a later sighting with another fingerprint (an external replace) means files.size_bytes
+ * is newer than the job's result. A restore in effect undoes it.
+ */
+export const replacedSql = (jobId: string): string =>
+  `(r.replaced_to IS NOT NULL AND r.after_bytes IS NOT NULL
+      AND f.fingerprint IN (r.fingerprint, r.output_fingerprint) AND NOT EXISTS
+      (SELECT 1 FROM restores x WHERE x.job_id = ${jobId} AND x.undone_at IS NULL))`;
+
 /** The `listed` CTE (after `latest`): each file with its latest job's sort and filter keys. */
 const LISTED_SQL = `base AS (
   SELECT f.id, f.library_id, f.path, f.size_bytes, f.mtime_ms, f.gone_at,
@@ -208,12 +219,7 @@ const LISTED_SQL = `base AS (
     r.source_damaged,
     -- A corrupt media cell reads as none rather than failing the whole list.
     CASE WHEN json_valid(lt.media) THEN lt.media END AS media_json,
-    -- The job's output is still what is there: the file was last seen as the job's input (the
-    -- job's own probe) or as its output; a later sighting with another fingerprint (an external
-    -- replace) means files.size_bytes is newer than the job's result.
-    (r.replaced_to IS NOT NULL AND r.after_bytes IS NOT NULL
-      AND f.fingerprint IN (r.fingerprint, r.output_fingerprint) AND NOT EXISTS
-      (SELECT 1 FROM restores x WHERE x.job_id = lt.latest_id AND x.undone_at IS NULL)) AS replaced,
+    ${replacedSql('lt.latest_id')} AS replaced,
     ${FILE_NAME_SQL} AS file_name
   FROM latest lt
   JOIN files f ON f.id = lt.file_id

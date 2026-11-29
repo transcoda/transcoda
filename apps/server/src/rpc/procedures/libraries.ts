@@ -29,6 +29,7 @@ import {
   type PosterRef as RepoPosterRef,
   resolveShowSelection,
 } from '../../db/repos/library-files.ts';
+import { libraryStats } from '../../db/repos/library-stats.ts';
 import {
   findFeeder,
   findVersion,
@@ -325,4 +326,13 @@ export const file = os.libraries.file
       jobs: history.jobs.map(job),
       jobsTotal: history.total,
     };
+  });
+
+/** What the library's files hold, from the probes already stored: nothing is read from disk. */
+export const stats = os.libraries.stats
+  .use(requireScope('read'))
+  .handler(({ context, input, errors }) => {
+    const { db } = context.deps;
+    if (!liveLibrary(db, input.id)) throw errors.NOT_FOUND();
+    return libraryStats(db, input.id);
   });

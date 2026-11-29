@@ -142,3 +142,48 @@ export const LibraryFileDetailSchema = z.object({
   jobsTotal: z.number().int(),
 });
 export type LibraryFileDetail = z.infer<typeof LibraryFileDetailSchema>;
+
+/** Files and their total size now. */
+export const StatCountSchema = z.object({
+  files: z.number().int().min(0),
+  bytes: z.number().int().min(0),
+});
+export type StatCount = z.infer<typeof StatCountSchema>;
+
+/** One value of a breakdown; `key` null: an untagged language, or a video with no size. */
+export const StatBucketSchema = StatCountSchema.extend({ key: z.string().nullable() });
+export type StatBucket = z.infer<typeof StatBucketSchema>;
+
+/** The resolution classes, largest first. A file is in the largest its width or height reaches. */
+export const RESOLUTION_CLASSES = ['2160p', '1440p', '1080p', '720p', 'sd'] as const;
+
+/**
+ * `libraries.stats`: what a library's files hold, from the probes already stored (the probe a
+ * file was last read with, or the output of the job that replaced it). Every list is most files
+ * first, except resolutions, largest first. Present files the library lists, at their size now.
+ */
+export const LibraryStatsOutputSchema = z.object({
+  total: StatCountSchema,
+  /** Files with no stored probe yet, or one from before output probes were kept. */
+  unread: StatCountSchema,
+  /** Files whose latest job's output is what is there now, and the bytes that saved. */
+  replaced: z.object({ files: z.number().int().min(0), savedBytes: z.number().int().min(0) }),
+  video: z.object({
+    /** By the main video stream (cover art and stills never count): ffmpeg's codec name. */
+    codecs: z.array(StatBucketSchema),
+    /** A `RESOLUTION_CLASSES` key. */
+    resolutions: z.array(StatBucketSchema),
+    /** `none` (SDR), `hdr10`, `hlg`, `dolby-vision`. */
+    hdr: z.array(StatBucketSchema),
+    /** Read files without a video stream. */
+    none: StatCountSchema,
+  }),
+  /** A file counts once under each codec and language it has a track in (ISO 639-2 codes). */
+  audio: z.object({
+    codecs: z.array(StatBucketSchema),
+    languages: z.array(StatBucketSchema),
+    none: StatCountSchema,
+  }),
+  subtitles: z.object({ languages: z.array(StatBucketSchema), none: StatCountSchema }),
+});
+export type LibraryStatsOutput = z.infer<typeof LibraryStatsOutputSchema>;
