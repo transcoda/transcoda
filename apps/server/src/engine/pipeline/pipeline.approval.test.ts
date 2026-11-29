@@ -1,9 +1,17 @@
 // The Approval step: a rendered and verified result parked until a person approves or rejects
-// it, the expiry, the storage limit, a cancel, and a restart while it waits.
-import { stat } from 'node:fs/promises';
+// it, the expiry, the storage limit, a cancel, and a restart while it waits (the job is picked up
+// again from what its row kept).
+import { rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, type TestApp } from '../../app/testing/app.ts';
-import { findApproval, findJobResult, listTrace } from '../../db/repos/jobs/jobs.ts';
+import {
+  findApproval,
+  findApprovalResume,
+  findJobResult,
+  listTrace,
+  parkedBytes,
+} from '../../db/repos/jobs/jobs.ts';
 import { edge, mainGraph, node } from '../../workflows/testing.ts';
 import {
   caps,
@@ -355,22 +363,167 @@ describe('pipeline: approval', () => {
   });
 
   describe('a restart while it waits', () => {
+    const WAITING_URL = 'https://hooks.example.com/waiting';
+    /** in → ev → ap; ap.pass → ro; ap.waiting and ap.else → a notify each. */
+    const withNotifies = (expireAfterDays = 7) =>
+      mainGraph(
+        [
+          node('in', 'core:input-manual'),
+          toH264(),
+          approval(expireAfterDays),
+          replaceNode(),
+          node('wn', 'core:notify-webhook', { url: WAITING_URL, method: 'POST' }),
+          node('en', 'core:notify-webhook', { url: ELSE_URL, method: 'POST' }),
+        ],
+        [
+          edge('in', 'ev'),
+          edge('ev', 'ap'),
+          edge('ap', 'ro', { from: 'pass' }),
+          edge('ap', 'wn', { from: 'waiting' }),
+          edge('ap', 'en', { from: 'else' }),
+        ],
+      );
+    const calls = (url: string) =>
+      fetchMock.mock.calls
+        .filter((c) => String((c as unknown[])[0]) === url)
+        .map((c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)));
+
     let t2: TestApp | null = null;
     afterEach(async () => {
       await t2?.deps.engine.stop();
       t2 = null;
     });
 
-    it('discards the parked result and fails the job; the original is untouched', async () => {
+    /**
+     * Parks a result through `wf` (its Waiting notify sent), stops the server and starts another
+     * over the same database and folders, as a restart does.
+     */
+    async function parkAndRestart(
+      wf: string | null,
+      parkedId?: string,
+    ): Promise<{ id: string; app: TestApp }> {
+      const id = parkedId ?? (await parked(wf ?? ''));
+      await until('waiting notify', () => calls(WAITING_URL).length === 1);
+      await t.deps.engine.stop();
+      // A shutdown writes nothing: the job still waits, its result is still on disk.
+      expect(row(id).state).toBe('verifying');
+      expect(findApproval(t.db, id)).not.toBeNull();
+      const before = { approval: findApproval(t.db, id), walk: row(id).walkPath };
+      const app = createTestApp({
+        db: t.db,
+        config: { configDir, transcodeDir, ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe' },
+        capabilities: caps,
+        fsOps,
+        exec: fakeExec,
+      });
+      t2 = app;
+      const sweep = await app.deps.engine.start();
+      expect(sweep.parked).toEqual([id]);
+      expect(sweep.interrupted).toEqual([]);
+      // Still waiting, as it was: the same row (expiry, sizes), walk and parked file.
+      expect(row(id)).toMatchObject({ state: 'verifying', reason: 'waiting for approval' });
+      expect(findApproval(t.db, id)).toEqual(before.approval);
+      expect(row(id).walkPath).toEqual(before.walk);
+      expect(parkedBytes(t.db)).toBe(600);
+      expect(await listAll(transcodeDir)).not.toEqual([]);
+      // Picked up right after the start: it waits for its answer again.
+      await until('the job to wait again', () => app.deps.engine.approvals.has(id));
+      return { id, app };
+    }
+
+    it('keeps waiting without sending Waiting again; Approve writes the parked result', async () => {
+      const { id, app } = await parkAndRestart(workflow(withNotifies()));
+      expect(app.deps.engine.approve(id, 'alice')).toBe('ok');
+      const job = await settled(id);
+      expect(job).toMatchObject({ state: 'done', reason: null });
+      expect((await stat(file())).size).toBe(600);
+      expect(findApproval(t.db, id)).toBeNull();
+      expect(await listAll(transcodeDir)).toEqual([]);
+      expect(calls(WAITING_URL)).toHaveLength(1);
+      expect(calls(ELSE_URL)).toHaveLength(0);
+      expect(traceOf(id, 'ap').at(-1)).toEqual(['pass', 'Approval: approved by alice']);
+      expect(findJobResult(t.db, id)).toMatchObject({ outcome: 'done', afterBytes: 600 });
+      expect(row(id).walkPath?.map((s) => [s.nodeId, s.port])).toEqual([
+        ['in', 'file'],
+        ['ev', 'file'],
+        ['render-1', 'done'],
+        ['ap', 'waiting'],
+        ['wn', 'file'],
+        ['ap', 'pass'],
+        ['ro', 'file'],
+      ]);
+    });
+
+    it('Reject discards the parked result and runs the steps behind Rejected', async () => {
+      const { id, app } = await parkAndRestart(workflow(withNotifies()));
+      expect(app.deps.engine.reject(id, 'alice')).toBe('ok');
+      const job = await settled(id);
+      expect(job).toMatchObject({ state: 'kept_original', reason: 'rejected by alice' });
+      expect((await stat(file())).size).toBe(1000);
+      expect(await listAll(transcodeDir)).toEqual([]);
+      expect(calls(ELSE_URL)).toHaveLength(1);
+      expect(calls(WAITING_URL)).toHaveLength(1);
+      expect(findJobResult(t.db, id)).toMatchObject({ outcome: 'kept_original', afterBytes: 600 });
+    });
+
+    it('expires when it was due; the reminder still comes once before that', async () => {
+      const { id, app } = await parkAndRestart(workflow(withNotifies(3)));
+      app.clock.advance(2 * 24 * 3_600_000 - 1);
+      expect(app.deps.engine.expireApprovals()).toBe(0);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(calls(WAITING_URL)).toHaveLength(1);
+      app.clock.advance(1);
+      app.deps.engine.expireApprovals();
+      await until('reminder', () => calls(WAITING_URL).length === 2);
+      expect(calls(WAITING_URL)[1]).toMatchObject({
+        approval: { expiresAt: '2026-01-04T00:00:00.000Z', reminder: true },
+      });
+      app.clock.advance(24 * 3_600_000);
+      expect(app.deps.engine.expireApprovals()).toBe(1);
+      const job = await settled(id);
+      expect(job).toMatchObject({ state: 'kept_original', reason: 'not approved within 3 days' });
+      expect((await stat(file())).size).toBe(1000);
+      expect(calls(WAITING_URL)).toHaveLength(2);
+    });
+
+    it('a warning from the Waiting steps is kept across the restart', async () => {
+      fetchMock.mockImplementation(async (url: unknown) =>
+        String(url) === WAITING_URL ? new Response('no', { status: 500 }) : new Response('ok'),
+      );
+      const id = await parked(workflow(withNotifies()));
+      await until('the warning saved', () =>
+        JSON.stringify(findApprovalResume(t.db, id)?.warnings ?? []).includes('answered 500'),
+      );
+      fetchMock.mockImplementation(async () => new Response('ok'));
+      const { app } = await parkAndRestart(null, id);
+      expect(app.deps.engine.reject(id, 'alice')).toBe('ok');
+      expect(await settled(id)).toMatchObject({ state: 'kept_original' });
+      expect(findJobResult(t.db, id)?.warnings).toEqual([
+        'notify https://hooks.example.com/… answered 500',
+      ]);
+      expect(findJobResult(t.db, id)?.nodeProblems).toEqual([
+        expect.objectContaining({ nodeId: 'wn', severity: 'warning' }),
+      ]);
+    });
+
+    it('a cancel discards the parked result and keeps the original', async () => {
+      const { id, app } = await parkAndRestart(workflow(withNotifies()));
+      expect(app.deps.engine.scheduler.cancelJob(id)).toBe('ok');
+      expect((await settled(id)).state).toBe('cancelled');
+      expect(findApproval(t.db, id)).toBeNull();
+      expect((await stat(file())).size).toBe(1000);
+      expect(await listAll(transcodeDir)).toEqual([]);
+    });
+
+    it('a parked result that is gone fails the job with the reason; the original is untouched', async () => {
       const wf = workflow(
         line(node('in', 'core:input-manual'), toH264(), approval(), replaceNode()),
       );
       const id = await parked(wf);
       await t.deps.engine.stop();
-      // A shutdown writes nothing: the job still waits, its result is still on disk.
-      expect(row(id).state).toBe('verifying');
-      expect(findApproval(t.db, id)).not.toBeNull();
-      expect(await listAll(transcodeDir)).not.toEqual([]);
+      const outputs = (await listAll(transcodeDir)).filter((f) => /\/out\.\w+$/.test(f));
+      expect(outputs).toHaveLength(1);
+      for (const f of outputs) await rm(join(transcodeDir, f));
 
       t2 = createTestApp({
         db: t.db,
@@ -380,12 +533,12 @@ describe('pipeline: approval', () => {
         exec: fakeExec,
       });
       const sweep = await t2.deps.engine.start();
-      expect(sweep.interrupted).toContain(id);
+      expect(sweep).toMatchObject({ parked: [], interrupted: [id] });
       expect(row(id)).toMatchObject({
         state: 'failed',
         failureCode: 'interrupted',
         reason:
-          'the server restarted while the result waited for approval; the result was discarded and the original is untouched',
+          'the server restarted while the result waited for approval and the parked result is missing; the result was discarded and the original is untouched',
       });
       expect(findApproval(t.db, id)).toBeNull();
       expect((await stat(file())).size).toBe(1000);

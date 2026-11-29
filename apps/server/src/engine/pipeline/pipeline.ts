@@ -5,8 +5,15 @@
 import { basename, dirname } from 'node:path';
 import { finishPhaseRank, type Lane, TRACE_CANCELED } from '@transcoda/shared';
 import { type EncodeSlot, slotGpuLabel } from '../../capabilities/devices.ts';
-import { findJob, hasReplaceJournal, type JobRow } from '../../db/repos/jobs/jobs.ts';
+import {
+  deleteApproval,
+  findApproval,
+  findJob,
+  hasReplaceJournal,
+  type JobRow,
+} from '../../db/repos/jobs/jobs.ts';
 import { isWithin, MAX_SIDECAR_BYTES } from '../files/paths.ts';
+import { APPROVAL_RESTART_TRACE, approvalRestartReason } from '../files/sweep.ts';
 import {
   coverExtractArgs,
   deviceVendor,
@@ -19,6 +26,7 @@ import {
 import type { ExecuteOutcome, JobControl, JobExecutor, SlotFit } from '../queue/scheduler.ts';
 import { actionNode } from '../walk/walk.ts';
 import { awaitApproval } from './approval.ts';
+import { preparedFromParked, readParkedJob } from './approval-resume.ts';
 import { takeElse } from './branches.ts';
 import { PipelineCore } from './core.ts';
 import { coverFailure, coverTimeoutMs, encode } from './encode.ts';
@@ -27,6 +35,7 @@ import { runPrepare } from './prepare.ts';
 import { afterReplace, finishWritten, notify, pluginStep } from './steps.ts';
 import {
   recordElseBranch,
+  traceFinish,
   traceGateAfterTrackChanges,
   traceGatePass,
   traceStopped,
@@ -130,8 +139,57 @@ export class Pipeline implements JobExecutor {
       // A retry clears what an earlier attempt recorded.
       if (job.encodedOn !== encodedOn) job = this.core.update(job, ctl, { encodedOn });
     }
+    return this.run(job, ctl, p, () => this.runExecute(job, ctl, p));
+  }
+
+  /**
+   * Picks up a job whose result an Approval step parked before a restart (the startup sweep kept
+   * its row and its temp dir): from the row's snapshot it waits again at that Approval, with the
+   * same expiry and without running the steps behind Waiting again, and the finish steps go on
+   * from there once it is answered. A snapshot that cannot be used fails the job as interrupted;
+   * the result is discarded and the original is untouched.
+   */
+  async resume(job: JobRow, ctl: JobControl): Promise<ExecuteOutcome | null> {
+    const { db } = this.core.deps;
+    const row = findApproval(db, job.id);
+    const read = row
+      ? readParkedJob(this.core, job)
+      : ({ ok: false, reason: 'its parked result is gone' } as const);
+    if (!read.ok || row === null) {
+      await this.core.removeTemp(job.id);
+      deleteApproval(db, job.id);
+      if (row !== null) {
+        traceFinish(this.core, job, ctl, {
+          nodeId: row.nodeId,
+          workflowPath: [],
+          source: 'core',
+          port: null,
+          reason: `failed: ${APPROVAL_RESTART_TRACE}`,
+        });
+      }
+      this.core.finish(job, ctl, 'failed', {
+        code: 'interrupted',
+        reason: approvalRestartReason(read.ok ? null : read.reason),
+      });
+      return null;
+    }
+    const p = preparedFromParked(this.core, job, read.parked);
+    this.core.prepared.set(job.id, p);
+    ctl.setCurrentNode(p.runningNode);
+    const resumed = { expiresAt: row.expiresAt };
+    const from = read.parked.actionIndex;
+    return this.run(job, ctl, p, () => this.runFinish(job, ctl, p, row.afterBytes, from, resumed));
+  }
+
+  /** Runs `body` and records how it ended: its outcome, a cancel, or an unexpected error. */
+  private async run(
+    job: JobRow,
+    ctl: JobControl,
+    p: Prepared,
+    body: () => Promise<End>,
+  ): Promise<ExecuteOutcome | null> {
     try {
-      return await this.conclude(job, ctl, p, await this.runExecute(job, ctl, p));
+      return await this.conclude(job, ctl, p, await body());
     } catch (err) {
       if (err instanceof Stop) {
         if (ctl.stopReason() === 'cancel') await this.cancelled(job, ctl, p);
@@ -278,7 +336,7 @@ export class Pipeline implements JobExecutor {
     if (unverified !== null) return unverified;
     // Finish actions, in order. Once something was written, nothing is retried any more: a later
     // failure (or a stop) ends the job `done` with that problem as its reason and a warning.
-    let afterBytes = (await fs.stat(p.outputPath)).size;
+    const afterBytes = (await fs.stat(p.outputPath)).size;
     // A test-encode stops here: the gates decide on the measured size, nothing is written.
     if (job.dryRun) return this.endTestEncode(job, ctl, p, afterBytes);
     // Rendered only for its Damaged side: a good file is kept, and Done's steps (none write)
@@ -286,6 +344,22 @@ export class Pipeline implements JobExecutor {
     if (!p.writes) return this.core.keepOriginal(job, ctl, p, NEVER_WRITES, [], afterBytes);
     await this.core.waitWhilePaused(ctl);
     this.core.stopIfAborted(ctl);
+    return this.runFinish(job, ctl, p, afterBytes, 0, null);
+  }
+
+  /**
+   * The finish steps from `actions[from]` on. `resumed`: that step is an Approval whose result
+   * was parked before a restart, picked up again with its expiry.
+   */
+  private async runFinish(
+    job: JobRow,
+    ctl: JobControl,
+    p: Prepared,
+    measured: number,
+    from: number,
+    resumed: { expiresAt: string } | null,
+  ): Promise<End> {
+    let afterBytes = measured;
     const state: Written = {
       afterBytes,
       replacedTo: null,
@@ -304,6 +378,7 @@ export class Pipeline implements JobExecutor {
     /** The highest finish phase a plugin step already ran in (-1: none). */
     let lastPluginRank = -1;
     for (const [actionIndex, action] of p.actions.entries()) {
+      if (actionIndex < from) continue;
       if (wrote() && ctl.signal.aborted && ctl.stopReason() === 'shutdown') {
         problems.push(stoppedBefore(ctl));
         break;
@@ -367,7 +442,10 @@ export class Pipeline implements JobExecutor {
             continue;
           }
           const gate = p.gates.find((g) => g.actionIndex === actionIndex);
-          const answer = await awaitApproval(this.core, job, ctl, p, action, gate, afterBytes);
+          const answer = await awaitApproval(this.core, job, ctl, p, action, gate, afterBytes, {
+            actionIndex,
+            resumed: actionIndex === from ? resumed : null,
+          });
           if (answer.kind === 'end') return answer.end;
           job = answer.job;
         } else if (action.kind === 'replace') {

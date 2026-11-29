@@ -53,11 +53,12 @@ const toRow = (r: DbApproval): ApprovalRow => ({
   outputProbe: parseObject<JsonValue>(r.output_probe),
 });
 
-export function insertApproval(db: Database, row: ApprovalRow): void {
+/** `resume`: what the job needs to go on waiting after a restart (see `setApprovalResume`). */
+export function insertApproval(db: Database, row: ApprovalRow, resume: JsonValue = null): void {
   db.prepare(
     `INSERT INTO job_approvals (job_id, node_id, parked_at, expires_at, before_bytes, after_bytes,
-       plan, output_probe)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       plan, output_probe, resume)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     row.jobId,
     row.nodeId,
@@ -67,7 +68,30 @@ export function insertApproval(db: Database, row: ApprovalRow): void {
     row.afterBytes,
     toJson(row.plan),
     toJson(row.outputProbe),
+    toJson(resume),
   );
+}
+
+/**
+ * Replaces what a parked job needs to go on waiting after a restart (the pipeline's snapshot, as
+ * JSON; engine/pipeline/approval-resume.ts reads it). False when the job has no parked result.
+ */
+export function setApprovalResume(db: Database, jobId: string, resume: JsonValue): boolean {
+  return (
+    db.prepare('UPDATE job_approvals SET resume = ? WHERE job_id = ?').run(toJson(resume), jobId)
+      .changes > 0
+  );
+}
+
+/**
+ * The parked job's snapshot as stored; null when it has none (parked before it was kept), when
+ * the job has no parked result, or when the cell is not a JSON object.
+ */
+export function findApprovalResume(db: Database, jobId: string): Record<string, unknown> | null {
+  const r = db.prepare('SELECT resume FROM job_approvals WHERE job_id = ?').get(jobId) as
+    | { resume: string | null }
+    | undefined;
+  return parseObject<Record<string, unknown>>(r?.resume ?? null);
 }
 
 export function findApproval(db: Database, jobId: string): ApprovalRow | null {
