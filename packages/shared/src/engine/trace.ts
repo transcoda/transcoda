@@ -82,6 +82,51 @@ export function changesFile(changes: TraceChanges): boolean {
   );
 }
 
+/** The most tracks a trace entry's input lists; the rest are counted in `tracksCut`. */
+export const MAX_TRACE_INPUT_TRACKS = 32;
+
+/** What the trace records in place of a setting or data value that may be a secret. */
+export const TRACE_HIDDEN = '(hidden)';
+
+/** A track of the file as it reached a node. */
+const TraceTrackSchema = z.object({
+  /** The probe index; negative for a stream from an extra input file. */
+  index: z.number().int(),
+  type: z.enum(STREAM_TYPES),
+  codec: z.string(),
+  language: z.string().nullable(),
+  default: z.boolean(),
+  forced: z.boolean(),
+  /** A stream from an extra input: that file's base name. */
+  file: z.string().optional(),
+});
+export type TraceTrack = z.infer<typeof TraceTrackSchema>;
+
+/**
+ * What a node got, recorded with its entry. Each part is absent when it does not apply or was not
+ * known (and every part in traces written before it existed). Values are kept small: long strings
+ * and lists are clipped with "…", URLs keep only their scheme and host, values of keys that may
+ * hold a secret read `(hidden)`, and the `…Cut` counts say how much was left out.
+ */
+export const TraceInputSchema = z.object({
+  /**
+   * The file's tracks as they reached the node, in output order: the source's for a condition
+   * (decided before anything is built), the build model so far for an action or finish step.
+   */
+  tracks: z.array(TraceTrackSchema).max(MAX_TRACE_INPUT_TRACKS).optional(),
+  /** How many more tracks the file had than `tracks` lists. */
+  tracksCut: z.number().int().min(1).optional(),
+  /** The settings the hook ran with: defaults and shared values filled in. */
+  settings: z.record(z.string(), JsonValueSchema).optional(),
+  /** How many settings were left out to keep the entry small. */
+  settingsCut: z.number().int().min(1).optional(),
+  /** The values on the node's data inputs, by input port id ('unknown' when not known). */
+  data: z.record(z.string(), JsonValueSchema).optional(),
+  /** How many data inputs were left out to keep the entry small. */
+  dataCut: z.number().int().min(1).optional(),
+});
+export type TraceInput = z.infer<typeof TraceInputSchema>;
+
 /**
  * One node evaluation in a job's trace. Findings for a data node are
  * `{ [outputPortId]: value }` (e.g. `{ language: 'jpn' }`), so the UI can label data edges.
@@ -105,6 +150,12 @@ export const TraceEntrySchema = z.object({
    * entry (and in traces written before it existed).
    */
   changes: TraceChangesSchema.optional(),
+  /**
+   * What the node got: the tracks, its settings, its data inputs. Absent on entries for nodes
+   * that run no hook (trigger, Run sub-workflow, Start and End, bypassed), on the entries the
+   * pipeline adds after the walk, and in traces written before it existed.
+   */
+  input: TraceInputSchema.optional(),
   startedAt: z.iso.datetime(),
   endedAt: z.iso.datetime(),
 });

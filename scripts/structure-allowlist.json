@@ -21,7 +21,7 @@
   ],
   "softSizeLimit": {
     "apps/server/src/engine/queue/queue-service.ts": 1128,
-    "apps/server/src/engine/walk/walk.ts": 994,
+    "apps/server/src/engine/walk/walk.ts": 990,
     "apps/server/src/workflows/service.ts": 1123,
     "apps/web/src/jobs/JobPage/steps.ts": 972,
     "apps/web/src/styles/plugins.css": 835

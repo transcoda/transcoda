@@ -35,6 +35,7 @@ import {
   NO_CHANGES,
   SUB_ID,
   SUB_VERSION,
+  TRACE,
   traceSub,
 } from '../../testing/fixtures/trace.ts';
 import { renderAt } from '../../testing/render.tsx';
@@ -107,6 +108,54 @@ describe('JobPage: stepping through the path', () => {
     expect(within(d).getByText('codec')).toBeTruthy();
     expect(within(d).getByText('hevc')).toBeTruthy();
     expect(within(d).getByText('On to Run sub-workflow')).toBeTruthy();
+  });
+
+  it('shows the tracks and settings a node got, and what the trace left out (#336)', async () => {
+    const trace = TRACE.map((e) =>
+      e.nodeId === 'vi'
+        ? {
+            ...e,
+            input: {
+              tracks: [
+                {
+                  index: 0,
+                  type: 'video' as const,
+                  codec: 'hevc',
+                  language: null,
+                  default: true,
+                  forced: false,
+                },
+                {
+                  index: 2,
+                  type: 'audio' as const,
+                  codec: 'ac3',
+                  language: 'jpn',
+                  default: false,
+                  forced: false,
+                },
+              ],
+              tracksCut: 1,
+              settings: { maxKbps: 8000 },
+              settingsCut: 2,
+            },
+          }
+        : e,
+    );
+    mocks.jobs.get.mockResolvedValue(jobDetail({ state: 'done', trace }));
+    const panel = await open();
+    const next = within(panel).getByRole('button', { name: 'Next' });
+    fireEvent.click(next);
+    expect(within(detail()).queryByText('Tracks')).toBeNull();
+    fireEvent.click(next);
+    const d = detail();
+    expect(within(d).getByText('Tracks')).toBeTruthy();
+    expect(within(d).getByText('Video 1 · HEVC · default')).toBeTruthy();
+    expect(within(d).getByText('Audio 1 · AC-3 · Japanese')).toBeTruthy();
+    expect(within(d).getByText('1 more track the trace left out')).toBeTruthy();
+    expect(within(d).getByText('Settings')).toBeTruthy();
+    expect(within(d).getByText('maxKbps')).toBeTruthy();
+    expect(within(d).getByText('8000')).toBeTruthy();
+    expect(within(d).getByText('2 more settings the trace left out')).toBeTruthy();
   });
 
   it('steps with the arrow keys, Home and End while focus is in the panel', async () => {

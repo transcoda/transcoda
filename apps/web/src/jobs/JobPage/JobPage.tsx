@@ -31,7 +31,7 @@ import {
   runTitle,
   type TraceSource,
 } from '../../editor/trace/trace-overlay.ts';
-import { stopOf, stopView, walkStops } from '../../editor/trace/trace-walk.ts';
+import { dataNodeView, stopOf, stopView, walkStops } from '../../editor/trace/trace-walk.ts';
 import { useAsync } from '../../hooks/use-async.ts';
 import { useCatalog } from '../../hooks/use-catalog.ts';
 import { useEvents } from '../../hooks/use-events.ts';
@@ -325,6 +325,14 @@ function JobView({ id }: { id: string }) {
         : null,
     [stop, data, trace, subgraphs, catalog, names],
   );
+  // A data node is never on the walk: selected, it shows what it got and put out.
+  const dataView = useMemo(
+    () =>
+      !stop && selected && data?.graph
+        ? dataNodeView(selected, trace ?? [], data.graph, subgraphs, catalog, names)
+        : null,
+    [stop, selected, data, trace, subgraphs, catalog, names],
+  );
   // What the node changed, in the steps list's words (its sentence), when its entry has changes.
   const output = useMemo((): string[] => {
     if (!view?.changes || !stop || !stepContext) return [];
@@ -604,10 +612,12 @@ function JobView({ id }: { id: string }) {
           <TraceStepper
             stops={stops}
             position={position}
-            view={view}
+            view={view ?? dataView}
             output={output}
             offPath={
-              selected && position < 0 ? nodeTitle(selected, job.graph, subgraphs, catalog) : null
+              selected && position < 0 && !dataView
+                ? nodeTitle(selected, job.graph, subgraphs, catalog)
+                : null
             }
             onMove={(i, ref) => {
               setStopAt(i);

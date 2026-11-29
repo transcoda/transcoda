@@ -6,7 +6,6 @@ import {
   type FileStats,
   type HookContextBase,
   type ProbeResult,
-  parseSettings,
 } from '@transcoda/sdk';
 import {
   type Edge,
@@ -21,6 +20,7 @@ import {
   SUBWORKFLOW_START_TYPE,
   type TraceChanges,
   type TraceEntry,
+  type TraceInput,
   type WorkflowGraph,
 } from '@transcoda/shared';
 import {
@@ -36,11 +36,12 @@ import {
 import { approvalActionOf, type EngineFinishAction } from '../../nodes/core/approval.ts';
 import type { CoreTools } from '../../nodes/core-tools.ts';
 import type { NodeRegistry } from '../../nodes/registry.ts';
-import { isRemoteDefinition, RemoteHookError } from '../../nodes/remote.ts';
-import { migrationPath } from '../../workflows/upgrade.ts';
-import { behaviourHoldText, SIZE_GATE_SHARED_TEXT } from '../../workflows/validate/validate.ts';
+import { RemoteHookError } from '../../nodes/remote.ts';
+import { SIZE_GATE_SHARED_TEXT } from '../../workflows/validate/validate.ts';
 import { type AutoPick, modelChanges, modelFromProbe } from '../model/model.ts';
 import { picksOf, pluginGuard } from './model-diff.ts';
+import { nodeSettings } from './node-settings.ts';
+import { traceInput } from './trace-input.ts';
 import type {
   DamagedBranch,
   DataMemo,
@@ -161,6 +162,7 @@ type Outcome = {
   reason: string;
   findings: Record<string, JsonValue>;
   changes?: TraceChanges;
+  input?: TraceInput;
 };
 type Source = NonNullable<TraceEntry['source']>;
 
@@ -252,6 +254,7 @@ class Walker {
       reason: outcome.reason,
       findings: outcome.findings,
       ...(outcome.changes ? { changes: outcome.changes } : {}),
+      ...(outcome.input && Object.keys(outcome.input).length > 0 ? { input: outcome.input } : {}),
       startedAt: startedAt.toISOString(),
       endedAt: this.deps.now().toISOString(),
     });
@@ -285,26 +288,6 @@ class Walker {
     };
   }
 
-  settings(def: AnyNodeDefinition, n: NodeInstance): Record<string, JsonValue> {
-    // A plugin node pinned to an older version: its settings are not this version's schema, so
-    // they go to the host as stored, which migrates and validates them before the hook runs.
-    if (isRemoteDefinition(def) && n.typeVersion < def.version) {
-      const raw = n.settings;
-      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-        throw new Error('invalid settings: not an object');
-      }
-      // Defence in depth (validation holds these first): a behaviour step is never run unreviewed.
-      if (migrationPath(def, n.typeVersion)?.some((st) => st.risk !== 'safe')) {
-        throw new Error(behaviourHoldText(n.label ?? def.title));
-      }
-      return raw;
-    }
-    const parsed = parseSettings(def, n.settings);
-    if (parsed.ok) return parsed.value;
-    const first = parsed.issues[0];
-    throw new Error(`invalid settings: ${first ? `${first.path}: ${first.message}` : 'unknown'}`);
-  }
-
   /** Runs one hook and traces it; a throw is traced and fails the walk. */
   async hook<T>(
     n: NodeInstance,
@@ -312,6 +295,8 @@ class Walker {
     phase: Phase,
     call: () => Promise<T>,
     outcome: (result: T) => Outcome,
+    /** What the node got (`TraceEntry.input`), read once the hook ran or failed. */
+    input: () => TraceInput,
   ): Promise<T> {
     const startedAt = this.deps.now();
     let result: T;
@@ -323,6 +308,7 @@ class Walker {
         port: null,
         reason: `failed: ${reason}`,
         findings: {},
+        input: input(),
       });
       throw new WalkFailed(
         n.id,
@@ -333,7 +319,7 @@ class Walker {
           : (err as { retryable?: unknown } | null)?.retryable === true,
       );
     }
-    this.trace(n.id, path, phase, startedAt, outcome(result));
+    this.trace(n.id, path, phase, startedAt, { ...outcome(result), input: input() });
     return result;
   }
 
@@ -391,12 +377,14 @@ class Walker {
     let value: DataValue = 'unknown';
     let reason: string;
     let returned = false;
+    let settings: Record<string, JsonValue> | null = null;
+    let data: Record<string, DataValue> = {};
     if (n.bypassed === true) reason = this.bypassReason(n);
     else if (!def.data) reason = 'no-op';
     else {
       try {
-        const settings = this.settings(def, n);
-        const data = await this.dataFor(n, def, graph, path, active);
+        settings = nodeSettings(def, n);
+        data = await this.dataFor(n, def, graph, path, active);
         const result = await def.data(this.base(n, data), settings);
         value = result.value;
         reason = result.reason;
@@ -410,7 +398,8 @@ class Walker {
     if (returned && !keyed) reason += ' (expected an object keyed by output id)';
     this.memo.set(key, values);
     active.delete(key);
-    this.trace(n.id, path, 'data', startedAt, { port: null, reason, findings: values });
+    const input = traceInput({ settings, data });
+    this.trace(n.id, path, 'data', startedAt, { port: null, reason, findings: values, input });
     return values;
   }
 
@@ -485,19 +474,23 @@ class Walker {
           this.note(id, path, 'decide', port, 'no-op');
         } else {
           const decideHook = def.decide;
+          let settings: Record<string, JsonValue> | null = null;
           const result = await this.hook(
             n,
             path,
             'decide',
             async () => {
+              settings = nodeSettings(def, n);
               const r = await decideHook(
                 { ...this.base(n, data), now: this.deps.now().getTime() },
-                this.settings(def, n),
+                settings,
               );
               if (!outputs.includes(r.port)) throw new Error(`chose unknown port ${r.port}`);
               return r;
             },
             (r) => ({ port: r.port, reason: r.reason, findings: r.findings ?? {} }),
+            // Conditions decide before anything is built: they see the source's tracks.
+            () => traceInput({ model: modelFromProbe(this.input.probe), settings, data }),
           );
           port = result.port;
           if (n.type === CHECK_SOURCE_TYPE && port === CHECK_SOURCE_DAMAGED_PORT) {
@@ -771,14 +764,14 @@ class Walker {
         const guarded = this.deps.registry.get(n.type)?.source.kind !== 'core';
         const guard = guarded ? pluginGuard(model) : null;
         // Read inside the hook, so a settings error fails the step like a hook error does.
-        let settings: Record<string, JsonValue> = {};
+        const got: { settings: Record<string, JsonValue> | null } = { settings: null };
         const result = await this.hook(
           n,
           path,
           'build',
           async () => {
-            settings = this.settings(def, n);
-            const built = await buildHook(ctx, settings);
+            got.settings = nodeSettings(def, n);
+            const built = await buildHook(ctx, got.settings);
             const refused = guard?.(built.model) ?? null;
             if (refused !== null) throw new Error(refused);
             return built;
@@ -789,18 +782,19 @@ class Walker {
             findings: r.findings ?? {},
             changes: modelChanges(model, r.model),
           }),
+          () => traceInput({ model, settings: got.settings, data }),
         );
         if (
           n.type === ENCODE_VIDEO_TYPE &&
           run.noWrite === undefined &&
-          settings.encoder === 'auto'
+          got.settings?.encoder === 'auto'
         ) {
           autoPicks.push(...picksOf(model, result.model));
         }
         model = result.model;
       } else if (def.kind === 'finish' && def.finish) {
         const finishHook = def.finish;
-        const settings = this.settings(def, n);
+        const settings = nodeSettings(def, n);
         // Findings stay empty: finish actions may carry secrets (a notify URL).
         const result = await this.hook(
           n,
@@ -808,6 +802,8 @@ class Walker {
           'finish',
           async () => finishHook(ctx, settings),
           (r) => ({ port, reason: r.reason, findings: {} }),
+          // Settings are clipped and anything that may be a secret hidden (trace-input.ts).
+          () => traceInput({ model, settings, data }),
         );
         if (this.deps.registry.get(n.type)?.source.kind === 'plugin') {
           const phase = def.finishPhase;

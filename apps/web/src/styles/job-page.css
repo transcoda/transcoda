@@ -626,6 +626,29 @@
   color: var(--muted);
 }
 
+.trace-stop-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin-top: var(--sp-2);
+}
+
+.trace-stop-sub {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.trace-stop-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  font-size: var(--fs-small);
+  list-style: none;
+}
+
 .trace-stop-findings {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

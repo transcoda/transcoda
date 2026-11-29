@@ -4,6 +4,7 @@ import { KIND_WORD } from '../../components/Chips.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import type { NodeRef } from '../../editor/trace/TraceCanvas.tsx';
 import type { StopView, WalkStop } from '../../editor/trace/trace-walk.ts';
+import { cutText, trackLines } from './trace-input-text.ts';
 
 const num = new Intl.NumberFormat('en-US');
 
@@ -36,6 +37,54 @@ function Part({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** Keys and values, each in mono: findings, settings. */
+function Pairs({ items }: { items: readonly { key: string; value: string }[] }) {
+  return (
+    <dl className="trace-stop-findings">
+      {items.map((f) => (
+        <div key={f.key}>
+          <dt className="mono">{f.key}</dt>
+          <dd className="mono">{f.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** The tracks and settings the node got, when its entry records them (newer traces). */
+function RecordedInput({ input }: { input: NonNullable<StopView['input']> }) {
+  return (
+    <>
+      {input.tracks && (
+        <div className="trace-stop-group">
+          <p className="trace-stop-sub">Tracks</p>
+          {input.tracks.length === 0 && input.tracksCut === 0 ? (
+            <p className="is-quiet">No tracks</p>
+          ) : (
+            <ul className="trace-stop-tracks">
+              {trackLines(input.tracks).map((line) => (
+                <li key={line.key}>{line.text}</li>
+              ))}
+            </ul>
+          )}
+          {input.tracksCut > 0 && (
+            <p className="is-quiet">{cutText(input.tracksCut, 'track', 'tracks')}</p>
+          )}
+        </div>
+      )}
+      {input.settings && (input.settings.length > 0 || input.settingsCut > 0) && (
+        <div className="trace-stop-group">
+          <p className="trace-stop-sub">Settings</p>
+          <Pairs items={input.settings} />
+          {input.settingsCut > 0 && (
+            <p className="is-quiet">{cutText(input.settingsCut, 'setting', 'settings')}</p>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
 /** What the trace holds for the selected stop: input, decision, findings and output. */
 function StopDetail({ view, output }: { view: StopView; output: readonly string[] }) {
   const kind = view.kind ?? 'unknown';
@@ -55,6 +104,9 @@ function StopDetail({ view, output }: { view: StopView; output: readonly string[
           </>
         ) : null}
       </h3>
+      {view.dataNode && (
+        <p className="trace-stop-note">A data node: no file passes it, it gives values.</p>
+      )}
       {(view.within || view.retried) && (
         <p className="trace-stop-meta">
           {[view.within && `In ${view.within}`, view.retried && `Attempt ${view.attempt}`]
@@ -64,17 +116,23 @@ function StopDetail({ view, output }: { view: StopView; output: readonly string[
       )}
       <dl className="trace-stop-parts">
         <Part label="Input">
-          <p>
-            {view.from
-              ? `From ${view.from.title}${view.from.port ? ` · ${view.from.port}` : ''}`
-              : 'The file entered the workflow here'}
-          </p>
+          {view.dataNode ? (
+            view.data.length === 0 &&
+            !view.input?.settings?.length && <p className="is-quiet">No inputs</p>
+          ) : (
+            <p>
+              {view.from
+                ? `From ${view.from.title}${view.from.port ? ` · ${view.from.port}` : ''}`
+                : 'The file entered the workflow here'}
+            </p>
+          )}
           {view.data.map((d) => (
             <p key={`${d.input}#${d.from}`}>
               {`${d.input} from ${d.from}: `}
               <span className="mono">{d.value ?? 'not evaluated'}</span>
             </p>
           ))}
+          {view.input && <RecordedInput input={view.input} />}
         </Part>
         <Part label="Decision">
           {view.took && <p>{`Left by ${view.took}`}</p>}
@@ -87,18 +145,12 @@ function StopDetail({ view, output }: { view: StopView; output: readonly string[
           )}
         </Part>
         {view.findings.length > 0 && (
-          <Part label="Findings">
-            <dl className="trace-stop-findings">
-              {view.findings.map((f) => (
-                <div key={f.key}>
-                  <dt className="mono">{f.key}</dt>
-                  <dd className="mono">{f.value}</dd>
-                </div>
-              ))}
-            </dl>
+          // A data node's findings are the values it put out on its outputs.
+          <Part label={view.dataNode ? 'Output' : 'Findings'}>
+            <Pairs items={view.findings} />
           </Part>
         )}
-        {view.notRun === null && (
+        {view.notRun === null && !view.dataNode && (
           <Part label="Output">
             {output.map((line) => (
               <p key={line}>{line}</p>
