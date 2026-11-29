@@ -178,7 +178,21 @@ describe('connection rules', () => {
     });
     expect(
       nextNodeRule(single('core:size-gate', { label: 'Big files' }), 'src', 'else', phased),
-    ).toEqual({ kind: 'finish-after', minRank: 1, noWrite: true, afterTitle: 'Big files' });
+    ).toEqual({
+      kind: 'finish-after',
+      minRank: 1,
+      noWrite: true,
+      afterTitle: 'Big files',
+      afterOutput: 'No',
+    });
+    expect(nextNodeRule(single('core:approval'), 'src', 'waiting', phased)).toEqual({
+      kind: 'finish-after',
+      minRank: 5,
+      noWrite: true,
+      notifyOnly: true,
+      afterTitle: 'Approval',
+      afterOutput: 'Waiting',
+    });
   });
 
   it("after the size gate's No a finish node with no declared phase is not offered", () => {
@@ -351,6 +365,7 @@ describe('connection rules', () => {
         minRank: 3,
         noWrite: true,
         afterTitle: 'Render',
+        afterOutput: 'Damaged',
         damaged: true,
       });
       expect(listed(graph(true), 'r', 'damaged')).toEqual(damaged);
@@ -362,6 +377,7 @@ describe('connection rules', () => {
         minRank: 0,
         noWrite: false,
         afterTitle: 'Render',
+        afterOutput: 'Done',
       });
       expect(listed(graph(true), 'r', 'done')).toEqual(
         ['core:approval', 'core:size-gate', ...WRITE_AND_LATER].sort(),
