@@ -75,3 +75,28 @@ test("a job's trace steps through the path node by node", async ({ page }) => {
   // The steps list follows the stepper.
   await expect(page.getByRole('button', { name: /Already HEVC\?/, pressed: true })).toBeVisible();
 });
+
+test("a job's file opens in the editor pinned, and Dry run again plans that file", async ({
+  page,
+}) => {
+  await page.goto('/jobs');
+  await page
+    .getByRole('table')
+    .getByRole('link', { name: /Otter and Finch/ })
+    .click();
+  await expect(page.getByRole('heading', { name: /Otter and Finch/, level: 1 })).toBeVisible();
+  const past = page.url();
+  await page.getByRole('link', { name: 'Open in editor' }).click();
+
+  const banner = page.getByRole('status').filter({ hasText: 'Dry runs use' });
+  await expect(banner).toContainText(
+    /Dry runs use Otter and Finch[^,]*, from its job\. It ran v2, the version you're editing\./,
+  );
+  await page.getByRole('button', { name: 'Dry run again' }).click();
+
+  // The new dry run's job, on the same file.
+  await expect(page).toHaveURL(/\/jobs\/[^/?]+$/);
+  expect(page.url()).not.toBe(past);
+  await expect(page.getByRole('heading', { name: /Otter and Finch/, level: 1 })).toBeVisible();
+  await expect(page.getByText('Dry run', { exact: false }).first()).toBeVisible();
+});

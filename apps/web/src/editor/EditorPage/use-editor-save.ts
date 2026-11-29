@@ -14,6 +14,7 @@ import { graphEquals } from '../model/equality.ts';
 import { dropHiddenPortEdges, removedNotice } from '../model/hidden-ports.ts';
 import { saveNoteFor } from '../model/save-note.ts';
 import { subjectOf } from '../ui/IssuesPanel.tsx';
+import { withJob } from '../ui/pinned-job.ts';
 
 type SaveOutcome =
   | { kind: 'saved'; graph: WorkflowGraph }
@@ -77,6 +78,7 @@ export function useEditorSave({
   alive,
   dispatch,
   setHiddenUrl,
+  jobId,
 }: {
   id: string;
   latest: RefObject<EditorLatest>;
@@ -85,6 +87,8 @@ export function useEditorSave({
   dispatch: Dispatch<EditorAction>;
   /** The nodes whose hidden webhook URL the last save could not match (HIDDEN_URL_UNKNOWN). */
   setHiddenUrl(nodeIds: string[] | null): void;
+  /** The pinned job (`?job=`): a restore opens the new version with its file still pinned. */
+  jobId: string | null;
 }) {
   const toast = useToast();
   const [, navigate] = useLocation();
@@ -245,7 +249,7 @@ export function useEditorSave({
         toast.success(`Restored v${viewing} as v${data.version}`);
         // Raw navigate, not the guarded one: a restore runs from a past version, which is
         // read-only and so never dirty; there is no draft for the leave guard to protect.
-        navigate(`/workflows/${id}`);
+        navigate(withJob(`/workflows/${id}`, jobId));
         return;
       }
       if (isDefinedError(error) && error.code === 'VERSION_CONFLICT') {
@@ -272,7 +276,7 @@ export function useEditorSave({
         toast.error(message, { label: 'Try again', onClick: () => void restore(baseVersion) });
       }
     },
-    [id, toast, navigate, latest, alive, setHiddenUrl],
+    [id, toast, navigate, latest, alive, setHiddenUrl, jobId],
   );
 
   /** "Reload the latest version": the dialog stays (busy) until the load answers. */

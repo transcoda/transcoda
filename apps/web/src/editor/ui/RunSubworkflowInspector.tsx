@@ -18,6 +18,7 @@ import type { NodeState } from '../model/issues.ts';
 import { readRunSettings } from '../model/run-settings.ts';
 import type { InspectorDispatch } from './Inspector.tsx';
 import { OverridesEditor } from './OverridesEditor.tsx';
+import { usePinHref } from './pinned-job.ts';
 
 /** Node types a parent can never override (the server excludes them; the editor never offers them). */
 const NOT_OVERRIDABLE: ReadonlySet<string> = new Set([
@@ -64,6 +65,8 @@ export function RunSubworkflowInspector({
   }, [focusField]);
   const id = instance.id;
   const { subworkflowId, version, overrides } = readRunSettings(instance.settings);
+  // A pinned file stays pinned in the sub-workflow, whose banner leads back here.
+  const pinHref = usePinHref();
   const summary = subworkflows.find((w) => w.id === subworkflowId);
   const pin = `${subworkflowId}@${version}`;
 
@@ -178,7 +181,7 @@ export function RunSubworkflowInspector({
             )}
             {!missing && (
               <GuardedLink
-                href={`/workflows/${encodeURIComponent(subworkflowId)}?version=${version}`}
+                href={pinHref(`/workflows/${encodeURIComponent(subworkflowId)}?version=${version}`)}
                 className="run-open"
               >
                 Open sub-workflow
