@@ -44,6 +44,19 @@ export const JobBriefShape = {
     .describe(
       'Plan-only dry runs ending dry_run: a size gate before the write decides after encoding; it would replace only if the result saves at least minSavingPercent. null otherwise',
     ),
+  approval: z
+    .object({
+      parkedAt: z.iso.datetime(),
+      expiresAt: z.iso
+        .datetime()
+        .describe('Rejected (the original kept) if nobody answers by then'),
+      beforeBytes: z.number().int(),
+      afterBytes: z.number().int().describe('The size of the result that waits'),
+    })
+    .nullable()
+    .describe(
+      'The result waits at an Approval step for approve_job or reject_job; null when nothing waits',
+    ),
 };
 export type JobBrief = z.infer<z.ZodObject<typeof JobBriefShape>>;
 
@@ -72,6 +85,7 @@ export function jobBrief(job: Job): JobBrief {
     estimatedBytes: job.estimatedBytes,
     planSummary: job.planSummary,
     dependsOnSize: job.dependsOnSize,
+    approval: job.approval,
   };
 }
 
@@ -89,7 +103,7 @@ export function jobLine(j: JobBrief): string {
       : j.estimatedBytes !== null && !j.dependsOnSize
         ? ` — estimated ${j.estimatedBytes} bytes`
         : '';
-  return `${j.state}${j.paused ? ' (paused)' : ''}${j.dryRun ? ' [dry run]' : ''}${j.testEncode ? ' [test encode]' : ''} ${j.id} — ${j.fileName} — ${j.workflowName} v${j.workflowVersion}${j.reason ? ` — ${j.reason}` : ''}${j.planSummary ? ` — plan: ${j.planSummary}` : ''}${dependsText(j) ? ` — ${dependsText(j)} (decided after encoding)` : ''}${size}`;
+  return `${j.state}${j.paused ? ' (paused)' : ''}${j.dryRun ? ' [dry run]' : ''}${j.testEncode ? ' [test encode]' : ''} ${j.id} — ${j.fileName} — ${j.workflowName} v${j.workflowVersion}${j.reason ? ` — ${j.reason}` : ''}${j.planSummary ? ` — plan: ${j.planSummary}` : ''}${dependsText(j) ? ` — ${dependsText(j)} (decided after encoding)` : ''}${size}${j.approval ? ` — waiting for approval until ${j.approval.expiresAt}: ${j.approval.beforeBytes} → ${j.approval.afterBytes} bytes` : ''}`;
 }
 
 export const JobReportShape = {
@@ -238,6 +252,11 @@ export function jobReportText(r: JobReport): string {
   const depends = dependsText(r);
   if (depends) {
     lines.push(`Depends on size: ${depends}, decided after encoding (test-encode it to know)`);
+  }
+  if (r.approval) {
+    lines.push(
+      `Waiting for approval until ${r.approval.expiresAt}: ${r.approval.beforeBytes} → ${r.approval.afterBytes} bytes (approve_job or reject_job)`,
+    );
   }
   if (r.failingNode) {
     lines.push(

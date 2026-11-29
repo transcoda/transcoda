@@ -410,7 +410,7 @@ describe('jobs', () => {
     expect((await send(t, 'POST', '/jobs/nope/cancel', { headers: as })).status).toBe(404);
   });
 
-  it('approve/reject: a session answers a waiting result (as its user); a token, no CSRF, nothing waiting and unknown are refused; the list filters and counts waiting jobs', async () => {
+  it('approve/reject: a session or a jobs:approve token answers a waiting result (as its user); a token without jobs:approve, no CSRF, nothing waiting and unknown are refused; the list filters and counts waiting jobs', async () => {
     await fedLibrary();
     await send(t, 'POST', '/queue/pause', { headers: asSession(s, true) });
     const { jobIds } = await queued({ path: join(root, 'a.mkv') });
@@ -453,14 +453,17 @@ describe('jobs', () => {
     const wait = () =>
       t.deps.engine.approvals.wait(id, new AbortController().signal).then((a) => answers.push(a));
     let waiting = wait();
-    const all = await createToken(t, s, {
-      name: 'all',
-      scopes: ['read', 'plan', 'jobs:create', 'jobs:manage', 'workflows:write'],
+    // Every other scope is not enough: approving is its own scope.
+    const others = await createToken(t, s, {
+      name: 'others',
+      scopes: ['read', 'plan', 'jobs:create', 'jobs:manage', 'workflows:write', 'metrics'],
     });
     for (const action of ['approve', 'reject']) {
-      const res = await send(t, 'POST', `/jobs/${id}/${action}`, { headers: bearer(all.token) });
+      const res = await send(t, 'POST', `/jobs/${id}/${action}`, {
+        headers: bearer(others.token),
+      });
       expect(res.status).toBe(403);
-      expect(await res.text()).toContain('Approval is a UI action');
+      expect(await json(res)).toMatchObject({ code: 'FORBIDDEN' });
       const noCsrf = await send(t, 'POST', `/jobs/${id}/${action}`, {
         headers: asSession(s, false),
       });
@@ -479,6 +482,24 @@ describe('jobs', () => {
     ]);
     // Answered once: a second answer finds nothing waiting.
     expect((await send(t, 'POST', `/jobs/${id}/approve`, { headers: session })).status).toBe(409);
+
+    // A token with only jobs:approve answers too (no CSRF token needed), as the token's user.
+    const approver = await createToken(t, s, { name: 'approver', scopes: ['jobs:approve'] });
+    const asApprover = { headers: bearer(approver.token) };
+    const tokenEarly = await send(t, 'POST', `/jobs/${id}/reject`, asApprover);
+    expect(tokenEarly.status).toBe(409);
+    expect(await json(tokenEarly)).toMatchObject({ code: 'JOB_NOT_ACTIVE' });
+    expect((await send(t, 'POST', '/jobs/nope/approve', asApprover)).status).toBe(404);
+    waiting = wait();
+    expect((await send(t, 'POST', `/jobs/${id}/approve`, asApprover)).status).toBe(200);
+    await waiting;
+    waiting = wait();
+    expect((await send(t, 'POST', `/jobs/${id}/reject`, asApprover)).status).toBe(200);
+    await waiting;
+    expect(answers.slice(2)).toEqual([
+      { kind: 'approved', by: CREDS.username },
+      { kind: 'rejected', by: CREDS.username },
+    ]);
   });
 
   it("cancelAll needs jobs:manage and cancels a library's queued, ready, running and user-paused jobs (SIGKILL, temp removed); done, failed, cancelled and other libraries stay; no body means every library", async () => {

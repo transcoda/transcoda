@@ -33,6 +33,8 @@ const EXPECTED_TOOLS = [
   'resume_job',
   'cancel_job',
   'cancel_all_jobs',
+  'approve_job',
+  'reject_job',
   'list_workflows',
   'get_workflow',
   'list_workflow_versions',
@@ -164,7 +166,7 @@ beforeEach(async () => {
   expect(lib.status).toBe(200);
   ({ token } = await createToken(t, s, {
     name: 'all',
-    scopes: ['read', 'plan', 'jobs:create', 'jobs:manage', 'workflows:write'],
+    scopes: ['read', 'plan', 'jobs:create', 'jobs:manage', 'jobs:approve', 'workflows:write'],
   }));
 
   plainId = t.deps.workflows.create({ name: 'Plain', kind: 'workflow', graph: plain() }, 'u').id;
@@ -194,7 +196,7 @@ const unchanged = (before: Map<string, unknown>): void => {
 };
 
 describe('never tests', () => {
-  it('a token with every scope sees exactly the 26 tools, every one annotated openWorldHint false; initialize carries the instructions', async () => {
+  it('a token with every scope sees exactly the 28 tools, every one annotated openWorldHint false; initialize carries the instructions', async () => {
     const client = await mcpClient(t, token);
     const { tools } = await client.listTools();
     expect(tools.map((x) => x.name).sort()).toEqual([...EXPECTED_TOOLS].sort());
@@ -202,7 +204,7 @@ describe('never tests', () => {
     expect(client.getInstructions()).toContain('You can never activate a workflow version');
     expect(client.getInstructions()).toContain('never install, change or configure them');
     expect(ALL_TOOLS.map((d) => d.name)).toHaveLength(new Set(ALL_TOOLS.map((d) => d.name)).size);
-    expect(ALL_TOOLS).toHaveLength(26);
+    expect(ALL_TOOLS).toHaveLength(28);
   });
 
   it('no tool can activate, deactivate or change a mode; no real run is ever queued', async () => {
@@ -453,17 +455,6 @@ describe('never tests', () => {
     expect(await del.text()).toContain('Test outputs are handled in the UI');
   });
 
-  it('approval: no tool approves or rejects a waiting result, and the API refuses the all-scopes token', async () => {
-    const client = await mcpClient(t, token);
-    const { tools } = await client.listTools();
-    expect(tools.filter((x) => /approv|reject/i.test(x.name))).toEqual([]);
-    for (const action of ['approve', 'reject']) {
-      const res = await send(t, 'POST', `/jobs/any/${action}`, { headers: bearer(token) });
-      expect(res.status).toBe(403);
-      expect(await res.text()).toContain('Approval is a UI action');
-    }
-  });
-
   it('settings: no tool reads or changes settings or passwords, and the API refuses the all-scopes token', async () => {
     const client = await mcpClient(t, token);
     const { tools } = await client.listTools();
@@ -617,6 +608,8 @@ describe('never tests', () => {
         'resume_job',
         'cancel_job',
         'cancel_all_jobs',
+        'approve_job',
+        'reject_job',
         'create_workflow',
         'save_workflow',
         'duplicate_workflow',

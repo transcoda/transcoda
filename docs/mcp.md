@@ -18,7 +18,8 @@ An agent can, depending on the scopes of its token:
 - see which plugins are installed and whether they run;
 - create, change, duplicate, rename and delete workflows;
 - start dry runs (plans) on a file or folder in a library, optionally test-encoding (`testEncode`: encode, verify and measure for real, still writing nothing to the library);
-- with `jobs:manage`, pause, resume and cancel jobs (one or all) and pause or resume the queue.
+- with `jobs:manage`, pause, resume and cancel jobs (one or all) and pause or resume the queue;
+- with `jobs:approve`, approve or reject a result waiting at an Approval step (`list_jobs` with `awaitingApproval: true` finds them). The answer is recorded as the token's user, as if they had answered on the job page.
 
 An agent can never, whatever its scopes:
 
@@ -41,8 +42,9 @@ Open the UI, go to **Settings → API tokens** (`/settings/api-tokens`) and crea
 | Diagnose | `read` | all read tools |
 | Edit and try | `read`, `workflows:write`, `plan` | the above, plus creating and changing workflows and `dry_run` |
 | Operate | `read`, `workflows:write`, `plan`, `jobs:manage` | the above, plus pausing, resuming and canceling jobs and the queue |
+| Approve | `read`, `jobs:approve` | listing the results waiting for approval, and approving or rejecting them |
 
-Scopes are exact and do not imply each other: a token that writes workflows also needs `read` to list or open them. `jobs:create` is accepted for `dry_run` but gives nothing more over MCP; outside MCP it is the scope a plugin trigger (`POST` or `PUT /api/triggers/<plugin>/<trigger>`, such as the [Sonarr and Radarr import triggers](plugins.md#sonarr)) needs, sent as the Basic auth password, in the trigger's own header or as a Bearer token. Triggers have no secret of their own. `metrics` is for [Prometheus and Home Assistant](metrics.md) and unlocks no tool. A tool the token's scopes do not allow is absent from the tool list. Revoke a token on the same page.
+Scopes are exact and do not imply each other: a token that writes workflows also needs `read` to list or open them. `jobs:create` is accepted for `dry_run` but gives nothing more over MCP; outside MCP it is the scope a plugin trigger (`POST` or `PUT /api/triggers/<plugin>/<trigger>`, such as the [Sonarr and Radarr import triggers](plugins.md#sonarr)) needs, sent as the Basic auth password, in the trigger's own header or as a Bearer token. Triggers have no secret of their own. `jobs:approve` is a scope of its own, not part of `jobs:manage`: approving lets a result replace the original, so a token that manages jobs cannot answer the approvals of the files it queues unless you give it `jobs:approve` too. Outside MCP it unlocks `POST /api/v1/jobs/{id}/approve` and `/reject`. `metrics` is for [Prometheus and Home Assistant](metrics.md) and unlocks no tool. A tool the token's scopes do not allow is absent from the tool list. Revoke a token on the same page.
 
 ## Claude Code
 
@@ -84,20 +86,22 @@ The same rules as for the API apply: set `TRANSCODA_TRUSTED_PROXIES` for your pr
 
 ## Tools
 
-26 tools. A token sees only the tools its scopes allow.
+28 tools. A token sees only the tools its scopes allow.
 
 | Tool | Scope | What it does |
 | --- | --- | --- |
 | `queue_status` | `read` | Whether the queue is paused, the jobs in each lane, jobs being prepared, and the number of jobs per state. |
 | `pause_queue` | `jobs:manage` | Pause the queue: running jobs freeze and nothing new starts. |
 | `resume_queue` | `jobs:manage` | Resume the queue. |
-| `list_jobs` | `read` | List jobs, filtered by state, library or run; 20 per page (max 200), with `nextCursor` for `before`. |
+| `list_jobs` | `read` | List jobs, filtered by state, library or run, or with `awaitingApproval: true` to the results waiting for approval; 20 per page (max 200), with `nextCursor` for `before`. A waiting job carries `approval` (`parkedAt`, `expiresAt`, `beforeBytes`, `afterBytes`). |
 | `get_job` | `read` | A job's diagnosis: state, reason, the failing node (only when a node recorded the failure; an ffmpeg or verify failure names the Render, the node the job page lights while ffmpeg runs; a finish step's failure names that step), the path the file took, per-node decisions, result and plan. |
 | `get_job_log` | `read` | The tail of a job's log (`maxBytes` 256 to 65536, default 16384); empty if the job has not started. |
 | `pause_job` | `jobs:manage` | Pause a queued or running job; a running ffmpeg is stopped and its lane freed. |
 | `resume_job` | `jobs:manage` | Resume a paused job. |
 | `cancel_job` | `jobs:manage` | Cancel a job that has not finished. |
 | `cancel_all_jobs` | `jobs:manage` | Cancel every job that has not finished (queued, running or paused), optionally of one library (`libraryId`). Running ffmpeg processes are stopped and their partial output removed. A job already replacing its file finishes. Returns `cancelled`, `writing` (left to finish) and `failed` (could not be canceled, still running). |
+| `approve_job` | `jobs:approve` | Approve a result waiting at an Approval step: the steps wired to Approved run, usually replacing the original. |
+| `reject_job` | `jobs:approve` | Reject a result waiting at an Approval step: the result is discarded, the original kept, and the steps wired to Rejected run. |
 | `list_workflows` | `read` | List workflows with their kind, active and current version, and `feedsLibrary`: the library the active version's Library input takes files from, or null. |
 | `get_workflow` | `read` | One workflow with its graph (webhook URLs redacted), optionally at a version. |
 | `list_workflow_versions` | `read` | A workflow's version history with notes. |
@@ -128,7 +132,7 @@ A failed call is a tool result, not a protocol error: `isError: true` and one te
 | `IN_USE` | The sub-workflow is used by other workflows, so it cannot be deleted; `usedBy` lists them. |
 | `WORKFLOW_INVALID` | The workflow version a dry run would use has errors; `issues` lists why. (`save_workflow` stores an invalid graph and reports its issues instead.) |
 | `PATH_REJECTED` | The path is outside the library or otherwise refused; `data.reason` says why. |
-| `JOB_NOT_ACTIVE` | The job is not in a state that allows this: it has already finished (pause, cancel) or is not paused (resume). |
+| `JOB_NOT_ACTIVE` | The job is not in a state that allows this: it has already finished (pause, cancel), is not paused (resume) or has no result waiting for approval (approve, reject). |
 | `NO_FEEDING_WORKFLOW` | `dry_run` was given no `workflowId` and no active workflow takes files from the library. |
 | `BAD_REQUEST` | The API rejected the arguments. Most bad arguments are caught earlier as `Input validation error: …`. |
 | `INTERNAL` | Something unexpected failed; the message is generic and the server log has the detail. |
