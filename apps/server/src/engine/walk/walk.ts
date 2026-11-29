@@ -40,7 +40,7 @@ import { isRemoteDefinition, RemoteHookError } from '../../nodes/remote.ts';
 import { migrationPath } from '../../workflows/upgrade.ts';
 import { behaviourHoldText, SIZE_GATE_SHARED_TEXT } from '../../workflows/validate/validate.ts';
 import { type AutoPick, modelChanges, modelFromProbe } from '../model/model.ts';
-import { inputFilesOf, picksOf, repointsSourceStream } from './model-diff.ts';
+import { picksOf, pluginGuard } from './model-diff.ts';
 import type {
   DamagedBranch,
   DataMemo,
@@ -769,7 +769,7 @@ class Walker {
         // Fail closed: anything that is not registered as a core node is guarded (a missing
         // registry entry too), whatever its definition looks like.
         const guarded = this.deps.registry.get(n.type)?.source.kind !== 'core';
-        const before = guarded ? inputFilesOf(model) : '';
+        const guard = guarded ? pluginGuard(model) : null;
         // Read inside the hook, so a settings error fails the step like a hook error does.
         let settings: Record<string, JsonValue> = {};
         const result = await this.hook(
@@ -779,13 +779,8 @@ class Walker {
           async () => {
             settings = this.settings(def, n);
             const built = await buildHook(ctx, settings);
-            // Only core nodes choose input files: a plugin could otherwise make ffmpeg read any path.
-            if (
-              guarded &&
-              (inputFilesOf(built.model) !== before || repointsSourceStream(built.model))
-            ) {
-              throw new Error('plugin build hooks cannot change input files');
-            }
+            const refused = guard?.(built.model) ?? null;
+            if (refused !== null) throw new Error(refused);
             return built;
           },
           (r) => ({

@@ -971,7 +971,7 @@
       "version": 3,
       "kind": "action",
       "title": "Encode audio",
-      "description": "Copies or re-encodes the audio streams.",
+      "description": "Copies or re-encodes the audio streams, and can add a loudness-normalized stereo track.",
       "icon": "volume-2",
       "inputs": [
         {
@@ -1058,6 +1058,58 @@
               "convert",
               "fail"
             ]
+          },
+          "normalizeLoudness": {
+            "default": false,
+            "description": "Add a loudness-normalized track; a stereo copy of the default audio track, measured in a first pass and normalized to the target loudness (EBU R128), next to the original track",
+            "type": "boolean"
+          },
+          "loudnessTarget": {
+            "default": -16,
+            "description": "Target loudness (LUFS); -16 suits TVs, phones and laptops, -23 is the broadcast level",
+            "x-transcoda-show-when": {
+              "normalizeLoudness": true
+            },
+            "type": "integer",
+            "minimum": -40,
+            "maximum": -10
+          },
+          "truePeak": {
+            "default": -2,
+            "description": "Maximum true peak (dBTP); headroom the lossy encode needs to stay unclipped",
+            "x-transcoda-show-when": {
+              "normalizeLoudness": true
+            },
+            "type": "integer",
+            "minimum": -9,
+            "maximum": 0
+          },
+          "loudnessRange": {
+            "default": 11,
+            "description": "Loudness range (LU); lower brings quiet dialogue and loud scenes closer together",
+            "x-transcoda-show-when": {
+              "normalizeLoudness": true
+            },
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "normalizedTitle": {
+            "default": "Normalized",
+            "description": "Normalized track's title",
+            "x-transcoda-show-when": {
+              "normalizeLoudness": true
+            },
+            "type": "string",
+            "maxLength": 100
+          },
+          "normalizedDefault": {
+            "default": true,
+            "description": "Play the normalized track by default",
+            "x-transcoda-show-when": {
+              "normalizeLoudness": true
+            },
+            "type": "boolean"
           }
         }
       },

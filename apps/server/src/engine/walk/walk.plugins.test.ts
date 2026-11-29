@@ -411,6 +411,80 @@ describe('walk', () => {
         expect(result.model.extraInputs?.map((e) => e.label.file)).toEqual(['Show.de.srt']);
         expect(result.model.streams.filter((st) => st.input === 1)).toHaveLength(1);
       });
+
+      describe('loudness targets', () => {
+        const LOUD = 'plugin build hooks cannot change loudness normalization';
+        const target = { integrated: -16, truePeak: -2, range: 11 };
+        const normalizeAudio = (m: BuildModel): BuildModel => ({
+          ...m,
+          streams: m.streams.map((st) =>
+            st.type === 'audio' ? { ...st, mode: 'convert', loudness: target } : st,
+          ),
+        });
+        /** A core node that normalizes the audio, before the plugin's build hook. */
+        const normalize = defineNode({
+          type: 'test:normalize',
+          version: 1,
+          kind: 'action',
+          title: 'Normalize',
+          description: 'Sets loudness targets as core Encode audio does.',
+          icon: 'test',
+          inputs: [filePort],
+          outputs: [filePort],
+          settings: z.object({}),
+          async build(ctx) {
+            return { model: normalizeAudio(ctx.model), reason: 'normalized' };
+          },
+        });
+        const graph = mainGraph(
+          [
+            node('in', 'core:input-manual'),
+            node('cn', 'test:normalize'),
+            node('pa', 'example:subs'),
+            node('ro', 'core:replace-original'),
+          ],
+          [edge('in', 'cn'), edge('cn', 'pa'), edge('pa', 'ro')],
+        );
+
+        it('a plugin build hook cannot ask for loudness normalization', async () => {
+          const { deps } = pluginBuild(normalizeAudio);
+          expect(await walk(deps, input(buildGraph))).toMatchObject({
+            kind: 'failed',
+            nodeId: 'pa',
+            reason: LOUD,
+            retryable: false,
+          });
+        });
+
+        it('nor change the targets core set', async () => {
+          const s = pluginBuild((m) => ({
+            ...m,
+            streams: m.streams.map((st) =>
+              st.loudness ? { ...st, loudness: { ...target, integrated: -5 } } : st,
+            ),
+          }));
+          s.deps.registry.add([{ def: normalize, source: { kind: 'core' } }]);
+          expect(await walk(s.deps, input(graph))).toMatchObject({
+            kind: 'failed',
+            nodeId: 'pa',
+            reason: LOUD,
+          });
+        });
+
+        it('but may keep or drop a normalized stream', async () => {
+          for (const keep of [true, false]) {
+            const s = pluginBuild((m) => ({
+              ...m,
+              streams: m.streams.map((st) => (st.loudness ? { ...st, keep } : st)),
+            }));
+            s.deps.registry.add([{ def: normalize, source: { kind: 'core' } }]);
+            const result = await walk(s.deps, input(graph));
+            if (result.kind !== 'built') throw new Error(JSON.stringify(result));
+            const audio = result.model.streams.filter((st) => st.type === 'audio');
+            expect(audio.every((st) => st.keep === keep && st.loudness !== undefined)).toBe(true);
+          }
+        });
+      });
     });
 
     describe('an unavailable plugin entry', () => {

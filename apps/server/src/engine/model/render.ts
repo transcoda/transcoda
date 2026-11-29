@@ -2,6 +2,12 @@
 import { isAbsolute } from 'node:path';
 import type { BuildModel, StreamPlan } from '@transcoda/sdk';
 import { cpuFilterChain, filterProblem, qsvFilter } from './filters.ts';
+import {
+  checkLoudnessTarget,
+  type LoudnessMeasurements,
+  loudnessFilter,
+  loudnessKey,
+} from './loudness.ts';
 import { containerCanHold, coverFile, isExtraStream, isMkvCover, kept } from './streams.ts';
 
 /** A model that cannot be rendered safely; the pipeline fails the job with `render: <message>`. */
@@ -226,12 +232,38 @@ export function renderEncoders(model: BuildModel): Set<string> {
   );
 }
 
+/**
+ * The loudnorm chain of a normalized audio stream (see loudness.ts); empty for any other stream.
+ * Without `measured` (a plan before the measure pass) loudnorm runs in one pass; with it, every
+ * normalized stream must have its measurement.
+ */
+function loudnessArgs(s: StreamPlan, i: number, measured?: LoudnessMeasurements): string[] {
+  if (s.loudness === undefined || s.type !== 'audio') return [];
+  if (s.mode !== 'convert') {
+    throw new RenderError(`audio #${s.sourceIndex} is copied and cannot be loudness-normalized`);
+  }
+  if (isExtraStream(s)) {
+    throw new RenderError(`audio #${s.sourceIndex} from an extra input cannot be normalized`);
+  }
+  const bad = checkLoudnessTarget(s.loudness);
+  if (bad !== null) throw new RenderError(`audio #${s.sourceIndex}: ${bad}`);
+  if (measured === undefined) return [`-filter:${i}`, loudnessFilter(s, null)];
+  const m = measured.get(loudnessKey(s));
+  if (m === undefined) {
+    throw new RenderError(`audio #${s.sourceIndex} has no loudness measurement`);
+  }
+  return [`-filter:${i}`, loudnessFilter(s, m)];
+}
+
 function codecArgs(
   s: StreamPlan,
   i: number,
   device?: RenderDevice,
   vpp?: 'nv12' | 'p010',
+  loudness?: LoudnessMeasurements,
 ): string[] {
+  // Checked first: a copied stream that asks for normalization is refused, never copied as it is.
+  const normalize = loudnessArgs(s, i, loudness);
   // Data streams (timecode, metadata tracks) are always copied; nothing can encode them.
   if (s.mode === 'copy' || s.type === 'data') return [`-c:${i}`, 'copy'];
   if (s.type === 'subtitle') return [`-c:${i}`, streamEncoder(s)];
@@ -244,6 +276,7 @@ function codecArgs(
   if (s.type === 'audio') {
     args.push(...opt('b', i, s.bitrateKbps === null ? null : `${s.bitrateKbps}k`));
     args.push(...opt('ac', i, s.channels));
+    args.push(...normalize);
   }
   // QSV frames on the GPU: one vpp_qsv does the picture changes and the format. Anywhere else
   // the picture changes run on the CPU, ahead of the pixel format conversion (filters.ts).
@@ -297,6 +330,12 @@ export interface RenderInput {
   extraInputFiles?: ReadonlyMap<number, string>;
   /** Absent: ffmpeg's default device (the only GPU, or CUDA device 0). */
   device?: RenderDevice;
+  /**
+   * The measure pass's results for the normalized audio streams (`StreamPlan.loudness`), which
+   * the encode needs every one of. Absent: a plan before the measure pass, which normalizes in
+   * one pass (what a plan-only dry run shows).
+   */
+  loudness?: LoudnessMeasurements;
   /**
    * False: the source decodes on the CPU even where it could decode on the Intel GPU (the retry
    * after that GPU could not decode it). Absent: see `qsvFrames`.
@@ -557,7 +596,7 @@ export function renderArgs(r: RenderInput): string[] {
     // An extra stream is stream 0 of its own input.
     ...streams.flatMap((s) => ['-map', isExtraStream(s) ? `${s.input}:0` : `0:${s.sourceIndex}`]),
     ...streams.flatMap((s, i) => [
-      ...codecArgs(s, i, r.device, frames?.get(s)),
+      ...codecArgs(s, i, r.device, frames?.get(s), r.loudness),
       ...metadataArgs(s, i),
     ]),
     ...coverArgs(covers, streams.length, r.coverFiles),

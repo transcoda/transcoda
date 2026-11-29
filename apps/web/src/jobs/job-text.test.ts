@@ -745,6 +745,33 @@ describe('verify progress', () => {
   });
 });
 
+describe('loudness measure progress', () => {
+  const measuring = {
+    ...fx.running,
+    progress: {
+      percent: 37.4,
+      outTimeSeconds: 2000,
+      speed: 85,
+      fps: null,
+      sizeBytes: null,
+      etaSeconds: 40,
+      measure: 'loudness' as const,
+    },
+  };
+
+  it('reads as measuring, with its own percent and ETA', () => {
+    expect(activityLine(measuring)).toBe('Encoding · measuring loudness 37%');
+    expect(detailLine(measuring)).toBe('Measuring loudness · 37% · ETA 40 s');
+    expect(phoneRunningLine(measuring)).toBe('Measuring loudness · ETA 40 s');
+  });
+
+  it('without a percent it says what it does', () => {
+    const early = { ...measuring, progress: { ...measuring.progress, percent: null } };
+    expect(activityLine(early)).toBe('Encoding · measuring loudness');
+    expect(detailLine(early)).toBe('Measuring loudness · ETA 40 s');
+  });
+});
+
 describe('fmtTimeLeft', () => {
   it('reads seconds, minutes, and hours with minutes', () => {
     expect(fmtTimeLeft(40)).toBe('40 s');

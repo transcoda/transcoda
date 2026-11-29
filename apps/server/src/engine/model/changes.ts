@@ -18,6 +18,7 @@ const ENCODING = [
   'channels',
   'profile',
   'pixelFormat',
+  'loudness',
   'videoFilters',
 ] as const satisfies readonly (keyof StreamPlan)[];
 
@@ -54,6 +55,7 @@ function converted(model: BuildModel, s: StreamPlan, from: string): Converted {
     bitrateKbps: s.bitrateKbps,
     channels: s.channels,
     pixelFormat: s.pixelFormat,
+    ...(s.loudness === undefined ? {} : { loudnessLufs: s.loudness.integrated }),
   };
 }
 

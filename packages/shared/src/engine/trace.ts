@@ -28,6 +28,8 @@ const ConvertedStreamSchema = ChangedStreamSchema.extend({
   bitrateKbps: z.number().nullable(),
   channels: z.number().int().nullable(),
   pixelFormat: z.string().nullable(),
+  /** Normalized to this integrated loudness (LUFS) in two passes; absent when not normalized. */
+  loudnessLufs: z.number().optional(),
 });
 
 /**

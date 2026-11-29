@@ -162,6 +162,23 @@ describe('trackChangesOnly', () => {
       expect(tc.origins).toEqual([0, 1]);
       expect(tc.model.streams[1]).toMatchObject({ mode: 'copy', default: true });
     });
+
+    it('a loudness-normalized added track stays as planned: the normalization is a change', () => {
+      const probe = audio({ codec: 'ac3', channels: 2, bitrateKbps: 128 });
+      const model = planned(probe, { 1: { default: false } });
+      const loudness = { integrated: -16, truePeak: -2, range: 11 };
+      model.streams.push({
+        ...(model.streams[1] as StreamPlan),
+        ...toAac(160, 2),
+        default: true,
+        order: 2,
+        loudness,
+      });
+      const tc = trackChangesOnly(model, probe);
+      expect(tc.origins).toEqual([0, 1, 2]);
+      expect(tc.model.streams[2]).toMatchObject({ mode: 'convert', codec: 'aac', loudness });
+      expect(tc.model.streams[1]).toMatchObject({ mode: 'copy', default: false });
+    });
   });
 });
 

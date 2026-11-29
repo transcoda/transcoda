@@ -273,6 +273,17 @@ A plugin step on Waiting gets `outcome: 'waiting'` and `approval: { expiresAt, r
 
 Results that wait take room in the transcode folder until they are answered. Together they may take at most 100 GB (`TRANSCODA_APPROVAL_MAX_GB` in [env.md](env.md)); a result that would go past that is discarded, and the job fails with a reason that says so and keeps the original. Waiting results survive a server restart: the job is still waiting afterwards, with the same expiry, and Approve and Reject work as before. The notifications behind Waiting are not sent again; the reminder still comes a day before the result expires. If the result is gone from the transcode folder after the restart, the job fails ("the server restarted while the result waited for approval and the parked result is missing"), with the original untouched. Run the file again to get a new result to approve.
 
+## A loudness-normalized audio track
+
+Quiet dialogue and loud scenes are a common complaint, and players normalize music, not films. **Encode audio** can add a second, loudness-normalized stereo track next to the original: turn on **Add a loudness-normalized track**. Transcoda then reads the default audio track once to measure its loudness (EBU R128, ffmpeg's loudnorm), and the encode brings the copy to the target with the measured values. The job shows "Measuring loudness" with its own percentage during that first pass, which reads the whole file and takes a while on a long film. The original track stays as it is, so you can always switch back in the player.
+
+- **Target loudness** (LUFS, default -16): -16 suits TVs, phones and laptops; -23 is the broadcast level and changes most films only a little.
+- **Maximum true peak** (dBTP, default -2) and **Loudness range** (LU, default 11), under Advanced: a lower range brings whispers and explosions closer together. Where the film's own range is wider than this (most films), the copy is compressed to fit; otherwise only its volume changes.
+- **Normalized track's title** (default "Normalized", under Advanced; empty for none). The copy has the original's language, is stereo in the node's codec and bitrate, and goes right after the original.
+- **Play the normalized track by default** (on by default): the copy becomes the default track and the original keeps playing when picked. Turn it off to keep the original as the default.
+
+Only an added track is normalized, never a track in place, even when Encode audio re-encodes the audio: normalizing changes the mix, and the original should stay in the file. When one of the node's devices cannot play the default track and **When a target cannot play a kept track** is "add track", the normalized copy is the track added for them (and so the default). A plan or dry run lists the copy as "added: … loudness normalized to -16 LUFS"; its ffmpeg command shows loudnorm without measured values, since nothing is measured until the file is encoded. A track that is silent cannot be measured: it is normalized in one pass, with a warning. A file whose audio was already given a normalized copy is "already processed" for that workflow, like any other.
+
 ## If a step fails
 
 A finish step runs after the file is replaced, so a failure never undoes the replacement and never loses the file. What the job shows depends on whether the step is required:

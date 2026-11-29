@@ -17,6 +17,14 @@ export { modelChanges } from './changes.ts';
 export { ffmpegFailure, looksLikeGpuFailure, softwareFallback } from './fallback.ts';
 export { hasFilters, type Size, shownSize } from './filters.ts';
 export {
+  type LoudnessMeasured,
+  type LoudnessMeasurements,
+  loudnessKey,
+  loudnessMeasureArgs,
+  loudnessStreams,
+  measurementUsable,
+} from './loudness.ts';
+export {
   coverExtractArgs,
   deviceVendor,
   outputExtension,
@@ -264,6 +272,11 @@ export function qualityName(encoder: string | null, capped = false): string {
   return 'crf';
 }
 
+/** `loudness normalized to -16 LUFS (true peak -2 dBTP, range 11 LU, two passes)`. */
+function loudnessNote(t: NonNullable<StreamPlan['loudness']>): string {
+  return `loudness normalized to ${t.integrated} LUFS (true peak ${t.truePeak} dBTP, range ${t.range} LU, two passes)`;
+}
+
 /**
  * Human-readable changes from the probe to the model: the container change first, then each
  * dropped stream (source order, data streams included), then one line per changed kept non-data
@@ -298,6 +311,7 @@ export function diffFromProbe(model: BuildModel, probe: ProbeResult): string[] {
       changes.push(`convert ${p.codec}→${s.codec} (${conversion(s)})`);
       if (s.type === 'video') changes.push(...filterNotes(s.videoFilters));
     }
+    if (s.loudness !== undefined) changes.push(loudnessNote(s.loudness));
     const to = moved.get(s.sourceIndex);
     if (to !== undefined) changes.push(`moved to output #${to}`);
     if (isMkvCover(model, s) && probe.container !== 'mkv') {

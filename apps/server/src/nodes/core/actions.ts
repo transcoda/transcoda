@@ -32,7 +32,8 @@ import {
 } from '../../engine/model/model.ts';
 import type { CoreTools } from '../core-tools.ts';
 import { retitle } from './audio-title.ts';
-import { filePort, LanguageCodeSchema, languageInput } from './common.ts';
+import { filePort, LanguageCodeSchema, languageInput, SHOW_WHEN } from './common.ts';
+import { loudnessSettings, normalizedCopy } from './loudness.ts';
 import {
   addTargets,
   copyModel,
@@ -199,12 +200,6 @@ function videoRate(
     note,
   };
 }
-
-/**
- * Schema marker for the editor: show the field only while each named setting has the given
- * value (its default when unset). The engine ignores it; a hidden field keeps its value.
- */
-const SHOW_WHEN = 'x-transcoda-show-when';
 
 const AUDIO_ENCODERS = { aac: 'aac', ac3: 'ac3', opus: 'libopus' } as const;
 
@@ -563,7 +558,8 @@ export const encodeAudio = defineNode({
   ...action,
   type: 'core:encode-audio',
   title: 'Encode audio',
-  description: 'Copies or re-encodes the audio streams.',
+  description:
+    'Copies or re-encodes the audio streams, and can add a loudness-normalized stereo track.',
   icon: 'volume-2',
   requires: { encoders: ['aac'], filters: ['pan'] },
   version: 3,
@@ -590,6 +586,7 @@ export const encodeAudio = defineNode({
       .enum(['add-track', 'convert', 'fail'])
       .default('add-track')
       .describe('When a target cannot play a kept track'),
+    ...loudnessSettings,
   }),
   async build(ctx, settings) {
     const { codec, bitrateKbps, targets } = settings;
@@ -599,6 +596,11 @@ export const encodeAudio = defineNode({
     const needEncoder = () => {
       if (!ctx.capabilities.encoders.includes(encoder)) {
         throw new NodeHookError(`encoder ${encoder} is not available`);
+      }
+    };
+    const needLoudnorm = () => {
+      if (!ctx.capabilities.filters.includes('loudnorm')) {
+        throw new NodeHookError('ffmpeg has no loudnorm filter');
       }
     };
     const channelsOf = (s: StreamPlan) => s.channels ?? sourceOf(ctx.probe, s)?.channels ?? null;
@@ -646,6 +648,10 @@ export const encodeAudio = defineNode({
     // Only the default audio must play everywhere (ruling R1); other tracks only warn, except
     // under 'convert', which converts every track a target cannot play.
     const main = defaultTracks(model).audio;
+    // The normalized copy is in the node's codec and stereo: it stands in for add-track's copy.
+    const normalized = settings.normalizeLoudness && main !== null;
+    if (normalized) needLoudnorm();
+    let normalizedTakesDefault = settings.normalizeLoudness && settings.normalizedDefault;
     if (settings.whenUnsupported === 'convert' && offending.length > 0) {
       needEncoder();
       const max = maxChannels(codec, targets);
@@ -662,24 +668,52 @@ export const encodeAudio = defineNode({
     } else if (main !== null && offending.includes(main)) {
       if (settings.whenUnsupported === 'fail') throw unsupported(issuesOf(main));
       needEncoder();
-      // add-track: a stereo copy of the default track, right after it, that becomes the default.
+      if (normalized) {
+        // add-track: the normalized copy added below plays on the targets, so it is the default.
+        normalizedTakesDefault = true;
+        pieces.push(
+          `audio #${main.sourceIndex} ${describe(main)}: the normalized copy is the default ${forTargets}`,
+        );
+      } else {
+        // add-track: a stereo copy of the default track, right after it, that becomes the default.
+        const before = describe(main);
+        const copy: StreamPlan = {
+          ...main,
+          title: `${tag(main)} (${codec})`,
+          default: true,
+          forced: false,
+          dispositions: [],
+        };
+        const what = convert(copy, 2, true);
+        main.default = false;
+        const arranged = kept(model);
+        arranged.splice(arranged.indexOf(main) + 1, 0, copy);
+        model.streams.push(copy);
+        setOrder(model, arranged);
+        pieces.push(
+          `audio #${main.sourceIndex} ${before}: added default ${what} copy ${forTargets}`,
+        );
+        const issues = issuesOf(copy);
+        if (issues.length > 0) throw unsupported(issues);
+      }
+    }
+    if (normalized && main !== null) {
+      needEncoder();
       const before = describe(main);
-      const copy: StreamPlan = {
-        ...main,
-        title: `${tag(main)} (${codec})`,
-        default: true,
-        forced: false,
-        dispositions: [],
-      };
+      const copy = normalizedCopy(main, settings, normalizedTakesDefault);
       const what = convert(copy, 2, true);
-      main.default = false;
+      if (copy.default) main.default = false;
       const arranged = kept(model);
       arranged.splice(arranged.indexOf(main) + 1, 0, copy);
       model.streams.push(copy);
       setOrder(model, arranged);
-      pieces.push(`audio #${main.sourceIndex} ${before}: added default ${what} copy ${forTargets}`);
+      pieces.push(
+        `audio #${main.sourceIndex} ${before}: added ${copy.default ? 'default ' : ''}${what} copy normalized to ${settings.loudnessTarget} LUFS`,
+      );
       const issues = issuesOf(copy);
-      if (issues.length > 0) throw unsupported(issues);
+      if (issues.length > 0 && copy.default) throw unsupported(issues);
+    } else if (settings.normalizeLoudness) {
+      pieces.push('no audio track to normalize');
     }
     const warnings = warningsFor(model, ctx.probe, targets, 'audio');
     const findings = {

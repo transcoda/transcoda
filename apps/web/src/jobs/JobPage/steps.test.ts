@@ -474,6 +474,35 @@ describe('steps: one sentence and a badge per node', () => {
       'Added a stereo AAC copy of English audio #1 so every target can play it',
     );
     expect(added.notes).toEqual([{ text: 'Audio #4 (dts) does not play on chrome' }]);
+    const normalized = one(
+      d({
+        key: '5',
+        nodeId: 'ea',
+        title: 'Encode audio',
+        type: 'core:encode-audio',
+        changes: changes({
+          added: [
+            {
+              index: 1,
+              type: 'audio',
+              codec: 'aac',
+              ...ref,
+              from: 'ac3',
+              encoder: 'aac',
+              quality: null,
+              preset: null,
+              bitrateKbps: 160,
+              channels: 2,
+              pixelFormat: null,
+              loudnessLufs: -16,
+            },
+          ],
+        }),
+      }),
+    );
+    expect(normalized.sentence).toBe(
+      'Adds a stereo AAC copy of English audio #1, normalized to -16 LUFS',
+    );
   });
 
   it('Remove duplicate audio names each dropped track, what it was and what it was the same as', () => {

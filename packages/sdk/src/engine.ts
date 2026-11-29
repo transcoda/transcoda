@@ -198,6 +198,13 @@ export interface StreamPlan {
    * {@link VideoFilters}. Absent: the picture is encoded as the source has it.
    */
   videoFilters?: VideoFilters | undefined;
+  /**
+   * A converted audio stream normalized to this loudness (EBU R128, ffmpeg's `loudnorm`; since
+   * 1.6.0): the engine measures the source track in a first pass and normalizes with the measured
+   * values in the encode. Set by core's Encode audio only: a plugin build hook may read it, or drop
+   * the stream, but the walk fails a hook that adds or changes it.
+   */
+  loudness?: LoudnessTarget | undefined;
 }
 
 /**
@@ -213,6 +220,16 @@ export interface VideoFilters {
   crop?: { width: number; height: number; x: number; y: number } | undefined;
   /** The output size, after the crop. */
   scale?: { width: number; height: number } | undefined;
+}
+
+/**
+ * Loudness normalization targets (since 1.6.0): integrated loudness (LUFS), true peak (dBTP),
+ * loudness range (LU).
+ */
+export interface LoudnessTarget {
+  integrated: number;
+  truePeak: number;
+  range: number;
 }
 
 /** A file read next to the source: a subtitle sidecar. Streams from it carry `StreamPlan.input`. */

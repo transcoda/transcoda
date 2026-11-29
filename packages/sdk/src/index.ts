@@ -35,6 +35,7 @@ export {
   type FinishRunContext,
   type FinishRunResult,
   type HookContextBase,
+  type LoudnessTarget,
   type PluginFinishAction,
   type ProbeResult,
   STREAM_PLAN_TYPES,

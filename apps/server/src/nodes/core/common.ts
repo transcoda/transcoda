@@ -17,3 +17,9 @@ export const passElse: PortSpec[] = [
   { id: 'else', label: 'No', type: 'file' },
 ];
 export const LanguageCodeSchema = z.string().regex(/^([a-z]{2,3}|unknown)$/);
+
+/**
+ * Schema marker for the editor: show the field only while each named setting has the given
+ * value (its default when unset). The engine ignores it; a hidden field keeps its value.
+ */
+export const SHOW_WHEN = 'x-transcoda-show-when';

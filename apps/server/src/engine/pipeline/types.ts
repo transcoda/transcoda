@@ -24,7 +24,7 @@ import type { ReplaceDeps } from '../files/replace.ts';
 import type { SpaceWaits } from '../files/space-waits.ts';
 import type { TestOutputStore } from '../files/test-outputs.ts';
 import { jobProbeOf } from '../media/probe.ts';
-import type { RenderInput } from '../model/model.ts';
+import type { LoudnessMeasurements, RenderInput } from '../model/model.ts';
 import type { JobControl, SlotFit } from '../queue/scheduler.ts';
 import type { ActionNode, DamagedBranch, GateBranch } from '../walk/walk.ts';
 import type { ApprovalDesk } from './approval.ts';
@@ -133,6 +133,11 @@ export interface Prepared {
   softwareFallback?: boolean;
   /** Set once a failed Intel GPU encode was rerun with the source decoded on the CPU (once per attempt). */
   cpuDecode?: boolean;
+  /**
+   * What the measure pass found for each normalized audio track, set before the encode (see
+   * measureLoudness); absent before it, and for a plan without one.
+   */
+  loudness?: LoudnessMeasurements;
   estimatedBytes: number | null;
   warnings: string[];
   /** What verify read of the output once it passed; null before (kept with the result). */
@@ -295,6 +300,7 @@ export function renderInputOf(p: Prepared): RenderInput {
     coverFiles: p.coverFiles,
     extraInputFiles: p.extraInputFiles,
     ...(p.cpuDecode ? { gpuDecode: false } : {}),
+    ...(p.loudness ? { loudness: p.loudness } : {}),
   };
 }
 

@@ -436,6 +436,9 @@ function speedParts(job: Job): string[] {
   return parts;
 }
 
+/** An encoding job's pass before the encode: reading an audio track for its loudness. */
+const MEASURING_LOUDNESS = 'Measuring loudness';
+
 const RUNNING_DETAIL: Record<Exclude<RunningState, 'encoding'>, string> = {
   probing: 'Reading the file',
   deciding: 'Deciding',
@@ -487,6 +490,9 @@ export function activityLine(job: Job): string | undefined {
     if (v.stage === 'full-decode') return `${word} · whole file${pct === null ? '' : ` ${pct}%`}`;
     return `${word} · checking the source`;
   }
+  if (job.state === 'encoding' && job.progress?.measure === 'loudness') {
+    return `${word} · measuring loudness${pct === null ? '' : ` ${pct}%`}`;
+  }
   return pct === null ? word : `${word} · ${pct}%`;
 }
 
@@ -536,6 +542,11 @@ export function detailLine(job: Job, opts: { queuePaused?: boolean; now?: Date }
   switch (job.state) {
     case 'encoding': {
       const pct = percentOf(job);
+      if (job.progress?.measure === 'loudness') {
+        return [MEASURING_LOUDNESS, ...(pct === null ? [] : [`${pct}%`]), ...speedParts(job)].join(
+          ' · ',
+        );
+      }
       if (pct === null) return 'Encoding';
       return [`${pct}%`, ...speedParts(job)].join(' · ');
     }
@@ -604,7 +615,10 @@ export function detailLine(job: Job, opts: { queuePaused?: boolean; now?: Date }
 
 /** The running card's line on a phone (screen 08): "Encoding · 118 fps · ETA 3 min". */
 export function phoneRunningLine(job: Job): string {
-  if (job.state === 'encoding') return ['Encoding', ...speedParts(job)].join(' · ');
+  if (job.state === 'encoding') {
+    const word = job.progress?.measure === 'loudness' ? MEASURING_LOUDNESS : 'Encoding';
+    return [word, ...speedParts(job)].join(' · ');
+  }
   return detailLine(job);
 }
 
