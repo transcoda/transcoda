@@ -3,6 +3,9 @@ import { defineConfig, devices } from '@playwright/test';
 const PORT = Number(process.env.E2E_PORT ?? 4173);
 export const STORAGE_STATE = '.local/e2e-admin.json';
 const VISUAL = '3-visual.e2e.ts';
+/** The website's screenshots (docs/dev/site.md), against its own static build. */
+const SITE = '5-site.e2e.ts';
+const SITE_PORT = Number(process.env.E2E_SITE_PORT ?? 4174);
 /** Set in e2e/Dockerfile: screenshots are compared only there. */
 const IN_CONTAINER = process.env.TRANSCODA_E2E_CONTAINER === '1';
 
@@ -42,7 +45,7 @@ export default defineConfig({
     { name: 'setup', testMatch: 'setup.e2e.ts' },
     {
       name: 'flows',
-      testIgnore: ['setup.e2e.ts', VISUAL],
+      testIgnore: ['setup.e2e.ts', VISUAL, SITE],
       dependencies: ['setup'],
       use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE },
     },
@@ -57,17 +60,32 @@ export default defineConfig({
       : []
     ).map(([name, use]) => ({
       name,
-      testMatch: VISUAL,
+      testMatch: [VISUAL, SITE],
       dependencies: ['flows'],
       use: { ...use, storageState: STORAGE_STATE },
     })),
   ],
-  webServer: {
-    command: 'node e2e/server.mjs',
-    url: `http://localhost:${PORT}/api/v1/system/health`,
-    reuseExistingServer: false,
-    timeout: 60_000,
-    stdout: 'ignore',
-    stderr: 'pipe',
-  },
+  webServer: [
+    {
+      command: 'node e2e/server.mjs',
+      url: `http://localhost:${PORT}/api/v1/system/health`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+    // The website's build, for its screenshots: only where those are taken.
+    ...(IN_CONTAINER
+      ? [
+          {
+            command: 'node e2e/site-server.mjs',
+            url: `http://127.0.0.1:${SITE_PORT}/`,
+            reuseExistingServer: false,
+            timeout: 30_000,
+            stdout: 'ignore' as const,
+            stderr: 'pipe' as const,
+          },
+        ]
+      : []),
+  ],
 });

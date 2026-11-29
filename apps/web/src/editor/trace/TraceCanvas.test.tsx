@@ -27,6 +27,7 @@ function Harness({
   names,
   paused,
   progress,
+  interactive,
   onSelect = () => {},
 }: {
   source: TraceSource;
@@ -34,6 +35,7 @@ function Harness({
   names?: ReadonlyMap<string, string>;
   paused?: boolean;
   progress?: number | null;
+  interactive?: boolean;
   onSelect?(ref: NodeRef | null): void;
 }) {
   const [expanded, setExpanded] = useState<string[]>([]);
@@ -52,6 +54,7 @@ function Harness({
         {...(paused !== undefined && { paused })}
         activity="Building"
         {...(progress !== undefined && { progress })}
+        {...(interactive !== undefined && { interactive })}
       />
     </div>
   );
@@ -64,6 +67,29 @@ async function show(props: Parameters<typeof Harness>[0]) {
 }
 
 describe('TraceCanvas', () => {
+  it('has zoom controls and picks a node by default; not when interactive is false', async () => {
+    const source: TraceSource = {
+      trace: RUNNING_TRACE,
+      steps: PATH,
+      jobState: 'building',
+      currentNode: undefined,
+    };
+    const onSelect = vi.fn();
+    const { container, unmount } = await show({ source, onSelect });
+    expect(container.querySelector('.react-flow__controls')).not.toBeNull();
+    fireEvent.click(card('vi'));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    unmount();
+
+    const still = vi.fn();
+    const shown = await show({ source, onSelect: still, interactive: false });
+    expect(shown.container.querySelector('.react-flow__controls')).toBeNull();
+    fireEvent.click(card('vi'));
+    expect(still).not.toHaveBeenCalled();
+    // Still drawn as the job page draws a running job.
+    expect(card('ca').classList.contains('is-running')).toBe(true);
+  });
+
   it('renders the current node with the running class and done nodes with their reason row; "Yes" is lit on Video is', async () => {
     const onSelect = vi.fn();
     await show({

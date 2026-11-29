@@ -43,6 +43,7 @@ Web, bottom to top:
 - **shared:** `components/`, `hooks/`, `lib/`, `api/`, `assets/`, `styles/`. Imports no feature.
 - **features:** `shell/`, `auth/`, `workflows/`, `editor/`, `jobs/`, `libraries/`, `plugins/`, `recycle/`, `settings/`. A feature may import another feature (Biome's `noImportCycles` keeps that acyclic); forbidding it would only grow a `shared/` dumping ground.
 - **app:** `App.tsx` and `main.tsx`.
+- **site:** `site/`, the website (`apps/web/site.html`, built on its own: [site.md](site.md)). It draws with the app's own parts, so it may import any area; nothing imports it.
 
 Only `App.tsx` imports a page. What two pages share moves to the feature folder's root, or to `components/`, `hooks/` or `lib/` when it knows no feature.
 
@@ -129,6 +130,7 @@ components/         primitives only: Dialog, Toast, Icon, Chips, Loading, NotFou
 api/, hooks/, lib/   shared
 styles/             every stylesheet, imported in order from styles/index.css
 testing/            test setup, render helpers, fixtures
+site/               the website: its page, the replayed run and its own stylesheet
 ```
 
 There is no pages folder: each page lives in its feature. Stylesheets stay in `styles/` because they are one global cascade in a fixed order ([web-ui.md](web-ui.md)); name a new one after the feature it serves (`jobs-*.css`).

@@ -15,8 +15,10 @@
   "include": [
     "src",
     "src/testing/fixtures/*.json",
+    "src/site/*.json",
     "../../examples/workflows/*.json",
-    "vite.config.ts"
+    "vite.config.ts",
+    "vite.site.config.ts"
   ],
   "references": [{ "path": "../../packages/shared" }, { "path": "../../packages/contract" }]
 }
