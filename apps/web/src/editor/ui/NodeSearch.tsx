@@ -12,7 +12,8 @@ import { matchesQuery, PluginMark, unavailableReason } from './Palette.tsx';
 
 /**
  * A filtered search: the dragged-from port's type, its label for the hint under the list, and
- * (`nextNodeRule`) what may follow that output — after a finish node only later finish steps.
+ * (`nextNodeRule`) what may follow that output — after a finish node only the finish steps that
+ * may run there.
  */
 export type SearchFilter = {
   portType: PortType;
@@ -75,7 +76,10 @@ function nextEnabled(list: Entry[], disabled: (n: Entry) => boolean, from: numbe
  * for a data output the port's label when it has one ("Audio track" → "an audio track input"),
  * otherwise the type id (`data:audio-track` → "an audio-track input"). "a" or "an" by the first
  * letter. A label keeps its case when it starts with an acronym ("HDR format"). After a finish
- * node (#25) it says why only later finish steps are listed.
+ * node (#25) it names the node and output the "+" belongs to and says what may follow there, as
+ * `nextNodeRule` worked it out: after a gate's No or Approval's Rejected non-writing steps, after
+ * Approval's Waiting notifications, after any other finish output the finish steps of its own
+ * phase or a later one, so after a gate's Yes another gate too.
  */
 export function filterHint(
   portType: PortType,
@@ -86,14 +90,22 @@ export function filterHint(
     if (rule.damaged === true) {
       return 'On the Damaged side, only notifications and other non-writing steps are listed';
     }
-    return rule.noWrite
-      ? "After the size gate's No, only notifications and other non-writing steps are listed"
-      : `After ${rule.afterTitle}, only later finish steps are listed`;
+    const after = rule.afterOutput
+      ? `After ${possessive(rule.afterTitle)} ${rule.afterOutput}`
+      : `After ${rule.afterTitle}`;
+    if (rule.notifyOnly === true) return `${after}, only notifications are listed`;
+    if (rule.noWrite) return `${after}, only notifications and other non-writing steps are listed`;
+    return `${after}, only finish steps that run at this point or later are listed`;
   }
   if (portType === 'file') return 'Only nodes that accept a file are listed';
   const name = label ? lowerFirst(label) : portType.slice('data:'.length);
   const article = /^[aeiou]/i.test(name) ? 'an' : 'a';
   return `Only nodes with ${article} ${name} input are listed`;
+}
+
+/** "Approval's", but "Big files'" for a node named with a plural. */
+function possessive(name: string): string {
+  return name.endsWith('s') ? `${name}'` : `${name}'s`;
 }
 
 function lowerFirst(text: string): string {

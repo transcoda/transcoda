@@ -31,6 +31,7 @@ import {
   runTitle,
   type TraceSource,
 } from '../../editor/trace/trace-overlay.ts';
+import { stopOf, stopView, walkStops } from '../../editor/trace/trace-walk.ts';
 import { useAsync } from '../../hooks/use-async.ts';
 import { useCatalog } from '../../hooks/use-catalog.ts';
 import { useEvents } from '../../hooks/use-events.ts';
@@ -63,9 +64,16 @@ import { JobPlanSection } from './JobPlanSection.tsx';
 import { JobResult } from './JobResult.tsx';
 import { JobSteps } from './JobSteps.tsx';
 import { jobWhenLine } from './job-outcome.ts';
-import { damagedSideOf, didText, type StepContext, videoConversionOf } from './steps.ts';
+import {
+  damagedSideOf,
+  didText,
+  type StepContext,
+  steps as stepsOf,
+  videoConversionOf,
+} from './steps.ts';
 import { TestEncodeFile } from './TestEncodeFile.tsx';
 import { TestOutputPanel } from './TestOutputPanel.tsx';
+import { TraceStepper } from './TraceStepper.tsx';
 
 type Live = Pick<JobDetail, 'state' | 'paused' | 'progress' | 'lane' | 'problems' | 'reason'>;
 
@@ -301,6 +309,33 @@ function JobView({ id }: { id: string }) {
         : null,
     [job, catalog],
   );
+
+  // The walk node by node: its stops, and the one the stepper is at.
+  const stops = useMemo(
+    () => (data?.graph ? walkStops(data.path, data.graph, subgraphs, data.trace) : []),
+    [data, subgraphs],
+  );
+  const [stopAt, setStopAt] = useState(-1);
+  const position = stopOf(stops, selected, stopAt);
+  const stop = stops[position];
+  const view = useMemo(
+    () =>
+      stop && data?.graph
+        ? stopView(stop, data.path, trace ?? [], data.graph, subgraphs, catalog, names)
+        : null,
+    [stop, data, trace, subgraphs, catalog, names],
+  );
+  // What the node changed, in the steps list's words (its sentence), when its entry has changes.
+  const output = useMemo(() => {
+    if (!view?.changes || !stop || !stepContext) return null;
+    const own = items.filter(
+      (d) =>
+        d.nodeId === stop.ref.nodeId &&
+        pathKey(d.workflowPath) === pathKey(stop.ref.workflowPath) &&
+        d.attempt === view.attempt,
+    );
+    return stepsOf(own, stepContext)[0]?.sentence ?? null;
+  }, [view, stop, items, stepContext]);
 
   const select = useCallback((ref: NodeRef | null) => {
     setSelected(ref);
@@ -550,8 +585,20 @@ function JobView({ id }: { id: string }) {
       )}
       <FfmpegNotes job={job} jobLog={jobLog} raw={!showResult} />
       <PhoneFold title="Workflow">
-        <section className="panel trace-panel" aria-label="Workflow trace">
-          {job.graph ? (
+        {job.graph ? (
+          <TraceStepper
+            stops={stops}
+            position={position}
+            view={view}
+            output={output}
+            offPath={
+              selected && position < 0 ? nodeTitle(selected, job.graph, subgraphs, catalog) : null
+            }
+            onMove={(i, ref) => {
+              setStopAt(i);
+              select(ref);
+            }}
+          >
             <SubworkflowsContext.Provider value={workflows}>
               <TraceCanvas
                 graph={job.graph}
@@ -568,12 +615,14 @@ function JobView({ id }: { id: string }) {
                 paused={job.paused}
               />
             </SubworkflowsContext.Provider>
-          ) : (
+          </TraceStepper>
+        ) : (
+          <section className="panel trace-panel" aria-label="Workflow trace">
             <p className="trace-child-note">
               The workflow version this job ran can no longer be read.
             </p>
-          )}
-        </section>
+          </section>
+        )}
       </PhoneFold>
 
       <Dialog
