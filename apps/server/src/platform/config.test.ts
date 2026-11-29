@@ -146,6 +146,23 @@ describe('loadConfig', () => {
     expect(bad).not.toThrow(/abc|tracker\.example/);
   });
 
+  it('TRANSCODA_ERROR_WEBHOOK_URL: off when unset or blank; a URL is read; a bad one stops the start without repeating it', () => {
+    expect(loadConfig({}).errorWebhook).toBeNull();
+    expect(loadConfig({ TRANSCODA_ERROR_WEBHOOK_URL: ' ' }).errorWebhook).toBeNull();
+    expect(
+      loadConfig({ TRANSCODA_ERROR_WEBHOOK_URL: 'https://relay.example.net/hook/k3y' })
+        .errorWebhook,
+    ).toEqual({
+      url: 'https://relay.example.net/hook/k3y',
+      authorization: null,
+      host: 'relay.example.net',
+    });
+    const bad = () => loadConfig({ TRANSCODA_ERROR_WEBHOOK_URL: 'relay.example.net/hook/k3y' });
+    expect(bad).toThrow(ConfigError);
+    expect(bad).toThrow(/^TRANSCODA_ERROR_WEBHOOK_URL must be an http or https URL/);
+    expect(bad).not.toThrow(/k3y/);
+  });
+
   it('parses allowed hosts trimmed and lowercased', () => {
     const c = loadConfig({ TRANSCODA_ALLOWED_HOSTS: 'Media.Local, nas.lan ' });
     expect(c.allowedHosts).toEqual(['media.local', 'nas.lan']);

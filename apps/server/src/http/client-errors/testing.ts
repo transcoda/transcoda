@@ -1,4 +1,4 @@
-// A fake error tracker on 127.0.0.1 for the forwarding tests: it records every request and answers
+// A fake error tracker (or webhook) on 127.0.0.1 for the forwarding tests: it records every request and answers
 // as told. Nothing here reaches the network.
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -21,6 +21,8 @@ export interface FakeTracker {
   answer: Answer;
   /** Headers added to every answer. */
   answerHeaders: Record<string, string>;
+  /** How long to wait before answering (0: at once). */
+  answerDelayMs: number;
   close(): Promise<void>;
 }
 
@@ -31,6 +33,7 @@ export async function fakeTracker(key = 'testkey', project = '9'): Promise<FakeT
     received: [],
     answer: 200,
     answerHeaders: {},
+    answerDelayMs: 0,
     close: async () => {},
   };
   const server = createServer((req, res) => {
@@ -43,8 +46,11 @@ export async function fakeTracker(key = 'testkey', project = '9'): Promise<FakeT
         headers: req.headers,
         body: Buffer.concat(chunks).toString('utf8'),
       });
-      if (tracker.answer === 'hang') return;
-      res.writeHead(tracker.answer, tracker.answerHeaders).end('{}');
+      const answer = tracker.answer;
+      if (answer === 'hang') return;
+      const reply = () => res.writeHead(answer, tracker.answerHeaders).end('{}');
+      if (tracker.answerDelayMs > 0) setTimeout(reply, tracker.answerDelayMs);
+      else reply();
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

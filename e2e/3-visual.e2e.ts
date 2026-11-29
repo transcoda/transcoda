@@ -82,6 +82,17 @@ test('main pages', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /Harbor Lights/, level: 1 })).toBeVisible();
   await shot(page, 'job');
 
+  // Stepping through the path: the condition, second on it, with what the trace holds for it.
+  const fold = page.getByRole('button', { name: 'Workflow', exact: true });
+  if (await fold.isVisible()) await fold.click();
+  const trace = page.getByRole('region', { name: 'Workflow trace' });
+  await trace.getByRole('button', { name: 'Next' }).click();
+  await trace.getByRole('button', { name: 'Next' }).click();
+  await expect(trace.getByRole('heading', { name: /Already HEVC\?/, level: 3 })).toBeVisible();
+  // The buttons scrolled the page; a full-page shot starts from the top.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot(page, 'job-trace');
+
   // 4-approval.e2e.ts left this result waiting for a person.
   await page.goto('/jobs');
   await page.getByRole('button', { name: /^Waiting for approval/ }).click();

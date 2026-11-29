@@ -140,6 +140,35 @@ function FitOnce({
   return null;
 }
 
+const paneSize = (s: ViewportStore) => `${s.width}x${s.height}`;
+
+/**
+ * Pans a newly selected node into view when it is outside the pane (stepping through
+ * the walk), at the zoom the viewer has. The node selected when the canvas opens is left to the fit.
+ */
+function FollowSelected({ nodeId }: { nodeId: string | null }) {
+  const flow = useReactFlow();
+  const size = useViewportStore(paneSize);
+  const last = useRef(nodeId);
+  useEffect(() => {
+    if (nodeId === last.current) return;
+    last.current = nodeId;
+    if (nodeId === null) return;
+    const node = flow.getInternalNode(nodeId);
+    const [width = 0, height = 0] = size.split('x').map(Number);
+    if (!node || width === 0) return;
+    const { x, y } = node.internals.positionAbsolute;
+    const w = node.measured.width ?? 0;
+    const h = node.measured.height ?? 0;
+    const { x: vx, y: vy, zoom } = flow.getViewport();
+    const left = x * zoom + vx;
+    const top = y * zoom + vy;
+    const inside = left >= 0 && top >= 0 && left + w * zoom <= width && top + h * zoom <= height;
+    if (!inside) void flow.setCenter(x + w / 2, y + h / 2, { zoom, duration: 160 });
+  }, [nodeId, flow, size]);
+  return null;
+}
+
 function samePath(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
@@ -349,6 +378,7 @@ export function TraceCanvas({
                   fitViewOptions={CONTROLS_FIT_VIEW}
                 />
                 {/* A phone cannot pan the graph (a drag scrolls the page), so it fits whole at any zoom. */}
+                <FollowSelected nodeId={selectedHere} />
                 <FitOnce
                   nodes={nodes}
                   laidOut={laidOut}

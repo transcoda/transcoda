@@ -1,6 +1,7 @@
 import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type ErrorTrackerTarget, parseErrorTrackerDsn } from './error-tracker.ts';
+import { type ErrorWebhookTarget, parseErrorWebhookUrl } from './error-webhook.ts';
 import {
   OFFICIAL_BLOCKLIST_URL,
   OFFICIAL_CATALOG_URL,
@@ -100,6 +101,11 @@ export interface Config {
    * forwarded to after scrubbing; null (the default) forwards nothing.
    */
   errorTracker: ErrorTrackerTarget | null;
+  /**
+   * TRANSCODA_ERROR_WEBHOOK_URL: a webhook that gets one event per new web UI error group (and a
+   * throttled one when it recurs); null (the default) sends nothing.
+   */
+  errorWebhook: ErrorWebhookTarget | null;
 }
 
 function parsePositive(
@@ -426,6 +432,18 @@ function parseErrorTracker(value: string | undefined): ErrorTrackerTarget | null
   }
 }
 
+function parseErrorWebhook(value: string | undefined): ErrorWebhookTarget | null {
+  if (unset(value)) return null;
+  try {
+    return parseErrorWebhookUrl(value as string);
+  } catch (err) {
+    // The message never repeats the value: a webhook URL often holds a secret.
+    throw new ConfigError(
+      `TRANSCODA_ERROR_WEBHOOK_URL ${err instanceof Error ? err.message : 'is invalid'}`,
+    );
+  }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const secret = env.TRANSCODA_SECRET_KEY;
   if (secret !== undefined && secret !== '' && !/^[0-9a-fA-F]{64}$/.test(secret)) {
@@ -481,6 +499,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     updateCheck: parseOnUnlessFalse('TRANSCODA_UPDATE_CHECK', env.TRANSCODA_UPDATE_CHECK),
     metrics: parseOnUnlessFalse('TRANSCODA_METRICS', env.TRANSCODA_METRICS),
     errorTracker: parseErrorTracker(env.TRANSCODA_ERROR_TRACKER_DSN),
+    errorWebhook: parseErrorWebhook(env.TRANSCODA_ERROR_WEBHOOK_URL),
     healthStallHours: parsePositive(
       'TRANSCODA_HEALTH_STALL_HOURS',
       'hours',

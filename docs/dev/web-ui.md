@@ -61,6 +61,7 @@ The rules in force today for `apps/web/**`. Where this page and the code disagre
 
 - `jobs/JobPage/steps.ts` writes the job's step list ("What the workflow did / would do"). It words each step from the trace's structured parts (changes, findings, settings, the probe), not from the engine's reason text, except for conditions, data and plugin nodes, which only have that.
 - The steps name the encoder that actually ran: when the plan's video conversion differs from what the graph built (a software fallback, a GPU retarget), Encode video's sentence uses the plan (`videoConversionOf`, `ranAs`).
+- The trace panel steps through the walk (`editor/trace/trace-walk.ts`, drawn by `jobs/JobPage/TraceStepper.tsx`): one stop per step of `JobDetail.path` but a sub-workflow's Start and End, each shown only from the trace (where the file came from, data-edge values, the output taken, reason, findings, what it changed, where it went). Previous and Next, and the arrow keys, Home and End while focus is in the panel.
 - A badge on the job trace is the job's own problem or warning for that node (`result.nodeProblems`, drawn by `withJobProblems`), not the workflow's issues.
 - Job states and verdict words come from `jobs/job-text.ts`; plan lines from `jobs/plan-text.ts`. Add a word there, not inline in a page.
 
