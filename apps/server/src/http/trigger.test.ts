@@ -103,6 +103,27 @@ describe('POST /api/triggers/:plugin/:trigger', () => {
     expect(jobCount()).toBe(0);
   });
 
+  it('a repeat with the same dedupKey is a 200 that names the file a duplicate and queues nothing', async () => {
+    await fedLibrary();
+    const token = await jobsToken();
+    const body = { paths: [join(root, 'a.mkv')], dedupKey: 'dup-test' };
+    const [first] = await filesOf(await hook(body, basic(token)));
+    expect(first?.jobId).toEqual(expect.any(String));
+    const jobs = jobCount();
+    const res = await hook(body, basic(token));
+    expect(res.status).toBe(200);
+    expect(await filesOf(res)).toEqual([
+      {
+        path: join(root, 'a.mkv'),
+        note: 'imported',
+        state: 'duplicate',
+        jobId: null,
+        reason: 'delivered with the same dedupKey less than 5 minutes ago',
+      },
+    ]);
+    expect(jobCount()).toBe(jobs);
+  });
+
   it('answers a test event and an ignored event without queueing', async () => {
     await fedLibrary();
     const token = await jobsToken();

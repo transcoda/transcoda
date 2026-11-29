@@ -124,9 +124,13 @@ export class Pipeline implements JobExecutor {
         // Auto's encoders move to the slot's vendor; a named encoder never does. Null (ffmpeg
         // lacks the target) or a target that cannot render: the job encodes as built (prepare's
         // fit keeps such a job off the other vendor's slots, so this is a last resort).
+        // Auto never picks VA-API, so nothing moves to an AMD GPU.
         const caps = this.core.capabilitiesOf();
         const usable = caps.encoders.filter((e) => encoderUsable(e, caps));
-        const target = retarget(p.model, p.autoStreams, vendor, usable) ?? p.model;
+        const target =
+          vendor === 'amd'
+            ? p.model
+            : (retarget(p.model, p.autoStreams, vendor, usable) ?? p.model);
         const moved = target === p.model ? null : this.core.renderFor(p, target, device);
         if (moved) {
           p.model = target;
@@ -143,10 +147,11 @@ export class Pipeline implements JobExecutor {
         }
         p.command = renderCommandLine(this.core.deps.config.ffmpegPath, p.args);
         // Only a job that encodes on that GPU names it: not a software encode, not the other
-        // vendor's encoder.
-        const suffix = vendor === 'nvidia' ? '_nvenc' : '_qsv';
+        // vendor's encoder. VA-API runs on an Intel GPU's render node too.
+        const suffix =
+          vendor === 'nvidia' ? /_nvenc$/ : vendor === 'intel' ? /_(qsv|vaapi)$/ : /_vaapi$/;
         const onGpu = kept(p.model).some(
-          (s) => s.type === 'video' && s.mode === 'convert' && s.encoder?.endsWith(suffix),
+          (s) => s.type === 'video' && s.mode === 'convert' && suffix.test(s.encoder ?? ''),
         );
         if (onGpu) encodedOn = slotGpuLabel(slot, this.core.deps.capabilities());
       }
