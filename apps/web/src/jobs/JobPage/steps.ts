@@ -26,6 +26,7 @@ import type { Decision } from '../../editor/trace/trace-overlay.ts';
 import { fmtKbps } from '../../lib/rate.ts';
 import { languageNameOf } from '../plan-text.ts';
 import { approvalSentence, notifyOutcome } from './finish-step-words.ts';
+import { withoutTitle, withoutVerdict } from './reason-text.ts';
 import { sizeGateSentence } from './size-gate-step.ts';
 
 export type Badge =
@@ -156,6 +157,8 @@ type Converted = TraceChanges['converted'][number];
 interface Around {
   /** Where the first failure is among the steps (its index); null without one. */
   failedAt: number | null;
+  /** Where the last attempt's cancel is among the steps (its index); null without one. */
+  canceledAt: number | null;
   /** This step's index. */
   at: number;
   /** The step belongs to an attempt before the last one. */
@@ -667,25 +670,6 @@ const TRIGGERS: Record<string, (ctx: StepContext) => string> = {
   'core:input-webhook': () => 'Started by a webhook request',
 };
 
-/**
- * A reason without the node's own title at its start: "video is hevc 180p" under the title "Video
- * is" reads "hevc 180p" (only at a word boundary: "Cover" never eats the start of "covered").
- */
-export function withoutTitle(reason: string, title: string): string {
-  if (title === '' || !reason.toLowerCase().startsWith(title.toLowerCase())) return reason;
-  const rest = reason.slice(title.length);
-  if (rest !== '' && !/^[:\s]/.test(rest)) return reason;
-  return rest.replace(/^[:\s]+/, '');
-}
-
-/**
- * A reason without the "→ yes" / "→ no" tail the engine appends (older traces: pass / else;
- * Render's "→ Done" / "→ Damaged").
- */
-export function withoutVerdict(reason: string): string {
-  return reason.replace(/\s*(?:→|->)\s*(?:pass|else|yes|no|done|damaged)(?=\)?$)/i, '');
-}
-
 /** The engine's own words for a node it has no structure for: a sentence, title and verdict off. */
 const reasonSentence = (d: Decision) =>
   capital(withoutVerdict(withoutTitle(d.reason, d.title)).replace(/^start:\s*/, ''));
@@ -700,6 +684,8 @@ const onDamagedSide = (d: Decision, ctx: StepContext) =>
 /** Why a finish step did not run in a settled job; null when it ran (or will). */
 function notRun(d: Decision, ctx: StepContext, around: Around): string | null {
   if (d.untaken) return "the file took the size gate's other branch";
+  // A step behind an Approval's Waiting ran while the result waited, even if the job then ended.
+  if (d.waited) return null;
   // The Damaged side of a real run whose source was fine never ran.
   if (onDamagedSide(d, ctx) && !ctx.sourceDamaged && !ctx.dryRun && isFinalState(ctx.state)) {
     return 'the source was not damaged';
@@ -713,8 +699,12 @@ function notRun(d: Decision, ctx: StepContext, around: Around): string | null {
   }
   if (ctx.state === 'failed') return null;
   // A canceled job wrote nothing (a cancel after the write ends it done), so no plugin step ran
-  // in the canceled attempt. An earlier attempt's steps are not the cancel's.
-  if (ctx.state === 'cancelled' && !around.earlier) return 'the job was canceled first';
+  // in the canceled attempt. An earlier attempt's steps are not the cancel's, and a core step
+  // before the one the cancel stopped ran (Render, when an Approval was canceled while it waited).
+  if (ctx.state === 'cancelled' && !around.earlier) {
+    const before = !d.plugin && around.canceledAt !== null && around.at < around.canceledAt;
+    if (!before) return 'the job was canceled first';
+  }
   if (d.plugin) return null;
   // A dry run's write steps never run: its sentence says what they would do.
   if (!ctx.dryRun && d.type !== null && WRITES.has(d.type)) {
@@ -838,8 +828,9 @@ function step(d: Decision, ctx: StepContext, around: Around): Step {
     const why = notRun(d, ctx, around);
     if (why !== null)
       return { ...base, badge: 'not-run', quiet: true, sentence: `Didn't run: ${why}` };
-    // A real run that failed after this step: it ran.
+    // A real run that failed after this step, or a step behind Waiting of a settled job: it ran.
     if (!ctx.dryRun && ctx.state === 'failed') past = true;
+    if (!ctx.dryRun && d.waited && isFinalState(ctx.state)) past = true;
     // Render renders: its entries say how it went ("encoded and verified", "source is damaged …";
     // a plan: "decides while encoding; if the source is damaged: Notify webhook").
     if (d.type === RENDER_TYPE) {
@@ -945,6 +936,9 @@ export function steps(items: readonly Decision[], ctx: StepContext): Step[] {
   // Only the last attempt's failure says which steps never ran.
   const lastAttempt = Math.max(0, ...list.map((d) => d.attempt));
   const failed = list.findIndex((d) => d.attempt === lastAttempt && d.reason.startsWith(FAILED));
+  const canceled = list.findIndex(
+    (d) => d.attempt === lastAttempt && d.reason.startsWith(TRACE_CANCELED),
+  );
   const replaces = list.some((d) => d.type === 'core:replace-original' && !d.untaken);
   return list.map((d, at) => {
     // The job's problems and warnings on this node (they belong to its last attempt).
@@ -956,7 +950,8 @@ export function steps(items: readonly Decision[], ctx: StepContext): Step[] {
     );
     const failedAt = failed >= 0 ? failed : null;
     const earlier = d.attempt < lastAttempt;
-    const s = step(d, ctx, { at, failedAt, replaces, problems: own, earlier });
+    const canceledAt = canceled >= 0 ? canceled : null;
+    const s = step(d, ctx, { at, failedAt, canceledAt, replaces, problems: own, earlier });
     if (own.length === 0) return s;
     const notes = own.map((p) => ({
       text: `${p.severity === 'problem' ? 'Problem' : 'Warning'}: ${p.message}`,

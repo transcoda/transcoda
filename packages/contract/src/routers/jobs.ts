@@ -130,8 +130,7 @@ export const jobs = {
       path: '/jobs/{id}/approve',
       tags,
       summary: 'Approve a result waiting for approval: the remaining finish steps run',
-      description:
-        "A person's session only. JOB_NOT_ACTIVE when the job is not waiting for approval.",
+      description: 'Needs jobs:approve. JOB_NOT_ACTIVE when the job is not waiting for approval.',
     })
     .errors({ ...mutationErrors, ...pickErrors('NOT_FOUND', 'JOB_NOT_ACTIVE') })
     .input(JobIdInputSchema)
@@ -142,8 +141,7 @@ export const jobs = {
       path: '/jobs/{id}/reject',
       tags,
       summary: 'Reject a result waiting for approval: the original is kept, the result discarded',
-      description:
-        "A person's session only. JOB_NOT_ACTIVE when the job is not waiting for approval.",
+      description: 'Needs jobs:approve. JOB_NOT_ACTIVE when the job is not waiting for approval.',
     })
     .errors({ ...mutationErrors, ...pickErrors('NOT_FOUND', 'JOB_NOT_ACTIVE') })
     .input(JobIdInputSchema)
