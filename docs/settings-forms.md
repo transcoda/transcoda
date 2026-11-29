@@ -116,3 +116,14 @@ What each `zod` shape becomes. Shapes marked raw JSON still work: the value is e
 | `z.record(...)`, an array of anything else | Raw JSON |
 
 A setting holding an object (a group, rows or a variant) cannot follow a shared value.
+
+## On the node card
+
+A setting in a node's `onNodeSettings` shows on its card as one line, "label · value", cut to the card's width (`apps/web/src/editor/model/setting-summary.ts`). Lists show as chips. The shapes that hold fields read as a few of their values, each cut at 24 characters, telling values (text, numbers, choices) before switches and secrets:
+
+| Shape | On the card |
+| --- | --- |
+| Nested object | Its first two values, then how many more are set: `Catalog server · media.example, 8080, +1` |
+| List of objects | The row count, then the first row: `Renames · 2 · intro, opening`; empty, `none` |
+| Discriminated union | The variant, then its first telling value: `Destination · url: https://cdn.example/in` |
+| Raw JSON | `set` |
