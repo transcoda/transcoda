@@ -60,18 +60,6 @@ button:focus-visible {
   padding-block: var(--sp-5);
 }
 
-.site-logo {
-  color: var(--text);
-  text-decoration: none;
-  font-weight: 800;
-  font-size: 22px;
-  letter-spacing: -0.04em;
-}
-
-.site-logo span {
-  color: var(--accent-text);
-}
-
 .site-nav {
   display: flex;
   flex-wrap: wrap;

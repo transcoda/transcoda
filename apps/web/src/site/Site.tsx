@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Mark, Wordmark } from '../components/Logo.tsx';
 import { LiveRun } from './LiveRun.tsx';
 
 const REPO = 'https://github.com/transcoda/transcoda';
@@ -66,8 +67,9 @@ export function Site() {
       </a>
       <header className="site-header">
         <div className="site-wrap">
-          <a className="site-logo" href={REPO}>
-            transcoda<span aria-hidden="true">_</span>
+          <a className="brand" href={REPO}>
+            <Mark size={30} />
+            <Wordmark />
           </a>
           <nav className="site-nav" aria-label="Main">
             <a href="#run">run</a>

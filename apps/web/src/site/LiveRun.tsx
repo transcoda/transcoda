@@ -23,9 +23,12 @@ export function LiveRun() {
       <div className="site-wrap site-hero-top">
         <div className="site-hero-head">
           <h1 id="site-title">
-            Point <em>ffmpeg</em> at your whole library.
+            Run <em>ffmpeg</em> on your whole library.
           </h1>
-          <p>Each result is checked before it replaces the original.</p>
+          <p>
+            Build a workflow once and Transcoda runs it on every file. Nothing is replaced until it
+            passes your checks.
+          </p>
         </div>
         <div className="site-meter" aria-hidden="true">
           <div className="site-live">Save space · running</div>
