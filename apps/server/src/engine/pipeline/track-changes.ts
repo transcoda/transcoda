@@ -57,7 +57,8 @@ export interface TrackChanges {
 
 /**
  * The built model with every video conversion turned into a stream copy and every other change
- * kept. A converted audio track is copied too, unless the conversion
+ * kept. A loudness-normalized audio track stays as planned. Any other converted audio track is
+ * copied too, unless the conversion
  *
  * - makes it play on more of the plan's targets than the source track does, or
  * - plays on as many and makes the track smaller (a lossless source, or a lower bitrate than the
@@ -90,7 +91,11 @@ export function trackChangesOnly(model: BuildModel, probe: ProbeResult): TrackCh
         const copy: StreamPlan = { ...out, ...AS_COPY, codec: src.codec };
         const asCopy = planIssues(copy, probe, model.targets).length;
         const converted = planIssues(s, probe, model.targets).length;
-        const keep = converted < asCopy || (converted === asCopy && shrinks(s, src));
+        // A normalized track (Encode audio's loudness copy) is a change of its own: it stays.
+        const keep =
+          s.loudness !== undefined ||
+          converted < asCopy ||
+          (converted === asCopy && shrinks(s, src));
         if (keep) {
           // The conversion stays as planned.
         } else if (!first) {

@@ -404,7 +404,14 @@ export function clientIssue(def: FieldDef, value: JsonValue | undefined): string
  */
 const ADVANCED_SETTINGS: Readonly<Record<string, readonly string[]>> = {
   'core:encode-video': ['encoder', 'preset', 'neverIncreaseBitrate'],
-  'core:encode-audio': ['neverIncreaseBitrate', 'updateTitles', 'whenUnsupported'],
+  'core:encode-audio': [
+    'neverIncreaseBitrate',
+    'updateTitles',
+    'whenUnsupported',
+    'truePeak',
+    'loudnessRange',
+    'normalizedTitle',
+  ],
   'core:remux': ['subtitleConversion'],
   'core:embed-sidecar-subtitles': ['afterEmbed', 'skipExisting'],
   'core:notify-webhook': ['method'],

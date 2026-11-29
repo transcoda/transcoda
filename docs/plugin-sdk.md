@@ -168,6 +168,10 @@ A data node with one `data:*` output returns that port's value as `value`. With 
 
 `BuildModel.extraInputs` lists files ffmpeg reads besides the source (today: subtitle sidecars that core's `core:embed-sidecar-subtitles` found next to the video). A `StreamPlan` with `input ≥ 1` comes from `extraInputs[input - 1]`; its `sourceIndex` is `-input`. A plugin build hook may read both (to look at what was added, or to change such a stream's language or flags), but must not add, remove or change an extra input, or add or re-point a stream's `input`: the walk fails the node with `plugin build hooks cannot change input files` and renders nothing. Both fields are optional, so plugins built against an earlier 1.x SDK stay compatible.
 
+## Loudness targets in the build model
+
+`StreamPlan.loudness` (`{ integrated, truePeak, range }`: LUFS, dBTP, LU) marks a converted audio stream that core's `core:encode-audio` normalizes in two passes: the engine measures the source track first, then encodes with what it measured. A plugin build hook may read it (to see that a track is a normalized copy) or drop such a stream, but must not set it on a stream or change it: the walk fails the node with `plugin build hooks cannot change loudness normalization`. The field is optional, so plugins built against an earlier 1.x SDK stay compatible.
+
 ## Testing helpers (`@transcoda/sdk/testing`)
 
 - `fakePluginContext({ settings, responses, mappings, dryRun })`: a `ctx.plugin` whose `fetch` answers from a script (`match: { url: string | RegExp, method? }`, consumed in order); an unscripted call throws a `failed`-kind error. Its fetch errors are plain `Error`s with `name` and `kind`, not instances of the SDK classes, exactly as a bundle sees the host's, so `instanceof` misuse fails in your tests. It records `calls` and `logs`.

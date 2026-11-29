@@ -531,13 +531,11 @@ function encodeAudio(_d: Decision, c: TraceChanges, ctx: StepContext, past: bool
     parts.push(`${converted.length} audio tracks ${are} re-encoded to ${to}`);
   }
   for (const s of c.added.filter((a) => a.type === 'audio')) {
-    const what = [s.channels !== null ? layout(s.channels) : null, codecName(s.codec)]
-      .filter((x) => x !== null)
-      .join(' ');
+    const what = `${s.channels === null ? '' : `${layout(s.channels)} `}${codecName(s.codec)}`;
     const lead = parts.length === 0 ? (past ? 'Added' : 'Adds') : past ? 'added' : 'adds';
-    parts.push(
-      `${lead} a ${what} copy of ${inSentence(namedTrack(s, probe))} so every target can play it`,
-    );
+    const n = s.loudnessLufs;
+    const why = n === undefined ? ' so every target can play it' : `, normalized to ${n} LUFS`;
+    parts.push(`${lead} a ${what} copy of ${inSentence(namedTrack(s, probe))}${why}`);
   }
   return {
     sentence: parts.length > 0 ? parts.join('; ') : `Audio ${is} copied as it ${is}`,

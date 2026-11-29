@@ -193,6 +193,20 @@ export interface StreamPlan {
    * 2.0 English)`): the plan's note for the dropped stream. Read only while `keep` is false.
    */
   dropReason?: string | undefined;
+  /**
+   * A converted audio stream normalized to this loudness (EBU R128, ffmpeg's `loudnorm`): the
+   * engine measures the source track in a first pass and normalizes with the measured values in
+   * the encode. Set by core's Encode audio only: a plugin build hook may read it, or drop the
+   * stream, but the walk fails a hook that adds or changes it.
+   */
+  loudness?: LoudnessTarget | undefined;
+}
+
+/** Loudness normalization targets: integrated loudness (LUFS), true peak (dBTP), range (LU). */
+export interface LoudnessTarget {
+  integrated: number;
+  truePeak: number;
+  range: number;
 }
 
 /** A file read next to the source: a subtitle sidecar. Streams from it carry `StreamPlan.input`. */

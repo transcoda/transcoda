@@ -22,6 +22,7 @@ import { awaitApproval } from './approval.ts';
 import { takeElse } from './branches.ts';
 import { PipelineCore } from './core.ts';
 import { coverFailure, coverTimeoutMs, encode } from './encode.ts';
+import { measureLoudness } from './loudness.ts';
 import { moveCopy, recycleSidecarsAfterReplace, replace } from './output.ts';
 import { runPrepare } from './prepare.ts';
 import { afterReplace, finishWritten, notify, pluginStep } from './steps.ts';
@@ -261,6 +262,10 @@ export class Pipeline implements JobExecutor {
         );
       }
     }
+
+    // Two-pass loudness normalization measures its tracks first, and renders the argv again.
+    const unmeasured = await measureLoudness(this.core, job, ctl, p);
+    if (unmeasured !== null) return unmeasured;
 
     // Kept test outputs never hold up a real job: the oldest go while scratch space is low.
     if (!job.dryRun) await this.core.deps.testOutputs?.makeRoom();

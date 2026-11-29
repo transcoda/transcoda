@@ -86,6 +86,24 @@ describe('modelChanges', () => {
     ]);
   });
 
+  it('a normalized copy names its target loudness; new targets on a stream are a conversion', () => {
+    const before = modelFromProbe(probe);
+    const after = copy(before);
+    const main = after.streams[2];
+    if (!main) throw new Error('fixture');
+    const loudness = { integrated: -16, truePeak: -2, range: 11 };
+    after.streams.push({ ...main, mode: 'convert', codec: 'aac', order: 3, loudness });
+    expect(modelChanges(before, after).added).toMatchObject([{ index: 2, loudnessLufs: -16 }]);
+    const retargeted = copy(after);
+    (retargeted.streams[4] as { loudness: typeof loudness }).loudness = {
+      ...loudness,
+      integrated: -23,
+    };
+    expect(modelChanges(after, retargeted).converted).toMatchObject([
+      { index: 2, loudnessLufs: -23 },
+    ]);
+  });
+
   it('a second stream from the same source is added, and the order change is seen', () => {
     const before = modelFromProbe(probe);
     const after = copy(before);

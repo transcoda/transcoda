@@ -31,6 +31,11 @@ export const JobProgressSchema = z.object({
   etaSeconds: z.number().nullable(),
   /** Verifying only (absent while encoding). */
   verify: VerifyProgressSchema.optional(),
+  /**
+   * Encoding only: a pass that reads the source before the encode, measured by its time like an
+   * encode. `loudness`: measuring an audio track for loudness normalization.
+   */
+  measure: z.enum(['loudness']).optional(),
 });
 
 /**

@@ -23,6 +23,8 @@ export interface JobProgress {
     done: number | null;
     total: number | null;
   };
+  /** Encoding only: a pass before the encode that reads the source (`loudness`: its measure). */
+  measure?: 'loudness';
 }
 
 /** An *intent*: the action the replace is about to perform (written before it); the sweep decides from the disk, not from the step. */
