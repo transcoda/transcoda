@@ -37,6 +37,12 @@ function dayOf(iso: string): string {
 
 /** What the reason says about how the file matched the result. */
 function matchText(r: ProcessedResult): string {
+  // The job left the file as it was and wrote subtitle files next to it: source and output alike.
+  if (r.outcome === 'done' && r.sidecarsOnly) {
+    return r.by === 'fingerprint'
+      ? ' (it wrote subtitle files next to this file)'
+      : ' (same content as the file it wrote subtitle files next to)';
+  }
   if (r.by === 'fingerprint') {
     if (r.matched === 'output') return ' (this file is its output)';
     return r.outcome === 'done' ? ' (this file is its original)' : '';

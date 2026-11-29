@@ -71,7 +71,8 @@
   background: var(--st-noop);
   color: var(--st-noop-ink);
 }
-.phone-finished-icon.is-replaced {
+.phone-finished-icon.is-replaced,
+.phone-finished-icon.is-sidecars {
   background: var(--st-replaced);
   color: var(--st-replaced-ink);
 }

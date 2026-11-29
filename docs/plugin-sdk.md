@@ -142,7 +142,7 @@ Finish nodes run in phases: `render` (core only: the encode), `gate`, `write` (c
 
 (`renameOutputs` on a node migration, which re-keys edges, is read for core nodes only; a plugin's migrations cannot rename ports and the field is ignored.)
 
-A step wired to the **No** (`else`) output of `core:size-gate` runs when the gate failed and nothing was written: `outcome` is `'kept'`, `newPath` equals `originalPath`, `replacedTo` is `null`, `afterBytes` is the size of the discarded result, `containerChanged` is `false`, and `gate` is `{ savedPercent, minSavingPercent }`. On every other path `gate` is `null` and `outcome` is `'replaced'`, `'moved'` or `'copied'`, also when a gate set to write track changes took Yes with a remux (the video copied, `afterBytes` the remux's size). Only the `notify`, `media-server` and `library-manager` phases may follow else; the same failure rules apply, except that a required step's failure is recorded as a warning (the job is `kept_original`, not `done`).
+A step wired to the **No** (`else`) output of `core:size-gate` runs when the gate failed and nothing was written: `outcome` is `'kept'`, `newPath` equals `originalPath`, `replacedTo` is `null`, `afterBytes` is the size of the discarded result, `containerChanged` is `false`, and `gate` is `{ savedPercent, minSavingPercent }`. On every other path `gate` is `null` and `outcome` is `'replaced'`, `'moved'` or `'copied'`, also when a gate set to write track changes took Yes with a remux (the video copied, `afterBytes` the remux's size). One exception: when the job's only change was writing subtitle files, Replace original leaves the video as it is and writes the files next to it; steps after it get `outcome: 'kept'`, `newPath` equal to `originalPath`, `replacedTo: null` and `afterBytes` equal to `beforeBytes`, while a required step's failure is still a problem, and the `afterReplace` hook does not run. Only the `notify`, `media-server` and `library-manager` phases may follow else; the same failure rules apply, except that a required step's failure is recorded as a warning (the job is `kept_original`, not `done`).
 
 ### The Damaged side (SDK 1.1)
 
@@ -158,7 +158,7 @@ An output port may declare `shownWhen: { setting, equals }`: the port exists onl
 
 Hook payloads (`HookJob`) carry the same `jobUrl` (`string | null`) and `workflowName` (`string`).
 
-Hooks are best effort and never change a job: `afterReplace` runs after the write and before the plugin steps; `onJobDone` and `onJobFailed` run after the result is stored and do not hold a worker lane. Hooks are skipped on shutdown and are not replayed on the next start.
+Hooks are best effort and never change a job: `afterReplace` runs after the write and before the plugin steps (not when the job only wrote subtitle files and kept the video: nothing was replaced); `onJobDone` and `onJobFailed` run after the result is stored and do not hold a worker lane. Hooks are skipped on shutdown and are not replayed on the next start.
 
 ## Data nodes with several outputs
 

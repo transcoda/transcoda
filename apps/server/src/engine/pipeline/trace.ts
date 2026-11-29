@@ -92,6 +92,25 @@ export function traceGateAfterTrackChanges(
 }
 
 /**
+ * Traces a gate on a job whose only change is writing subtitle files: the video is not encoded,
+ * so there is nothing to measure and it goes on to Yes (the files are written, the video kept).
+ */
+export function traceGateSidecarsOnly(
+  core: PipelineCore,
+  job: JobRow,
+  ctl: JobControl,
+  nodeId: string,
+  minSavingPercent: number,
+): void {
+  traceGate(core, job, ctl, nodeId, {
+    port: 'pass',
+    reason:
+      'Size gate: the video is not encoded, only subtitle files are written, nothing to measure \u2192 yes',
+    findings: { ...gateFindings(minSavingPercent), sidecarsOnly: true },
+  });
+}
+
+/**
  * Adds a finish-phase entry to the job's trace after the walk: a size gate's branch, or a
  * plugin finish step's own answer (after the walk's planned entry for that node).
  */
@@ -282,9 +301,15 @@ export function traceNotRun(
 /**
  * A size gate's decision entry's findings: the minimum saving and, once measured, the saving
  * (percent, one decimal), so screens need not read them out of the reason. `trackChanges`: the
- * gate went on with the track changes alone (the video kept as it is).
+ * gate went on with the track changes alone (the video kept as it is). `sidecarsOnly`: the job only
+ * writes subtitle files, so nothing was encoded to measure.
  */
-type GateFindings = { minSavingPercent: number; savedPercent?: number; trackChanges?: true };
+type GateFindings = {
+  minSavingPercent: number;
+  savedPercent?: number;
+  trackChanges?: true;
+  sidecarsOnly?: true;
+};
 
 export function gateFindings(minSavingPercent: number, saving?: number): GateFindings {
   return saving === undefined

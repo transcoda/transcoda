@@ -332,18 +332,19 @@ export function PlanView({
   onTryAnother(): void;
 }) {
   const before = result?.beforeBytes ?? probe?.sizeBytes ?? null;
+  // The video stays as it is (only subtitle files, or a gate's track changes): no size to estimate.
+  const videoKept = trackChangesOnly || plan.sidecarsOnly === true;
   const after =
-    !plan.rewrite || trackChangesOnly
+    !plan.rewrite || videoKept
       ? null
       : measured
         ? (result?.afterBytes ?? null)
         : (result?.estimatedBytes ?? null);
   // A finished rewrite without an estimate (the engine has no history to go by yet).
-  const noEstimate = !measured && plan.rewrite && result !== null && after === null;
+  const noEstimate = !measured && plan.rewrite && !videoKept && result !== null && after === null;
   // A test encode still running, and one that ended without a measured size (failed, cancelled).
-  const measuring = measured && plan.rewrite && result === null;
-  const notMeasured =
-    measured && plan.rewrite && !trackChangesOnly && result !== null && after === null;
+  const measuring = measured && plan.rewrite && !videoKept && result === null;
+  const notMeasured = measured && plan.rewrite && !videoKept && result !== null && after === null;
   const now =
     before === null
       ? null
@@ -351,7 +352,7 @@ export function PlanView({
         ? '→ …'
         : noEstimate
           ? '→ ?'
-          : notMeasured || trackChangesOnly
+          : notMeasured || videoKept
             ? ''
             : null;
   const srNote = measuring
@@ -377,7 +378,7 @@ export function PlanView({
           <div className="plan-tile-sep" aria-hidden="true" />
           <div className="plan-tile">
             <span className="plan-tile-label mono">
-              {noEstimate || measured ? 'Size' : 'Size (est.)'}
+              {noEstimate || measured || videoKept ? 'Size' : 'Size (est.)'}
             </span>
             <span className="plan-tile-value">
               {now !== null && before !== null ? (

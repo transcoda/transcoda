@@ -41,6 +41,13 @@ export const JobPlanSchema = z.object({
   /** false when the model is the identity */
   rewrite: z.boolean(),
   /**
+   * The only change is writing subtitle files next to the video (`sidecars` with action
+   * `extract`): the video is kept as it is, with no remux and no replace, and the files are
+   * extracted from the source. `rewrite` is still true (the job writes something). Absent
+   * otherwise, and in plans stored before it existed.
+   */
+  sidecarsOnly: z.literal(true).optional(),
+  /**
    * The output file's tracks in the order it has them (an mkv's cover images, written as
    * attachments, are left out): what a player of the output sees. A video track carries its bit
    * depth and an audio track its channel count when known. Absent in plans stored before it
@@ -84,7 +91,8 @@ const SUMMARY_NOUN = {
  * One lower-case line of what a dry run would do, for lists that have no room for the plan table:
  * "convert 1 video track; drop 2 subtitle tracks; remux MP4 → MKV". An identity plan says
  * "nothing to change"; a rewrite with no track or container change (flags, metadata) says
- * "rewrite the file".
+ * "rewrite the file"; a plan that only writes subtitle files says "write 2 subtitle files; keep the
+ * video as it is".
  */
 export function planSummary(plan: JobPlan): string {
   if (!plan.rewrite) return 'nothing to change';
@@ -100,6 +108,7 @@ export function planSummary(plan: JobPlan): string {
   if (embedded > 0) parts.push(`embed ${embedded} subtitle file${embedded === 1 ? '' : 's'}`);
   const extracted = (plan.sidecars ?? []).filter((s) => s.action === 'extract').length;
   if (extracted > 0) parts.push(`write ${extracted} subtitle file${extracted === 1 ? '' : 's'}`);
+  if (plan.sidecarsOnly) parts.push('keep the video as it is');
   const { from, to } = plan.container;
   if (from.toLowerCase() !== to.toLowerCase()) {
     parts.push(`remux ${from.toUpperCase()} → ${to.toUpperCase()}`);

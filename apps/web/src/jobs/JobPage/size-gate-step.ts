@@ -18,6 +18,12 @@ export function sizeGateSentence(
   const min = num(d.findings.minSavingPercent) ?? num(d.settings.minSavingPercent) ?? 10;
   const saved = num(d.findings.savedPercent);
   const how = (n: number) => gateMissWords(n, min);
+  // Only subtitle files are written: nothing is encoded, so the gate has nothing to measure.
+  if (d.findings.sidecarsOnly === true) {
+    return past
+      ? 'Nothing was encoded, only subtitle files are written, so there was nothing to measure'
+      : 'Nothing is encoded, only subtitle files are written, so there is nothing to measure';
+  }
   // Saved too little, but the gate wrote (or would write) the track changes and went on to Yes.
   if (d.findings.trackChanges === true && d.branch === 'pass') {
     if (saved === null)

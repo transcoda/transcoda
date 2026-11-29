@@ -40,6 +40,37 @@ describe('JobResult', () => {
     expect(container.querySelector('.job-result')?.classList.contains('is-ok')).toBe(true);
   });
 
+  it('a job that only wrote subtitle files says what it wrote and that the video was kept', () => {
+    const subs = { ...DONE, afterBytes: 472_000, replacedTo: null, sidecarsOnly: true };
+    const reason = 'wrote 2 subtitle files next to the video; the video was kept as it is';
+    const { container, rerender } = render(
+      <JobResult job={{ state: 'done', dryRun: false, reason, result: subs }} />,
+    );
+    expect(head(container)).toBe(
+      'Wrote 2 subtitle files next to the video; the video was kept as it is',
+    );
+    // No sizes (the video kept its size) and nothing about an original in the recycle folder.
+    expect(container.querySelector('.job-result-pct')).toBeNull();
+    expect(container.querySelector('.job-result-meta')).toBeNull();
+    expect(container.querySelector('.job-result')?.classList.contains('is-ok')).toBe(true);
+    // A dry run says what would happen, never "Would replace".
+    rerender(
+      <JobResult
+        job={{
+          state: 'dry_run',
+          dryRun: true,
+          reason: null,
+          result: { ...subs, outcome: 'dry_run', estimatedBytes: 472_000 },
+        }}
+      />,
+    );
+    expect(head(container)).toBe('Would write subtitles');
+    expect(container.querySelector('.job-result-text')?.textContent).toBe(
+      'The subtitle files would be written next to the video, and the video kept as it is.',
+    );
+    expect(screen.queryByText(/Would replace/)).toBeNull();
+  });
+
   it("a restored job says the original is back and Transcoda's version is in the recycle folder", () => {
     const { container } = render(
       <JobResult

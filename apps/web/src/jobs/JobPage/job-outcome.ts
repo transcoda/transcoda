@@ -9,6 +9,7 @@ export type ResultTone = 'ok' | 'neutral' | 'error' | 'warning';
 
 export const RESULT_TONE: Record<Verdict, ResultTone> = {
   replaced: 'ok',
+  sidecars: 'ok',
   running: 'ok',
   failed: 'error',
   attention: 'warning',

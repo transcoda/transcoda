@@ -467,6 +467,7 @@ describe('jobs', () => {
       expiresAt: '2026-01-08T00:00:00.000Z',
       beforeBytes: 1000,
       afterBytes: 600,
+      sidecarsOnly: false,
     });
 
     const answers: unknown[] = [];

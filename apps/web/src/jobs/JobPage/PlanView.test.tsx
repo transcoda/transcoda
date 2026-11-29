@@ -276,6 +276,24 @@ describe('PlanView', () => {
     expect(document.querySelector('.plan-percent')).toBeNull();
   });
 
+  it('a plan that only writes subtitle files says so, with the size now and no estimate', () => {
+    render(
+      <PlanView
+        plan={{ ...mapleLanePlan(), sidecarsOnly: true }}
+        probe={mapleLaneProbe()}
+        result={mapleLaneResult({ estimatedBytes: 2_410_000_000 })}
+        workflow={workflow}
+        onActivate={() => {}}
+        onTryAnother={() => {}}
+      />,
+    );
+    const would = screen.getByText('Would do').parentElement as HTMLElement;
+    expect(would.textContent).toBe('Would doWrite subtitle files');
+    const size = screen.getByText('Size').parentElement as HTMLElement;
+    expect(size.textContent).toBe('SizeNow 2.41 GB');
+    expect(document.querySelector('.plan-percent')).toBeNull();
+  });
+
   it('a test encode still running says "Now 2.41 GB → …", not a size under the measured label', () => {
     render(
       <PlanView

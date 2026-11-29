@@ -98,6 +98,8 @@ export interface FinishRunContext extends HookContextBase {
   /**
    * `kept`: the step sits behind a size gate's `else`. The original was kept, `newPath` is
    * `originalPath`, `replacedTo` is null and `afterBytes` is the size of the discarded result.
+   * Also after Replace original when the job's only change was writing subtitle files: they were
+   * written next to the original, which was kept as it is (`afterBytes` is `beforeBytes`).
    * `damaged`: the step sits on a Damaged side (the source has decode errors or is cut off);
    * nothing was rendered or written. See `damage`.
    * `waiting` (since 1.5.0): the step sits behind Approval's Waiting; the result is parked until a

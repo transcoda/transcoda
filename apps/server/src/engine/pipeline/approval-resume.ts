@@ -178,6 +178,8 @@ export function preparedFromParked(core: PipelineCore, job: JobRow, parked: Park
     damaged: null,
     renderNodeId: parked.renderNodeId,
     writes: parked.writes,
+    // From the plan it parked with: one parked before that flag holds an encoded output.
+    sidecarsOnly: parked.plan.sidecarsOnly === true,
     walkPath: (job.walkPath ?? []).map(stepOf),
     plan: parked.plan,
     planNotes: parked.planNotes,
