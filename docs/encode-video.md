@@ -42,3 +42,7 @@ AMD GPUs encode through VA-API. This path is new and **has not been checked on a
 - **Rate control.** VA-API has no presets. A quality is a constant QP (for AV1, the same 0–63 number as the software AV1 encoders, which the encoder takes as 4 × the quality). A bitrate leaves the mode to the driver. A quality with a cap (Never increase bitrate) asks for QVBR, the quality held under the cap; a driver without QVBR encodes at the quality without the cap. A quality of 0 asks for the lowest quantizer the encoder takes (1).
 - **10-bit.** HEVC from a 10-bit source stays 10-bit (Main10).
 - **When it fails** the encode is tried once more on the same GPU with the source decoded on the CPU, then in software, and the job page says so.
+
+## Checking how it looks
+
+To make sure a smaller picture or a lower quality setting still looks right, put a **Quality gate** after Render: it scores each result against its source with VMAF and keeps the original when the score is below the minimum you set ([details](plugins.md#when-the-quality-gate-keeps-the-original)). Encode video itself does not aim for a VMAF score yet; that is planned.

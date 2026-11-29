@@ -1,8 +1,9 @@
 import { type AnyFinishAction, defineNode } from '@transcoda/sdk';
 import type { BranchGuard, JsonValue } from '@transcoda/shared';
 import { z } from 'zod';
-import { APPROVAL_TYPE, APPROVAL_WAITING_PORT } from '../availability.ts';
+import { APPROVAL_TYPE, APPROVAL_WAITING_PORT, QUALITY_GATE_TYPE } from '../availability.ts';
 import { filePort } from './common.ts';
+import { type QualityGateAction, qualityGateActionOf } from './quality-gate.ts';
 
 /** The longest an Approval step waits for an answer. */
 export const APPROVAL_EXPIRE_DAYS_MAX = 30;
@@ -43,7 +44,8 @@ export interface BranchTags {
 }
 
 /** What the walk collects and the pipeline runs: the SDK's actions plus the core-only ones. */
-export type EngineFinishAction = (AnyFinishAction | ApprovalAction) & BranchTags;
+export type EngineFinishAction = (AnyFinishAction | ApprovalAction | QualityGateAction) &
+  BranchTags;
 
 /**
  * A finish step that parks the rendered and verified result until a person approves or rejects
@@ -91,4 +93,19 @@ export function approvalActionOf(
     nodeId,
     workflowPath: [...workflowPath],
   };
+}
+
+/**
+ * The core-only actions the walk adds for a node of `type` (an Approval's, a Quality gate's): they
+ * are not SDK actions, so the node's finish hook cannot return them. None for any other node.
+ */
+export function coreOnlyActions(
+  type: string,
+  nodeId: string,
+  workflowPath: string[],
+  settings: Record<string, JsonValue>,
+): (ApprovalAction | QualityGateAction)[] {
+  if (type === APPROVAL_TYPE) return [approvalActionOf(nodeId, workflowPath, settings)];
+  if (type === QUALITY_GATE_TYPE) return [qualityGateActionOf(nodeId, workflowPath, settings)];
+  return [];
 }

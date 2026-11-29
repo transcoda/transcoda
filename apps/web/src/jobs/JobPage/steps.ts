@@ -27,8 +27,8 @@ import type { Decision } from '../../editor/trace/trace-overlay.ts';
 import { fmtKbps } from '../../lib/rate.ts';
 import { languageNameOf } from '../plan-text.ts';
 import { approvalSentence, coreFinishSentence } from './finish-step-words.ts';
+import { gateSentence } from './quality-gate-step.ts';
 import { withoutTitle, withoutVerdict } from './reason-text.ts';
-import { sizeGateSentence } from './size-gate-step.ts';
 import { embedSubtitles, extractSubtitles, listAnd, sidecarsOnlyWrite } from './subtitle-steps.ts';
 import { bitDepthOf, pictureOf, videoRate } from './video-encode-text.ts';
 
@@ -640,7 +640,7 @@ const onDamagedSide = (d: Decision, ctx: StepContext) =>
 
 /** Why a finish step did not run in a settled job; null when it ran (or will). */
 function notRun(d: Decision, ctx: StepContext, around: Around): string | null {
-  if (d.untaken) return "the file took the size gate's other branch";
+  if (d.untaken) return "the file took the gate's other branch";
   if (d.skippedBy !== null) {
     const { title, output } = d.skippedBy;
     return output ? `${title} took \u201c${output}\u201d` : `${title} took none of its outputs`;
@@ -773,7 +773,7 @@ function step(d: Decision, ctx: StepContext, around: Around): Step {
       const sentence = approvalSentence(d, reasonSentence(d), ctx.dryRun);
       return { ...base, badge: 'finish', quiet: false, sentence };
     }
-    if (d.type === 'core:size-gate') {
+    if (d.type === 'core:size-gate' || d.type === 'core:quality-gate') {
       // A real run's measurement is over once it settled, whether it wrote or kept the original.
       const measured = !ctx.dryRun && isFinalState(ctx.state);
       // Settled without writing and without a decision: the gate never measured anything.
@@ -789,7 +789,7 @@ function step(d: Decision, ctx: StepContext, around: Around): Step {
         ...base,
         badge: 'check',
         quiet: false,
-        sentence: sizeGateSentence(d, ctx.dryRun, measured, around.replaces),
+        sentence: gateSentence(d, ctx.dryRun, measured, around.replaces),
       };
     }
     // Only subtitle files to write: nothing is verified before the write steps.

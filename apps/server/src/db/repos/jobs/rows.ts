@@ -19,7 +19,7 @@ export interface JobProgress {
   etaSeconds: number | null;
   /** Verifying only: which part of the verify runs; `done`/`total` count its checks. */
   verify?: {
-    stage: 'checks' | 'full-decode' | 'source';
+    stage: 'checks' | 'full-decode' | 'source' | 'quality';
     done: number | null;
     total: number | null;
   };

@@ -796,6 +796,19 @@ describe('verify progress', () => {
     expect(detailLine(source)).toBe('Decoding the same spots of the source');
   });
 
+  it('a Quality gate scoring the result reads as its own percent', () => {
+    const quality = {
+      ...fx.verifying,
+      progress: {
+        ...idle,
+        percent: 37.5,
+        verify: { stage: 'quality' as const, done: null, total: null },
+      },
+    };
+    expect(activityLine(quality)).toBe('Verifying · VMAF 38%');
+    expect(detailLine(quality)).toBe('Measuring picture quality (VMAF) · 38%');
+  });
+
   it('before the first check, and for other phases, the line is as before', () => {
     expect(activityLine(fx.verifying)).toBe('Verifying');
     expect(detailLine(fx.verifying)).toBe('Checking duration, streams and decode');

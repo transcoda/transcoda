@@ -61,7 +61,7 @@ const WRITE_AND_LATER = [
 ];
 const NON_WRITING = ['core:notify-webhook', 'example:library', 'example:media'];
 /** After a gate's Yes: the same phase (another gate, Approval) as well as the later ones (#279). */
-const GATE_AND_LATER = ['core:size-gate', 'core:approval', ...WRITE_AND_LATER];
+const GATE_AND_LATER = ['core:size-gate', 'core:quality-gate', 'core:approval', ...WRITE_AND_LATER];
 
 describe('connection rules', () => {
   it('checkConnection accepts a free matching input and names the refusal otherwise', () => {
@@ -245,7 +245,13 @@ describe('connection rules', () => {
     expect(rule).toMatchObject({ kind: 'finish-after', minRank: -1, noWrite: false });
     const listed = compatibleTargets(loose, 'file', 'workflow', rule).map((n) => n.type);
     expect(listed.sort()).toEqual(
-      ['core:approval', 'core:size-gate', ...WRITE_AND_LATER, 'example:loose'].sort(),
+      [
+        'core:approval',
+        'core:quality-gate',
+        'core:size-gate',
+        ...WRITE_AND_LATER,
+        'example:loose',
+      ].sort(),
     );
     // ... and a phase-less finish node may follow any finish node.
     const after = nextNodeRule(single('core:notify-webhook'), 'src', 'file', loose);
@@ -408,7 +414,7 @@ describe('connection rules', () => {
         afterOutput: 'Done',
       });
       expect(listed(graph(true), 'r', 'done')).toEqual(
-        ['core:approval', 'core:size-gate', ...WRITE_AND_LATER].sort(),
+        ['core:approval', 'core:quality-gate', 'core:size-gate', ...WRITE_AND_LATER].sort(),
       );
       // After Check source's OK anything goes, except a damagedOnly node.
       expect(listed(graph(true), 'cs', 'ok')).not.toContain('example:replace-damaged');

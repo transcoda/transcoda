@@ -4,6 +4,7 @@ import { RENDER_DAMAGED_PORT, TRACE_NOT_RUN, type TraceEntry } from '@transcoda/
 import { appendTrace, type JobRow, nextTraceSeq } from '../../db/repos/jobs/jobs.ts';
 import { APPROVAL_WAITING_PORT } from '../../nodes/availability.ts';
 import type { ApprovalAction, EngineFinishAction } from '../../nodes/core/approval.ts';
+import type { QualityGateAction } from '../../nodes/core/quality-gate.ts';
 import type { JobControl } from '../queue/scheduler.ts';
 import { actionNode, type DamagedBranch, type GateBranch } from '../walk/walk.ts';
 import type { PipelineCore } from './core.ts';
@@ -124,8 +125,8 @@ export function traceFinish(
     source: 'core' | 'plugin';
     port: string | null;
     reason: string;
-    /** Only the size gate's numbers: a finish step's findings may carry secrets. */
-    findings?: GateFindings;
+    /** Only a gate's numbers: a finish step's findings may carry secrets. */
+    findings?: GateFindings | QualityFindings;
     startedAt?: string;
   },
 ): void {
@@ -229,7 +230,7 @@ export function recordRejectedBranch(
  * The job's walk from `gate` on takes its `else` (the pass steps after it were never taken). An
  * Approval whose Waiting ran is on the walk twice (see recordWaitingBranch): the last one leaves.
  */
-function moveWalkToElse(
+export function moveWalkToElse(
   core: PipelineCore,
   job: JobRow,
   ctl: JobControl,
@@ -315,4 +316,40 @@ export function gateFindings(minSavingPercent: number, saving?: number): GateFin
   return saving === undefined
     ? { minSavingPercent }
     : { minSavingPercent, savedPercent: Math.round(saving * 10) / 10 };
+}
+
+/**
+ * A Quality gate's decision entry's findings: the minimum and, once scored, the VMAF (one
+ * decimal), the model, how it measured and how long scoring took (seconds).
+ * `nothingToMeasure`: the video was not encoded, so it goes on to Yes unscored.
+ */
+export type QualityFindings = {
+  minVmaf: number;
+  measure: 'sampled' | 'full';
+  vmaf?: number;
+  vmafModel?: string;
+  seconds?: number;
+  nothingToMeasure?: true;
+};
+
+/**
+ * Adds a Quality gate's decision to the job's trace; on `else` the job's walk moves onto the
+ * steps behind No (the Yes steps after it were never taken).
+ */
+export function traceQualityGate(
+  core: PipelineCore,
+  job: JobRow,
+  ctl: JobControl,
+  p: Prepared,
+  action: QualityGateAction,
+  gate: GateBranch | undefined,
+  o: { port: 'pass' | 'else'; reason: string; findings: QualityFindings },
+): void {
+  traceFinish(core, job, ctl, {
+    nodeId: action.nodeId,
+    workflowPath: action.workflowPath,
+    source: 'core',
+    ...o,
+  });
+  if (o.port === 'else' && gate) moveWalkToElse(core, job, ctl, p, gate);
 }

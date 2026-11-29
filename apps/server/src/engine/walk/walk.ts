@@ -31,7 +31,7 @@ import {
   RENDER_TYPE,
   SIZE_GATE_ELSE_PORT,
 } from '../../nodes/availability.ts';
-import { approvalActionOf, type EngineFinishAction } from '../../nodes/core/approval.ts';
+import { coreOnlyActions, type EngineFinishAction } from '../../nodes/core/approval.ts';
 import type { CoreTools } from '../../nodes/core-tools.ts';
 import type { NodeRegistry } from '../../nodes/registry.ts';
 import { RemoteHookError } from '../../nodes/remote.ts';
@@ -804,8 +804,8 @@ class Walker {
           for (const action of result.actions) {
             actions.push({ ...action, nodeId, workflowPath: [...path] } as EngineFinishAction);
           }
-          // Core-only, so not an SDK action: the walk adds it (nodes/core/approval.ts).
-          if (n.type === APPROVAL_TYPE) actions.push(approvalActionOf(nodeId, path, settings));
+          // Core-only, so not SDK actions: the walk adds them (`coreOnlyActions`).
+          actions.push(...coreOnlyActions(n.type, nodeId, path, settings));
         }
         this.finished.set(dataKey(path, nodeId), actions.slice(firstAction));
         // Behind a plugin finish step's outputs: when each runs (the same node may sit elsewhere too).

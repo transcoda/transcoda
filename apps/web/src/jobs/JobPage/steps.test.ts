@@ -947,7 +947,7 @@ describe('steps: one sentence and a badge per node', () => {
     expect(failed.badge).toBe('not-run');
     expect(one(ro, { ...DRY, state: 'failed' }).sentence).toBe("Didn't run: the job failed first");
     expect(one({ ...ro, untaken: true }, DONE).sentence).toBe(
-      "Didn't run: the file took the size gate's other branch",
+      "Didn't run: the file took the gate's other branch",
     );
   });
 
