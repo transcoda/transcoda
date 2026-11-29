@@ -277,6 +277,10 @@ describe('jobText', () => {
         reason: `already done by v2 on ${at}; use Process again to run it anyway`,
       }),
     ).toBe(`Processed by v2 on ${fmtDate(at)}: replaced; use Process again to run it anyway`);
+    const subs = '; that job wrote its subtitle files next to this file and kept the file as it is';
+    expect(
+      reasonOf({ state: 'already_processed', reason: `already done by v2 on ${at}${subs}` }),
+    ).toBe(`Processed by v2 on ${fmtDate(at)}: subtitles written${subs}`);
     // Stored reasons from before keep their wording.
     expect(reasonOf({ state: 'already_processed', reason: `already done on ${at}` })).toBe(
       `Processed on ${fmtDate(at)}: replaced`,
@@ -664,7 +668,7 @@ describe('the canvas words of a job that only writes subtitle files', () => {
       'wrote the subtitle files next to the video; the video is kept as it is',
     );
     expect(sidecarsOnlyText('move the result to /out', 'did')).toBe(
-      'moved the video as it is to /out, with its subtitle files',
+      'copied the video as it is to /out, with its subtitle files',
     );
     expect(sidecarsOnlyText('copy the result to /out', 'would')).toBe(
       'would copy the video as it is to /out, with its subtitle files',

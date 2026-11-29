@@ -380,8 +380,9 @@ export async function moveCopy(
     return retryable('replace', `move-copy: ${message(err)}${left}`);
   }
   state.dest = dest;
-  state.mode = action.mode === 'move' ? 'moved' : 'copied';
-  // The original is never moved: a move takes the job's output out of the temp dir.
+  // The original is never moved: a move takes the job's output out of the temp dir. With only
+  // subtitle files to write there is none, and the original was copied.
+  state.mode = action.mode === 'move' && !p.sidecarsOnly ? 'moved' : 'copied';
   if (action.mode === 'move' && !p.sidecarsOnly) {
     try {
       await fs.unlink(p.outputPath);

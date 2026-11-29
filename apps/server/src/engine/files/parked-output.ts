@@ -1,16 +1,16 @@
 import { dirname, join } from 'node:path';
-import type { BuildModel, ProbeResult, SidecarOutput } from '@transcoda/sdk';
+import type { BuildModel, SidecarOutput } from '@transcoda/sdk';
 import type { Database } from '../../db/open.ts';
 import { findApprovalResume } from '../../db/repos/jobs/jobs.ts';
 import { errorCode, type FsOps } from '../../platform/fs-ops.ts';
-import { sidecarTempPath, writesOnlySidecars } from '../model/model.ts';
+import { sidecarTempPath } from '../model/model.ts';
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /**
  * The parked output of `jobId` is there as it was parked: the snapshot names a file in the job's
  * own temp dir, a regular file (no symlink) of `afterBytes`. A job that only writes subtitle files
- * parked those instead (`writesOnlySidecars`): each extracted file is there, and together they
+ * parked those instead (`plan.sidecarsOnly`): each extracted file is there, and together they
  * are `afterBytes`. Else why not.
  */
 export async function parkedOutputProblem(
@@ -44,11 +44,12 @@ export async function parkedOutputProblem(
   return size === afterBytes ? null : 'the parked result changed size';
 }
 
-/** The subtitle files a job that writes only them parked; null for any other snapshot. */
+/**
+ * The subtitle files a job that writes only them parked; null for any other snapshot. Its plan
+ * says so (`plan.sidecarsOnly`): a snapshot parked before that flag holds an encoded output.
+ */
 function parkedSidecars(resume: Record<string, unknown>): SidecarOutput[] | null {
-  const { model, probe } = resume as { model?: BuildModel; probe?: ProbeResult };
-  if (!model || !probe || !Array.isArray(model.streams) || !Array.isArray(probe.streams)) {
-    return null;
-  }
-  return writesOnlySidecars(model, probe) ? (model.sidecarOutputs ?? []) : null;
+  const { model, plan } = resume as { model?: BuildModel; plan?: { sidecarsOnly?: unknown } };
+  if (plan?.sidecarsOnly !== true || !model) return null;
+  return Array.isArray(model.sidecarOutputs) ? model.sidecarOutputs : [];
 }

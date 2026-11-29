@@ -294,8 +294,17 @@ export function jobReportText(r: JobReport): string {
   }
   if (r.result) {
     const bytes = (n: number | null) => (n === null ? '?' : String(n));
+    // Only subtitle files to write: written once done, would be in a dry run, else only planned.
+    const { outcome, sidecarsOnly } = r.result;
+    const subs = !sidecarsOnly
+      ? ''
+      : outcome === 'done'
+        ? ', only subtitle files written (video kept as it is)'
+        : outcome === 'dry_run'
+          ? ', only subtitle files would be written (video kept as it is)'
+          : ', only subtitle files to write (video kept as it is)';
     lines.push(
-      `Result: ${r.result.outcome}, ${bytes(r.result.beforeBytes)} → ${bytes(r.result.afterBytes)} bytes, ${r.result.replacedTo ?? 'nothing replaced'}${r.result.sourceDamaged ? ', source damaged' : ''}${r.result.sidecarsOnly ? ', only subtitle files written (video kept as it is)' : ''}`,
+      `Result: ${outcome}, ${bytes(r.result.beforeBytes)} → ${bytes(r.result.afterBytes)} bytes, ${r.result.replacedTo ?? 'nothing replaced'}${r.result.sourceDamaged ? ', source damaged' : ''}${subs}`,
     );
   }
   if (r.plan) {

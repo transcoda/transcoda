@@ -4,7 +4,7 @@
 import type { Stats } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
 import type { ProbeResult, StreamPlan } from '@transcoda/sdk';
-import type { Issue, JsonValue, Lane, TraceEntry, WorkflowGraph } from '@transcoda/shared';
+import type { Issue, JobPlan, JsonValue, Lane, TraceEntry, WorkflowGraph } from '@transcoda/shared';
 import { type Exec, makeExec } from '../../capabilities/ffmpeg.ts';
 import { type Fingerprint, fingerprintKey, upsertFile } from '../../db/repos/files.ts';
 import {
@@ -270,7 +270,15 @@ export async function runPrepare(
     defaultNotes.set(s, other === undefined ? note : `${note}; ${other}`);
   }
   const originalLanguage = originalLanguageOf(decided);
-  const plan = planOf(model, probe, originalLanguage, defaultNotes);
+  // The plan says what runs: a hook's default flags the normalizing undoes never make a job that
+  // renders read as one that only writes subtitle files.
+  const { sidecarsOnly: _planned, ...planned } = planOf(
+    model,
+    probe,
+    originalLanguage,
+    defaultNotes,
+  );
+  const plan: JobPlan = sidecarsOnly ? { ...planned, sidecarsOnly: true } : planned;
   // The video of a job that only writes subtitle files stays as it is: its size is the estimate.
   const estimatedBytes = sidecarsOnly
     ? fp.sizeBytes
@@ -357,8 +365,12 @@ export async function runPrepare(
     // A gate's own step, and a Render with a Damaged side, leave by no port: the result
     // decides, both branches are possible.
     const branching = new Set<string>();
-    if (!sidecarsOnly && gates.some((g) => g.elsePath.length > 0)) {
-      for (const g of gates) branching.add(g.nodeId);
+    // Only subtitle files to write: no size gate decides, but an Approval still branches.
+    const open = sidecarsOnly
+      ? gates.filter((g) => actions[g.actionIndex]?.kind === 'approval')
+      : gates;
+    if (open.some((g) => g.elsePath.length > 0)) {
+      for (const g of open) branching.add(g.nodeId);
     }
     if (damaged !== null) branching.add(damaged.nodeId);
     if (branching.size > 0) {

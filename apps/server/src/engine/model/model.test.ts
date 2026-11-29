@@ -88,6 +88,11 @@ describe('modelFromProbe / isIdentity', () => {
     expect(writesOnlySidecars(withStream(files, 3, { keep: false }), probe)).toBe(false);
     expect(writesOnlySidecars({ ...files, container: 'mp4' }, probe)).toBe(false);
     expect(writesOnlySidecars(withStream(files, 0, { mode: 'convert' }), probe)).toBe(false);
+    // ffmpeg options a plugin added only apply to a remux.
+    expect(writesOnlySidecars({ ...files, globalArgs: ['-map_chapters', '-1'] }, probe)).toBe(
+      false,
+    );
+    expect(writesOnlySidecars({ ...files, inputArgs: ['-fflags', '+genpts'] }, probe)).toBe(false);
   });
 
   it('a data stream (tmcd) is kept as copy and its mode is ignored by isIdentity; a .ts input maps to mkv and is not identity', () => {

@@ -413,7 +413,10 @@ export function reasonOf(job: Pick<Job, 'state' | 'reason'>): string | null {
     const at = m?.[3];
     const more = m?.[4] ? `; ${m[4]}` : '';
     if (outcome && at && JOB_STATES.includes(outcome) && !Number.isNaN(Date.parse(at))) {
-      return `Processed${by} on ${fmtDate(at)}: ${stateWord({ state: outcome }).toLowerCase()}${more}`;
+      // A job that only wrote subtitle files replaced nothing (prior-runs.ts words it so).
+      const sidecarsOnly = m?.[4]?.startsWith('that job wrote its subtitle files') === true;
+      const word = stateWord({ state: outcome, result: { sidecarsOnly } }).toLowerCase();
+      return `Processed${by} on ${fmtDate(at)}: ${word}${more}`;
     }
   }
   return reason;
@@ -681,10 +684,10 @@ export function sidecarsOnlyText(reason: string, tense: 'plan' | 'would' | 'did'
   if (/^replace the original\b/.test(reason)) {
     return `${verb('write', 'wrote')} the subtitle files next to the video; the video is kept as it is`;
   }
-  const m = /^(move|copy) the result to (.+)$/.exec(reason);
-  if (!m?.[1] || !m[2]) return null;
-  const past = m[1] === 'move' ? 'moved' : 'copied';
-  return `${verb(m[1], past)} the video as it is to ${m[2]}, with its subtitle files`;
+  // A move takes the job's output; with none, the original is copied and stays where it is.
+  const m = /^(?:move|copy) the result to (.+)$/.exec(reason);
+  if (!m?.[1]) return null;
+  return `${verb('copy', 'copied')} the video as it is to ${m[1]}, with its subtitle files`;
 }
 
 /** What a dry run its size gate decides says on its Replace original step (#41). */

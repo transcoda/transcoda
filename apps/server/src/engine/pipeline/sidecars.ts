@@ -217,8 +217,10 @@ export async function extractedBytes(core: PipelineCore, p: Prepared): Promise<n
  * files are staged beside the original and put in place as after a replace (a file already there
  * is kept, or with `replace` moved to the Replace step's recycle folder first). The original must
  * still be the file the files were extracted from: a change requeues the job once, as a replace
- * does, then fails it. Staging that fails writes nothing (retried once). After the install the
- * job has written: `written` counts the files put in place, `problems` the ones that were not.
+ * does, then fails it (checked again once the files are staged). Staging that fails writes
+ * nothing (retried once), and so does an install that put no file in place and moved none to the
+ * recycle folder. Otherwise the job has written: `written` counts the files put in place,
+ * `problems` the ones that were not.
  */
 export async function writeBesideOriginal(
   core: PipelineCore,
@@ -235,23 +237,23 @@ export async function writeBesideOriginal(
   const { db, fs, log, now } = core.deps;
   const target = await replaceTarget(core, ctl, p, actionFolder);
   if (target.kind === 'failure') return target;
-  let same: boolean;
-  try {
-    same = fingerprintKey(fingerprintFromStats(await fs.stat(p.realPath))) === fingerprintKey(p.fp);
-  } catch {
-    same = false;
-  }
-  if (!same) {
-    const fresh = findJob(db, job.id) ?? job;
-    if (fresh.requeues < 1) {
-      return {
-        kind: 'requeue',
-        reason: 'file changed during processing',
-        requeues: fresh.requeues + 1,
-      };
+  const same = async (): Promise<boolean> => {
+    try {
+      const fp = fingerprintFromStats(await fs.stat(p.realPath));
+      return fingerprintKey(fp) === fingerprintKey(p.fp);
+    } catch {
+      return false;
     }
-    return { kind: 'failure', failure: final('source_changed', 'file changed during processing') };
-  }
+  };
+  const changed = () => {
+    const fresh = findJob(db, job.id) ?? job;
+    const reason = 'file changed during processing';
+    if (fresh.requeues < 1) {
+      return { kind: 'requeue' as const, reason, requeues: fresh.requeues + 1 };
+    }
+    return { kind: 'failure' as const, failure: final('source_changed', reason) };
+  };
+  if (!(await same())) return changed();
   let staged: StagedSidecar[];
   try {
     staged = await stageSidecars(fs, stageInput(core, job, p.realPath, filesOf(p)));
@@ -269,6 +271,11 @@ export async function writeBesideOriginal(
     await dropStaged(fs, staged);
     throw new Stop();
   }
+  // The copies took a while: the files still belong to the video next to them.
+  if (!(await same())) {
+    await dropStaged(fs, staged);
+    return changed();
+  }
   const recycleTarget = {
     jobId: job.id,
     libraryId: target.libraryId,
@@ -276,10 +283,23 @@ export async function writeBesideOriginal(
     recycleFolder: target.recycleFolder,
   };
   const recordRecycled = durableReplaceWrites(db, job.id, now, log).recordRecycled;
+  let recycled = 0;
   const result = await installSidecars(fs, staged, {
-    recycle: (path) => recycleFile(recycleTarget, { fs, recordRecycled, now, log }, path),
+    recycle: async (path) => {
+      const problem = await recycleFile(recycleTarget, { fs, recordRecycled, now, log }, path);
+      if (problem === null) recycled += 1;
+      return problem;
+    },
     log,
   });
   p.warnings.push(...result.notes);
+  // Nothing changed beside the video and something went wrong: the job wrote nothing, so it is
+  // not done (a later run would take the file as processed). Retried once.
+  if (result.written.length === 0 && recycled === 0 && result.problems.length > 0) {
+    return {
+      kind: 'failure',
+      failure: retryable('replace', `replace: ${result.problems.join('; ')}`),
+    };
+  }
   return { kind: 'done', written: result.written.length, problems: result.problems };
 }

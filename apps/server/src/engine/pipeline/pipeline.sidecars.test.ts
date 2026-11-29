@@ -253,6 +253,17 @@ describe('pipeline: subtitle files written next to the video', () => {
       expect((await readdir(show())).sort()).toEqual(['a.en.srt', 'a.mkv']);
     });
 
+    it('an install that puts no file in place is not done: the retry writes the file', async () => {
+      withSubtitles();
+      const faulty = faultOnce(fsOps, 'link', (_from, to) => to?.endsWith('a.en.srt') === true);
+      await setup({ fs: faulty });
+      const id = await queue(file(), only());
+      await t.deps.engine.start();
+      expect(await settled(id)).toMatchObject({ state: 'done', attempt: 2 });
+      expect(faulty.fired()).toBe(true);
+      expect((await readdir(show())).sort()).toEqual(['a.en.srt', 'a.mkv']);
+    });
+
     it('a move copies the original as it is and never takes it out of the library', async () => {
       withSubtitles();
       const original = await readFile(file());
@@ -260,7 +271,7 @@ describe('pipeline: subtitle files written next to the video', () => {
       await t.deps.engine.start();
       expect(await settled(id)).toMatchObject({
         state: 'done',
-        reason: 'moved the video as it is, with 1 subtitle file next to it',
+        reason: 'copied the video as it is, with 1 subtitle file next to it',
       });
       const out = join(base, 'out', 'Show');
       expect((await readdir(out)).sort()).toEqual(['a.en.srt', 'a.mkv']);

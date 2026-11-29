@@ -202,6 +202,9 @@ export async function awaitApproval(
       reason: `Approval: waiting for a person, at most ${daysText(action.expireAfterDays)}`,
     });
   }
+  // The video of a job that only writes subtitle files is the original: its size is the result's
+  // for the steps behind Waiting and Rejected; the parked files' size is only the room it takes.
+  const keptBytes = p.sidecarsOnly ? p.fp.sizeBytes : afterBytes;
   // Nothing runs for the job while it waits: the next file takes its lane.
   ctl.releaseLane?.();
   // The steps behind Waiting, one run after the other; never rejects. What they add to the job
@@ -210,7 +213,7 @@ export async function awaitApproval(
   const runWaiting = (reminder: boolean) => {
     if (!gate || !waits) return;
     steps = steps
-      .then(() => takeWaiting(core, job, ctl, p, gate, action, { expiresAt, reminder }, afterBytes))
+      .then(() => takeWaiting(core, job, ctl, p, gate, action, { expiresAt, reminder }, keptBytes))
       .catch((err: unknown) => {
         const text = `Approval\u2019s Waiting: ${err instanceof Error ? err.message : String(err)}`;
         core.warnNode(job, p, at, text);
@@ -256,9 +259,7 @@ export async function awaitApproval(
     answer.kind === 'rejected'
       ? `rejected by ${answer.by}`
       : `not approved within ${daysText(action.expireAfterDays)}`;
-  const extra = await takeRejected(core, job, ctl, p, gate, action, why, afterBytes);
-  // The video of a job that only writes subtitle files is the original: its size is the result's.
-  const keptBytes = p.sidecarsOnly ? p.fp.sizeBytes : afterBytes;
+  const extra = await takeRejected(core, job, ctl, p, gate, action, why, keptBytes);
   return { kind: 'end', end: await core.keepOriginal(job, ctl, p, why, extra, keptBytes) };
 }
 

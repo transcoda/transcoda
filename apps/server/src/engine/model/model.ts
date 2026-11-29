@@ -224,7 +224,13 @@ export function isIdentity(model: BuildModel, probe: ProbeResult): boolean {
  * files written next to the video").
  */
 export function writesOnlySidecars(model: BuildModel, probe: ProbeResult): boolean {
-  return (model.sidecarOutputs ?? []).length > 0 && sameVideo(model, probe);
+  // ffmpeg options a plugin added apply to a remux only: with them, the video is written.
+  return (
+    (model.sidecarOutputs ?? []).length > 0 &&
+    model.globalArgs.length === 0 &&
+    model.inputArgs.length === 0 &&
+    sameVideo(model, probe)
+  );
 }
 
 /** {@link isIdentity}, leaving the subtitle files to write out of it. */
