@@ -7,13 +7,14 @@ import { asSession, HOST, login, ORIGIN, type Session } from '../../app/testing/
 import { parseErrorTrackerDsn } from '../../platform/error-tracker.ts';
 import type { Logger } from '../../platform/logger.ts';
 import { CLIENT_ERROR_LOG_LIMIT } from './client-errors.ts';
-import { envelopeEvent, type FakeTracker, fakeTracker } from './testing.ts';
+import { envelopeEvent, type FakeTracker, fakeTracker, settledYet, watchPosts } from './testing.ts';
 
 let t: TestApp;
 let s: Session;
 let tracker: FakeTracker | null = null;
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await t.close();
   await tracker?.close();
   tracker = null;
@@ -101,18 +102,25 @@ describe('forwarding to an error tracker', () => {
   it('answers at once even when the tracker hangs', async () => {
     await setup(true);
     if (tracker) tracker.answer = 'hang';
-    const started = Date.now();
+    const posts = watchPosts(() => tracker);
     expect((await post([event()])).status).toBe(204);
-    expect(Date.now() - started).toBeLessThan(1_000);
+    // The route answered while its forward is still waiting on the tracker, which never answers:
+    // it did not wait for it. (Not timed: a slow machine must not fail this.)
+    const [forward] = posts();
+    expect(forward).toBeDefined();
+    if (forward) expect(await settledYet(forward)).toBe(false);
     await vi.waitFor(() => expect(tracker?.received).toHaveLength(1));
   });
 
   it('forwards no more than the log takes: the same limit a minute', async () => {
     await setup(true);
+    const posts = watchPosts(() => tracker);
     const many = Array.from({ length: 20 }, () => event());
     for (let i = 0; i < 4; i += 1) expect((await post(many)).status).toBe(204);
-    await vi.waitFor(() => expect(tracker?.received).toHaveLength(CLIENT_ERROR_LOG_LIMIT));
-    await new Promise((r) => setTimeout(r, 100));
+    // Every forward has started by now, so the count is final; then wait for the tracker's
+    // answers rather than a fixed time, which a slow machine (emulation, load) can outlast.
+    expect(posts()).toHaveLength(CLIENT_ERROR_LOG_LIMIT);
+    await Promise.all(posts());
     expect(tracker?.received).toHaveLength(CLIENT_ERROR_LOG_LIMIT);
   });
 });

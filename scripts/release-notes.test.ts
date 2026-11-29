@@ -7,6 +7,7 @@ import {
   compareVersions,
   prepareHighlights,
   prependChangelog,
+  run,
   takesHighlights,
 } from './release-notes.ts';
 
@@ -133,7 +134,8 @@ describe('cli', () => {
 
   it('keeps past versions, newest first', () => {
     note('a.md', 'new', 'One.');
-    expect(cli('1.0.0', '--date', '2026-10-01').status).toBe(0);
+    // One node start per test: setup runs in process, so the test stays fast under emulation.
+    run(['1.0.0', '--date', '2026-10-01', '--root', root]);
     note('b.md', 'fixed', 'Two.');
     expect(cli('1.1.0-rc.1', '--date', '2026-10-02').status).toBe(0);
     const list = JSON.parse(read('apps/server/src/changelog.json'));
@@ -158,7 +160,7 @@ describe('cli', () => {
 
   it('refuses a duplicate version and changes nothing', () => {
     note('a.md', 'new', 'One.');
-    cli('1.0.0');
+    run(['1.0.0', '--root', root]);
     note('b.md', 'new', 'Two.');
     const before = read('CHANGELOG.md');
     const r = cli('1.0.0');
@@ -300,8 +302,9 @@ describe('cli highlights', () => {
     highlights('![x](images/x.png)\n', ['x.png']);
     writeFileSync(join(root, 'CHANGELOG.md'), '# Changelog\n\n## 0.3.0 — 2026-11-01\n\n- Old.\n');
     mkdirSync(join(root, 'release-notes.md'));
-    const r = cli('0.4.0');
-    expect(r.status).not.toBe(0);
+    // In process: the rollback is what is tested here, and the command's own exit code has tests
+    // above. Two node starts made this test slow enough to time out under emulation.
+    expect(() => run(['0.4.0', '--root', root])).toThrow();
     expect(read('CHANGELOG.md')).toBe('# Changelog\n\n## 0.3.0 — 2026-11-01\n\n- Old.\n');
     expect(existsSync(join(root, 'apps/server/src/changelog.json'))).toBe(false);
     expect(existsSync(join(root, 'docs/releases/0.4.0'))).toBe(false);
@@ -309,7 +312,8 @@ describe('cli highlights', () => {
     expect(existsSync(join(root, '.changes/a.md'))).toBe(true);
     expect(existsSync(join(root, '.changes/highlights.md'))).toBe(true);
     rmSync(join(root, 'release-notes.md'), { recursive: true });
-    expect(cli('0.4.0').status).toBe(0);
+    expect(run(['0.4.0', '--root', root])).toContain('Release 0.4.0');
+    expect(existsSync(join(root, '.changes/a.md'))).toBe(false);
   });
 
   it('refuses images without a highlights file', () => {

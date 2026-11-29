@@ -1,5 +1,5 @@
 // Shared setup for the Jobs page tests: fixtures, the default mocked answers, render helpers.
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, waitFor } from '@testing-library/react';
 import type { EngineEvent, Job } from '@transcoda/contract';
 import { afterEach, beforeEach, expect, type Mock, vi } from 'vitest';
 import { EventsProvider } from '../../hooks/use-events.ts';
@@ -154,8 +154,12 @@ export async function renderPage(): Promise<ReturnType<typeof renderAt>> {
       <JobsPage />
     </EventsProvider>,
   );
-  // Desktop names the title link "Maple Lane S01E03"; the phone's finished card adds its result line.
-  await screen.findByRole('link', { name: /^Maple Lane S01E03/ });
+  // The list is in: the replaced job's title links to it, on a desktop row and a phone card alike.
+  // A cheap check, since it runs on every DOM change while the page renders: a role query over the
+  // whole list costs enough per poll to starve that render on a slow machine (emulation, load).
+  await waitFor(() =>
+    expect(document.querySelector('a[href="/jobs/j-maple-lane3"]')).not.toBeNull(),
+  );
   await waitFor(() => expect(fake.streams).toHaveLength(1));
   await act(async () =>
     fake.last().push({ type: 'queue.changed', paused: false, lanes: QUEUE.lanes, encodeSlots: [] }),

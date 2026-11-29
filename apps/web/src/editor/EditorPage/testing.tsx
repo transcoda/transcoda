@@ -1,9 +1,9 @@
 // Shared setup for the editor page tests: fixtures, the default mocked answers, render helpers.
 import { ORPCError } from '@orpc/client';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { WorkflowDetail, WorkflowSummary } from '@transcoda/contract';
 import type { WorkflowGraph } from '@transcoda/shared';
-import { afterEach, beforeEach, type Mock, vi } from 'vitest';
+import { afterEach, beforeEach, expect, type Mock, vi } from 'vitest';
 import { Route } from 'wouter';
 import { resetCatalogCache } from '../../hooks/use-catalog.ts';
 import { nodesFixture } from '../../testing/fixtures/catalog.ts';
@@ -87,7 +87,14 @@ export function renderEditor(path = '/workflows/wf1'): ReturnType<typeof renderA
 
 export async function loadedEditor(path?: string): Promise<ReturnType<typeof renderAt>> {
   const view = renderEditor(path);
-  await screen.findByRole('group', { name: /Action Keep languages/ });
+  // Polled on every DOM change while the editor renders, so the check must be cheap: a role query
+  // over the whole canvas costs enough per poll to starve the render it waits for on a slow
+  // machine, under emulation or load. The card's label is what the role query would have matched.
+  await waitFor(() =>
+    expect(
+      view.container.querySelector('[data-testid="tc-node-keep"]')?.getAttribute('aria-label'),
+    ).toMatch(/^Action Keep languages/),
+  );
   return view;
 }
 
