@@ -1,5 +1,5 @@
 import type { JobDetail, WalkStep } from '@transcoda/contract';
-import type { JsonValue, TraceChanges, TraceEntry } from '@transcoda/shared';
+import type { JsonValue, TraceChanges, TraceEntry, TraceInput } from '@transcoda/shared';
 import { otterFinchMain, otterFinchSub } from './graphs.ts';
 
 /**
@@ -28,6 +28,7 @@ export function entry(
     attempt?: number;
     source?: 'core' | 'plugin';
     changes?: TraceChanges;
+    input?: TraceInput;
   } = {},
 ): TraceEntry {
   return {
@@ -43,6 +44,7 @@ export function entry(
     endedAt: at(seq),
     ...(extra.source ? { source: extra.source } : {}),
     ...(extra.changes ? { changes: extra.changes } : {}),
+    ...(extra.input ? { input: extra.input } : {}),
   };
 }
 
