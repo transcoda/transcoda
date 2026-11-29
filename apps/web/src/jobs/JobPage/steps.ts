@@ -640,7 +640,7 @@ const onDamagedSide = (d: Decision, ctx: StepContext) =>
 
 /** Why a finish step did not run in a settled job; null when it ran (or will). */
 function notRun(d: Decision, ctx: StepContext, around: Around): string | null {
-  if (d.untaken) return "the file took the size gate's other branch";
+  if (d.untaken) return "the file took the gate's other branch";
   if (d.skippedBy !== null) {
     const { title, output } = d.skippedBy;
     return output ? `${title} took \u201c${output}\u201d` : `${title} took none of its outputs`;

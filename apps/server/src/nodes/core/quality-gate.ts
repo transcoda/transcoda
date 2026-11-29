@@ -15,7 +15,7 @@ const QualityGateSettingsSchema = z.object({
     .enum(['sampled', 'full'])
     .default('sampled')
     .describe(
-      'Measure; sampled scores six 4-second parts spread over the file, full scores every frame (slower, about as long as a fast encode)',
+      'Measure; Sampled scores six 4-second parts spread over the file, Every frame scores the whole file (slower, about as long as a fast encode)',
     ),
 });
 
