@@ -1,7 +1,17 @@
 // Renders a BuildModel to an ffmpeg argv. Version-specific encoder flags live in ENCODER_ARGS.
 import { isAbsolute } from 'node:path';
 import type { BuildModel, StreamPlan } from '@transcoda/sdk';
-import { cpuFilterChain, filterProblem, qsvFilter } from './filters.ts';
+import type { ProbeStream } from '@transcoda/shared';
+import {
+  type CudaFormat,
+  cpuFilterChain,
+  cudaFilter,
+  cudaFiltersNeeded,
+  filterProblem,
+  hasFilters,
+  qsvFilter,
+  type Size,
+} from './filters.ts';
 import {
   checkLoudnessTarget,
   type LoudnessMeasurements,
@@ -255,11 +265,16 @@ function loudnessArgs(s: StreamPlan, i: number, measured?: LoudnessMeasurements)
   return [`-filter:${i}`, loudnessFilter(s, m)];
 }
 
+/** How a video stream's frames reach its encoder when they stay on the GPU (see gpuFrames). */
+type GpuFrame =
+  | { kind: 'qsv'; format: 'nv12' | 'p010' }
+  | { kind: 'cuda'; format: CudaFormat; source: Size };
+
 function codecArgs(
   s: StreamPlan,
   i: number,
   device?: RenderDevice,
-  vpp?: 'nv12' | 'p010',
+  gpu?: GpuFrame,
   loudness?: LoudnessMeasurements,
 ): string[] {
   // Checked first: a copied stream that asks for normalization is refused, never copied as it is.
@@ -278,9 +293,13 @@ function codecArgs(
     args.push(...opt('ac', i, s.channels));
     args.push(...normalize);
   }
-  // QSV frames on the GPU: one vpp_qsv does the picture changes and the format. Anywhere else
-  // the picture changes run on the CPU, ahead of the pixel format conversion (filters.ts).
-  if (vpp) return [...args, `-filter:${i}`, qsvFilter(s.videoFilters, vpp)];
+  // Frames on the GPU: one vpp_qsv (QSV) or one CUDA chain ending in scale_cuda (NVENC) does
+  // the picture changes and the format. Anywhere else the picture changes run on the CPU, ahead
+  // of the pixel format conversion (filters.ts).
+  if (gpu?.kind === 'qsv') return [...args, `-filter:${i}`, qsvFilter(s.videoFilters, gpu.format)];
+  if (gpu?.kind === 'cuda') {
+    return [...args, `-filter:${i}`, cudaFilter(s.videoFilters, gpu.format, gpu.source)];
+  }
   const chain = s.type === 'video' ? cpuFilterChain(s.videoFilters) : null;
   if (chain !== null) args.push(`-filter:${i}`, chain);
   args.push(...opt('pix_fmt', i, s.pixelFormat));
@@ -337,10 +356,21 @@ export interface RenderInput {
    */
   loudness?: LoudnessMeasurements;
   /**
-   * False: the source decodes on the CPU even where it could decode on the Intel GPU (the retry
-   * after that GPU could not decode it). Absent: see `qsvFrames`.
+   * False: no GPU frames. The source decodes on the CPU where it could decode on the Intel GPU,
+   * and NVENC's frames come back to system memory, so the picture changes run on the CPU (the
+   * retry after the GPU path failed). Absent: see `qsvFrames` and `cudaFrames`.
    */
   gpuDecode?: boolean;
+  /**
+   * The source's probed streams (input 0). NVENC's GPU frames need each filtered stream's decoded
+   * size and rotation (`cudaFrames`); absent, its picture changes run on the CPU.
+   */
+  sourceStreams?: readonly ProbeStream[];
+  /**
+   * The filters this ffmpeg has (`ffmpeg -filters`). Absent: unknown, so no path that needs a
+   * CUDA filter (`cudaFrames`).
+   */
+  filters?: readonly string[];
 }
 
 /** ffmpeg demuxer for a sidecar subtitle codec (`ssa` is read by the ass demuxer). */
@@ -400,8 +430,19 @@ function coverArgs(
   });
 }
 
-/** Per QSV-encoded stream, the `vpp_qsv` format that replaces its `-pix_fmt`. */
-type QsvFrames = Map<StreamPlan, 'nv12' | 'p010'>;
+/** Per GPU-encoded stream, how its frames stay on the GPU (replacing its `-pix_fmt`). */
+type GpuFrames = Map<StreamPlan, GpuFrame>;
+
+/** The model's own args set up a device or hwaccel: the render then adds none of its own. */
+function ownsDevice(model: BuildModel): boolean {
+  const own = [...model.globalArgs, ...model.inputArgs];
+  return (
+    own.includes('-hwaccel') ||
+    own.includes('-init_hw_device') ||
+    own.includes('-hwaccel_device') ||
+    own.includes('-filter_hw_device')
+  );
+}
 
 /**
  * When the source can decode on the Intel GPU and stay there: a QSV device, no device or hwaccel
@@ -416,19 +457,58 @@ function qsvFrames(
   model: BuildModel,
   streams: StreamPlan[],
   device?: RenderDevice,
-): QsvFrames | null {
+): GpuFrames | null {
   if (device?.kind !== 'qsv') return null;
   const own = [...model.globalArgs, ...model.inputArgs];
   if (own.includes('-hwaccel') || own.includes('-init_hw_device')) return null;
   const videos = streams.filter((s) => s.type === 'video' && s.mode === 'convert');
-  const frames: QsvFrames = new Map();
+  const frames: GpuFrames = new Map();
   for (const s of videos) {
     if (!s.encoder?.endsWith('_qsv') || (s.input ?? 0) !== 0 || s.pixelFormat === null) return null;
     const depth = yuv420Depth(s.pixelFormat);
     if (depth !== 8 && depth !== 10) return null;
-    frames.set(s, depth === 8 ? 'nv12' : 'p010');
+    frames.set(s, { kind: 'qsv', format: depth === 8 ? 'nv12' : 'p010' });
   }
   return frames.size > 0 ? frames : null;
+}
+
+/**
+ * When NVENC's frames stay on the GPU from decode to encode (`-hwaccel_output_format cuda`), with
+ * the picture changes on the GPU (filters.ts `cudaFilter`): no QSV device, no device or hwaccel of
+ * the model's own, a picture change on some stream, and every converted video stream encoded with
+ * NVENC from the source at a known 8- or 10-bit 4:2:0 format, from a probed stream of known size
+ * that is not rotated (ffmpeg turns only system-memory frames upright, and the plan's sizes are
+ * the upright picture's). This ffmpeg must have every filter the chains use. Null keeps the CPU
+ * filters (frames back in system memory, as before), which is also the retry when the GPU path
+ * fails (`gpuDecode: false`). A source the GPU cannot decode needs no retry: ffmpeg decodes it on
+ * the CPU and the chain's hwupload takes its frames to the GPU.
+ */
+function cudaFrames(model: BuildModel, streams: StreamPlan[], r: RenderInput): GpuFrames | null {
+  if (r.gpuDecode === false || r.device?.kind === 'qsv' || ownsDevice(model)) return null;
+  const { filters, sourceStreams } = r;
+  if (filters === undefined || sourceStreams === undefined) return null;
+  const videos = streams.filter((s) => s.type === 'video' && s.mode === 'convert');
+  if (!videos.some((s) => hasFilters(s.videoFilters))) return null;
+  const frames: GpuFrames = new Map();
+  for (const s of videos) {
+    if (!s.encoder?.endsWith('_nvenc') || (s.input ?? 0) !== 0 || s.pixelFormat === null)
+      return null;
+    const depth = yuv420Depth(s.pixelFormat);
+    if (depth !== 8 && depth !== 10) return null;
+    const src = sourceStreams.find((p) => p.index === s.sourceIndex);
+    if (src?.width == null || src.height == null) return null;
+    if (Math.round(src.rotation ?? 0) % 360 !== 0) return null;
+    if (cudaFiltersNeeded(s.videoFilters).some((f) => !filters.includes(f))) return null;
+    const source = { width: src.width, height: src.height };
+    frames.set(s, { kind: 'cuda', format: depth === 8 ? 'nv12' : 'p010', source });
+  }
+  return frames;
+}
+
+/** The streams whose frames stay on the GPU: QSV's (see qsvFrames) or NVENC's (see cudaFrames). */
+function gpuFrames(model: BuildModel, streams: StreamPlan[], r: RenderInput): GpuFrames | null {
+  if (r.gpuDecode === false) return null;
+  return qsvFrames(model, streams, r.device) ?? cudaFrames(model, streams, r);
 }
 
 /**
@@ -436,7 +516,9 @@ function qsvFrames(
  * as well as encoding it (on a 4-core box the CPU decode, not NVENC, set the pace). Frames come back
  * to system memory, so pixel formats and filters work as before, and ffmpeg decodes on the CPU
  * where the GPU has no decoder for the codec. A model that already picks a `-hwaccel` keeps its own.
- * With a device, the decode runs on the GPU that encodes (`-hwaccel_device`).
+ * With a device, the decode runs on the GPU that encodes (`-hwaccel_device`). With CUDA `frames`
+ * (see `cudaFrames`) the frames stay on the GPU instead (`-hwaccel_output_format cuda`), and one
+ * named CUDA device serves the decode and the filters (`-init_hw_device`, `-filter_hw_device`).
  * A QSV device with a QSV encode opens that Intel GPU for the encoders instead. With `frames`
  * (see `qsvFrames`) the source also decodes on it into GPU frames (`-hwaccel_output_format qsv`;
  * ffmpeg decodes on the CPU where the GPU cannot); otherwise it decodes on the CPU. A model's own
@@ -448,7 +530,7 @@ function gpuDeviceArgs(
   model: BuildModel,
   streams: StreamPlan[],
   device: RenderDevice | undefined,
-  frames: QsvFrames | null,
+  frames: GpuFrames | null,
 ): string[] {
   const own = [...model.globalArgs, ...model.inputArgs];
   const encodes = (suffix: string) =>
@@ -471,6 +553,24 @@ function gpuDeviceArgs(
   }
   if (own.includes('-hwaccel')) return [];
   if (!encodes('_nvenc')) return [];
+  const cuda = frames && [...frames.values()].some((f) => f.kind === 'cuda');
+  if (cuda) {
+    // One named CUDA device for the decode and the filters (hwupload); NVENC encodes on the
+    // device of the frames it gets.
+    const at = device?.kind === 'cuda' ? `:${device.index}` : '';
+    return [
+      '-init_hw_device',
+      `cuda=cuda${at}`,
+      '-filter_hw_device',
+      'cuda',
+      '-hwaccel',
+      'cuda',
+      '-hwaccel_output_format',
+      'cuda',
+      '-hwaccel_device',
+      'cuda',
+    ];
+  }
   const index = device?.kind === 'cuda' ? ['-hwaccel_device', String(device.index)] : [];
   return ['-hwaccel', 'cuda', ...index];
 }
@@ -568,7 +668,7 @@ export function renderArgs(r: RenderInput): string[] {
   // Covers in mkv become attachments after every mapped stream (see outputOrder).
   const streams = all.filter((s) => !isMkvCover(model, s));
   const covers = all.filter((s) => isMkvCover(model, s));
-  const frames = r.gpuDecode === false ? null : qsvFrames(model, streams, r.device);
+  const frames = gpuFrames(model, streams, r);
   const args = [
     '-nostdin',
     '-hide_banner',

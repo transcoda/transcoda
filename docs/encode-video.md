@@ -26,7 +26,7 @@ A picture change needs an encode. When one of these settings has something to do
 The settings work with every encoder:
 
 - **Software** (libx265, libx264, SVT-AV1): ffmpeg's `bwdif`, `crop` and `scale` filters on the CPU.
-- **NVIDIA (NVENC):** the GPU decodes and encodes, but the decoded frames come back to system memory between the two (that is how the pixel format is converted too), so the same CPU filters run there. This costs some CPU time on a large scale-down.
+- **NVIDIA (NVENC):** when a setting has something to do, deinterlacing, cropping and scaling run on the GPU as well (`bwdif_cuda`, `crop`, `scale_cuda`), and `scale_cuda` also converts the pixel format, so the frames stay on the GPU from decode to encode. 10-bit and HDR video stays 10-bit. A source the GPU cannot decode is decoded on the CPU and its frames are uploaded to the GPU for the same steps. The CPU filters run instead, with the frames back in system memory as before, when this ffmpeg lacks one of those GPU filters, when the video is rotated, when the output is not 8- or 10-bit 4:2:0, or when the encode on the GPU fails (it is then tried once more on the same GPU with the CPU filters, before encoding in software).
 - **Intel (Quick Sync):** when the source decodes on the Intel GPU, deinterlacing, cropping and scaling run on the GPU as well, in the same `vpp_qsv` step that converts the pixel format, so the frames never leave the GPU. When the source decodes on the CPU, the CPU filters run.
 - **VA-API** (named by hand): the CPU filters.
 
