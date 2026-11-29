@@ -17,6 +17,7 @@ A picture change needs an encode. When one of these settings has something to do
 ## Where you see it
 
 - **The plan** (dry run and job page) lists each change after the encode: `convert h264→hevc (libx265 crf 24 medium yuv420p), deinterlace, crop to 1920x800 at 0,140, scale to 1280x534`. A dry run runs the crop detection too, so it shows the crop the real run will use.
+- **The Encode video step** on the job page shows the output on its After side: the codec, the height it is encoded at and what was done (`H.264 8-bit, 1080p, libx264, CRF 23, deinterlaced, cropped`). Stepping through the path shows the same under the node's Output. Jobs run before this was recorded show the codec only.
 - **The step's reason** on the job says why: `interlaced → deinterlace`, `black bars → crop to 3840x1600 at 0,280`, `3840x1600 → scale to 1920x800`, or `no black bars found`.
 - **Playback targets** check the size the video is encoded at: an 8K picture needs a higher level than Android TV or Chrome play, so it is refused there unless Max resolution scales it to 2160p or smaller.
 - **The workflow editor** shows an error on a setting when this ffmpeg lacks the filter it needs (`scale`, `bwdif`, `crop` or `cropdetect`; every standard build has them).
@@ -26,7 +27,7 @@ A picture change needs an encode. When one of these settings has something to do
 The settings work with every encoder:
 
 - **Software** (libx265, libx264, SVT-AV1): ffmpeg's `bwdif`, `crop` and `scale` filters on the CPU.
-- **NVIDIA (NVENC):** the GPU decodes and encodes, but the decoded frames come back to system memory between the two (that is how the pixel format is converted too), so the same CPU filters run there. This costs some CPU time on a large scale-down.
+- **NVIDIA (NVENC):** when a setting has something to do, deinterlacing, cropping and scaling run on the GPU as well (`bwdif_cuda`, `crop`, `scale_cuda`), and `scale_cuda` also converts the pixel format, so the frames stay on the GPU from decode to encode. 10-bit and HDR video stays 10-bit. A source the GPU cannot decode is decoded on the CPU and its frames are uploaded to the GPU for the same steps. The CPU filters run instead, with the frames back in system memory as before, when this ffmpeg lacks one of those GPU filters, when the video is rotated, when the output is not 8- or 10-bit 4:2:0, or when the encode on the GPU fails (it is then tried once more on the same GPU with the CPU filters, before encoding in software).
 - **Intel (Quick Sync):** when the source decodes on the Intel GPU, deinterlacing, cropping and scaling run on the GPU as well, in the same `vpp_qsv` step that converts the pixel format, so the frames never leave the GPU. When the source decodes on the CPU, the CPU filters run.
 - **VA-API** (named by hand): the CPU filters.
 

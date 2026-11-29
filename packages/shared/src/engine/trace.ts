@@ -30,6 +30,20 @@ const ConvertedStreamSchema = ChangedStreamSchema.extend({
   pixelFormat: z.string().nullable(),
   /** Normalized to this integrated loudness (LUFS) in two passes; absent when not normalized. */
   loudnessLufs: z.number().optional(),
+  /**
+   * A video encode's picture changes (`StreamPlan.videoFilters`): deinterlaced, the part of the
+   * picture kept, and the output size. Absent when the picture is encoded as the source has it,
+   * and in traces written before it existed.
+   */
+  videoFilters: z
+    .object({
+      deinterlace: z.literal(true).optional(),
+      crop: z
+        .object({ width: z.number(), height: z.number(), x: z.number(), y: z.number() })
+        .optional(),
+      scale: z.object({ width: z.number(), height: z.number() }).optional(),
+    })
+    .optional(),
 });
 
 /**

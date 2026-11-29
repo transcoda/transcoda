@@ -143,8 +143,13 @@ export interface Prepared {
   slot: EncodeSlot | null;
   /** Set once a failed GPU encode was rerun on the software encoder (only once per attempt). */
   softwareFallback?: boolean;
-  /** Set once a failed Intel GPU encode was rerun with the source decoded on the CPU (once per attempt). */
+  /**
+   * Set once a failed GPU encode with GPU frames (Intel QSV, NVIDIA CUDA) was rerun on the same
+   * GPU with the picture work on the CPU (once per attempt).
+   */
   cpuDecode?: boolean;
+  /** The filters this ffmpeg has, as prepare saw them: the render's CUDA path needs them. */
+  ffmpegFilters?: readonly string[];
   /**
    * What the measure pass found for each normalized audio track, set before the encode (see
    * measureLoudness); absent before it, and for a plan without one.
@@ -318,6 +323,8 @@ export function renderInputOf(p: Prepared): RenderInput {
     output: p.outputPath,
     coverFiles: p.coverFiles,
     extraInputFiles: p.extraInputFiles,
+    sourceStreams: p.probe.streams,
+    ...(p.ffmpegFilters ? { filters: p.ffmpegFilters } : {}),
     ...(p.cpuDecode ? { gpuDecode: false } : {}),
     ...(p.loudness ? { loudness: p.loudness } : {}),
   };

@@ -74,6 +74,9 @@ export function createRouter() {
       files: libraries.files,
       file: libraries.file,
       stats: libraries.stats,
+      savings: libraries.savings,
+      estimateSavings: libraries.estimateSavings,
+      cancelSavings: libraries.cancelSavings,
     },
     jobs: {
       queue: jobs.queue,

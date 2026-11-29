@@ -46,6 +46,7 @@ export function ffprobeJson(p: ProbeResult): unknown {
       codec_type: s.type,
       codec_name: s.codec,
       ...(s.frameRate ? { avg_frame_rate: `${s.frameRate}/1` } : {}),
+      ...(s.width !== null && s.height !== null ? { width: s.width, height: s.height } : {}),
       disposition: {
         default: s.default ? 1 : 0,
         forced: s.forced ? 1 : 0,

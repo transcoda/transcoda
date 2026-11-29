@@ -1,5 +1,5 @@
 import type { JobDetail, JobProbe } from '@transcoda/contract';
-import { type Conversion, isPicture, parseConversion } from '@transcoda/shared';
+import { type Conversion, isPicture, parseConversion, type TraceChanges } from '@transcoda/shared';
 import { fmtBytes } from '../lib/bytes.ts';
 import { fmtKbps } from '../lib/rate.ts';
 import { languageNameOf } from './plan-text.ts';
@@ -18,6 +18,8 @@ export type BeforeAfterJob = Pick<
   > | null;
   /** A result an Approval step holds: compared before anything is written. */
   approval?: JobDetail['approval'];
+  /** The trace: the picture changes (crop, scale) each video encode planned. */
+  trace?: JobDetail['trace'];
 };
 
 /** Something the output loses against the original: a word to show and why, for screen readers. */
@@ -53,6 +55,7 @@ type Stream = JobProbe['streams'][number];
 type Plan = NonNullable<JobDetail['plan']>;
 type PlanStream = Plan['streams'][number];
 type Kind = 'video' | 'audio' | 'subtitle';
+type VideoFilters = NonNullable<TraceChanges['converted'][number]['videoFilters']>;
 
 const KINDS: readonly Kind[] = ['video', 'audio', 'subtitle'];
 
@@ -192,6 +195,8 @@ type Facts = {
   lossless: boolean;
   language: string | null;
   forced: boolean;
+  /** The picture the encode keeps of the source (a crop of black bars): lost to nobody. */
+  crop: { width: number; height: number } | null;
 };
 
 function factsOf(s: Stream, kbps: number | null): Facts {
@@ -210,7 +215,26 @@ function factsOf(s: Stream, kbps: number | null): Facts {
     lossless: isLossless(s.codec, s.profile),
     language: s.language,
     forced: s.forced,
+    crop: null,
   };
+}
+
+/**
+ * The picture changes each source video stream's last encode planned, by probe index, from the
+ * last attempt's trace (a later encode without them plans none). Empty without a trace, and for
+ * traces from before picture changes were recorded.
+ */
+function pictureChanges(trace: JobDetail['trace'] | undefined): Map<number, VideoFilters | null> {
+  const filters = new Map<number, VideoFilters | null>();
+  if (!trace || trace.length === 0) return filters;
+  const last = Math.max(...trace.map((e) => e.attempt));
+  const entries = trace.filter((e) => e.attempt === last).sort((a, b) => a.seq - b.seq);
+  for (const e of entries) {
+    for (const c of e.changes?.converted ?? []) {
+      if (c.type === 'video') filters.set(c.index, c.videoFilters ?? null);
+    }
+  }
+  return filters;
 }
 
 /** How the plan says a converted track is encoded ("NVENC QP 24"); null for a copy. */
@@ -221,17 +245,24 @@ function encodingOf(c: Conversion | null): string | null {
 }
 
 /** The output track the plan describes: the encode's settings over the source's (a copy keeps them). */
-function plannedFacts(p: PlanStream, src: Stream | null, srcKbps: number | null): Facts {
+function plannedFacts(
+  p: PlanStream,
+  src: Stream | null,
+  srcKbps: number | null,
+  filters: VideoFilters | null,
+): Facts {
   const c = p.action === 'convert' ? parseConversion(p.note, p.type) : null;
   const converted = p.action === 'convert';
   const base = src ? factsOf(src, converted ? null : srcKbps) : null;
+  // The planned picture: the scale, else the crop, else the source's.
+  const size = filters?.scale ?? filters?.crop ?? null;
   return {
     type: p.type as Kind,
     codec: p.codec,
     profile: converted ? null : (base?.profile ?? null),
     encoding: p.type === 'video' ? encodingOf(c) : null,
-    width: base?.width ?? null,
-    height: base?.height ?? null,
+    width: size?.width ?? base?.width ?? null,
+    height: size?.height ?? base?.height ?? null,
     frameRate: base?.frameRate ?? null,
     bitDepth: c?.bitDepth ?? base?.bitDepth ?? null,
     hdr: converted ? null : (base?.hdr ?? null),
@@ -240,8 +271,12 @@ function plannedFacts(p: PlanStream, src: Stream | null, srcKbps: number | null)
     lossless: isLossless(p.codec, converted ? null : (src?.profile ?? null)),
     language: p.language,
     forced: p.forced,
+    crop: cropOf(filters),
   };
 }
+
+const cropOf = (f: VideoFilters | null): Facts['crop'] =>
+  f?.crop ? { width: f.crop.width, height: f.crop.height } : null;
 
 /**
  * The verified output track, with what the plan says of its encode where the probe is silent; a
@@ -252,10 +287,14 @@ function measuredFacts(
   kbps: number | null,
   p: PlanStream | null,
   srcKbps: number | null,
+  filters: VideoFilters | null = null,
 ): Facts {
   const facts = factsOf(s, kbps ?? (p?.action === 'keep' ? srcKbps : null));
   const c = p?.action === 'convert' ? parseConversion(p.note, p.type) : null;
-  if (s.type === 'video') facts.encoding = encodingOf(c);
+  if (s.type === 'video') {
+    facts.encoding = encodingOf(c);
+    facts.crop = cropOf(filters);
+  }
   // An audio encode's target bitrate stands in for the one Matroska does not record.
   if (facts.rate === null && c?.kbps) facts.rate = { kbps: c.kbps, approx: false };
   return facts;
@@ -314,11 +353,16 @@ function describe(f: Facts, was: Facts | null): string[] {
 function lossesOf(was: Facts, now: Facts): Loss[] {
   const losses: Loss[] = [];
   if (now.type === 'video') {
-    if (was.width && was.height && now.width && now.height) {
-      if (now.width < was.width || now.height < was.height) {
+    // A crop (black bars) keeps every pixel of the picture it keeps: only a smaller picture than
+    // the cropped one is downscaled.
+    const kept =
+      now.crop ?? (was.width && was.height ? { width: was.width, height: was.height } : null);
+    if (kept && now.width && now.height) {
+      if (now.width < kept.width || now.height < kept.height) {
+        const from = now.crop ? 'the cropped original' : 'the original';
         losses.push({
           word: 'downscaled',
-          why: `lower resolution than the original (${was.width}×${was.height} → ${now.width}×${now.height})`,
+          why: `lower resolution than ${from} (${kept.width}×${kept.height} → ${now.width}×${now.height})`,
         });
       }
     }
@@ -466,17 +510,21 @@ export function compareJob(job: BeforeAfterJob): Comparison | null {
     );
     const paired = out ? pairOutputs(plan, out, pictureSources) : new Map<PlanStream, Stream>();
     const outKbps = (s: Stream) => (out ? streamKbps(s, out, false) : null);
+    const pictures = pictureChanges(job.trace);
     for (const p of plan.streams) {
       const src = probe.streams.find((s) => s.index === p.index) ?? null;
       if (!KINDS.includes(p.type as Kind) || (src && isPicture(src, probe.streams))) continue;
       const added = p.note === 'added' || p.note.startsWith('added: ');
       const drop = p.action === 'drop';
       const o = paired.get(p);
+      const kbps = src ? (srcKbps.get(src.index) ?? null) : null;
+      // The trace's `converted` speaks for the track that keeps the source, not an added copy.
+      const filters = p.type === 'video' && !added ? (pictures.get(p.index) ?? null) : null;
       const now = drop
         ? null
         : o
-          ? measuredFacts(o, outKbps(o), p, src ? (srcKbps.get(src.index) ?? null) : null)
-          : plannedFacts(p, src, src ? (srcKbps.get(src.index) ?? null) : null);
+          ? measuredFacts(o, outKbps(o), p, kbps, filters)
+          : plannedFacts(p, src, kbps, filters);
       pending.push({
         kind: p.type as Kind,
         src,
@@ -567,6 +615,7 @@ function subtitleFacts(codec: string, language: string | null, forced: boolean):
     lossless: false,
     language,
     forced,
+    crop: null,
   };
 }
 

@@ -305,6 +305,7 @@ export async function runPrepare(
     const ext = /^\.[A-Za-z0-9]{1,8}$/.test(extname(e.path)) ? extname(e.path) : '';
     extraInputFiles.set(n + 1, join(tempDir, `sidecar-${n + 1}${ext}`));
   }
+  const ffmpegFilters = core.capabilitiesOf().filters;
   let args: string[];
   try {
     // Only subtitle files to write: the one ffmpeg run is their extraction, which is what the job
@@ -323,6 +324,8 @@ export async function runPrepare(
             output: outputPath,
             coverFiles,
             extraInputFiles,
+            sourceStreams: probe.streams,
+            filters: ffmpegFilters,
             ...core.renderDevice(),
           }),
         ];
@@ -443,6 +446,7 @@ export async function runPrepare(
     logPath: logPathFor(config, job),
     coverFiles,
     extraInputFiles,
+    ffmpegFilters,
     lastBuildNode,
     runningNode: null,
     args,

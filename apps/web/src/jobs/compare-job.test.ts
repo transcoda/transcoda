@@ -8,6 +8,7 @@ import {
   stream,
   testEncode,
 } from '../testing/fixtures/before-after.ts';
+import { entry, NO_CHANGES } from '../testing/fixtures/trace.ts';
 import { type BeforeAfterJob, compareJob, type Side } from './compare-job.ts';
 
 /** A row as text: label, then each side's items joined as shown, then its loss words. */
@@ -98,6 +99,85 @@ describe('compareJob', () => {
       'lower bit depth',
       'HDR lost',
     ]);
+  });
+
+  describe('a crop of black bars (#361)', () => {
+    type Filters = NonNullable<
+      NonNullable<BeforeAfterJob['trace']>[number]['changes']
+    >['converted'][number]['videoFilters'];
+    /** A 640×360 source encoded by an Encode video step whose trace planned `filters`. */
+    function cropped(filters: Filters, out: { width: number; height: number } | null) {
+      const probe = source();
+      Object.assign(probe.streams[0] ?? {}, { width: 640, height: 360 });
+      const outputProbe = output();
+      if (out) Object.assign(outputProbe.streams[0] ?? {}, out);
+      const converted = {
+        index: 0,
+        type: 'video' as const,
+        codec: 'hevc',
+        language: null,
+        forced: false,
+        from: 'hevc',
+        encoder: 'hevc_nvenc',
+        quality: 24,
+        preset: 'p5',
+        bitrateKbps: null,
+        channels: null,
+        pixelFormat: 'yuv420p',
+        ...(filters ? { videoFilters: filters } : {}),
+      };
+      const trace = [
+        entry(1, 'ev', 'build', 'file', 'encode video', {
+          changes: { ...NO_CHANGES, converted: [converted] },
+        }),
+      ];
+      return { probe, outputProbe: out ? outputProbe : null, trace };
+    }
+    const video = (job: BeforeAfterJob) => compareJob(job)?.rows.find((r) => r.label === 'Video');
+    const crop = { width: 640, height: 280, x: 0, y: 40 };
+
+    it('a cropped-only output is not downscaled', () => {
+      const job = testEncode(cropped({ crop }, { width: 640, height: 280 }));
+      expect(video(job)?.after.items).toContain('640×280');
+      expect(video(job)?.after.losses).toEqual([]);
+    });
+
+    it('a crop then a smaller scale is downscaled, against the cropped size', () => {
+      const job = testEncode(
+        cropped({ crop, scale: { width: 320, height: 140 } }, { width: 320, height: 140 }),
+      );
+      expect(video(job)?.after.losses).toEqual([
+        {
+          word: 'downscaled',
+          why: 'lower resolution than the cropped original (640×280 → 320×140)',
+        },
+      ]);
+    });
+
+    it('a smaller picture without a crop in the trace is still downscaled', () => {
+      const job = testEncode(cropped(undefined, { width: 640, height: 280 }));
+      expect(video(job)?.after.losses.map((l) => l.word)).toEqual(['downscaled']);
+    });
+
+    it('a later attempt speaks for the job: its encode had no crop', () => {
+      const { trace, ...rest } = cropped({ crop }, { width: 640, height: 280 });
+      const retry = cropped(undefined, null).trace.map((e) => ({ ...e, seq: 2, attempt: 2 }));
+      const job = testEncode({ ...rest, trace: [...trace, ...retry] });
+      expect(video(job)?.after.losses.map((l) => l.word)).toEqual(['downscaled']);
+    });
+
+    it('a plan-only dry run shows the planned picture: cropped is not a loss, a scale is', () => {
+      const planned = { testEncode: false, state: 'dry_run' as const };
+      const onlyCrop = testEncode({ ...cropped({ crop }, null), ...planned });
+      expect(video(onlyCrop)?.after.items).toContain('640×280');
+      expect(video(onlyCrop)?.after.losses).toEqual([]);
+      const scaled = testEncode({
+        ...cropped({ scale: { width: 426, height: 240 } }, null),
+        ...planned,
+      });
+      expect(video(scaled)?.after.items).toContain('426×240');
+      expect(video(scaled)?.after.losses.map((l) => l.word)).toEqual(['downscaled']);
+    });
   });
 
   it('a plan-only dry run: After from the plan and the estimate, marked planned; an unknown bitrate is left out, an unknown size says so', () => {

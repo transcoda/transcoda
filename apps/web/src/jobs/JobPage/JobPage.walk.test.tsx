@@ -27,7 +27,16 @@ import { resetCatalogCache } from '../../hooks/use-catalog.ts';
 import { EventsProvider } from '../../hooks/use-events.ts';
 import { fakeEventSource } from '../../testing/fake-event-stream.ts';
 import { nodesFixture } from '../../testing/fixtures/catalog.ts';
-import { jobDetail, SUB_ID, SUB_VERSION, traceSub } from '../../testing/fixtures/trace.ts';
+import {
+  ELSE_PATH,
+  ELSE_TRACE,
+  entry,
+  jobDetail,
+  NO_CHANGES,
+  SUB_ID,
+  SUB_VERSION,
+  traceSub,
+} from '../../testing/fixtures/trace.ts';
 import { renderAt } from '../../testing/render.tsx';
 import { JobPage } from './JobPage.tsx';
 
@@ -140,5 +149,38 @@ describe('JobPage: stepping through the path', () => {
     expect(within(panel).getByText('Step 7 of 9')).toBeTruthy();
     expect(nodeHeading()).toContain('Cover and attachments');
     expect(within(detail()).getByText('From Run sub-workflow · File')).toBeTruthy();
+  });
+
+  it('an Encode video that changes the picture says what it makes under Output (#330)', async () => {
+    const converted = {
+      index: 0,
+      type: 'video' as const,
+      codec: 'hevc',
+      language: null,
+      forced: false,
+      from: 'h264',
+      encoder: 'libx265',
+      quality: 24,
+      preset: null,
+      bitrateKbps: null,
+      channels: null,
+      pixelFormat: 'yuv420p',
+      videoFilters: { deinterlace: true as const, scale: { width: 1280, height: 720 } },
+    };
+    const trace = ELSE_TRACE.map((e) =>
+      e.nodeId === 'ev'
+        ? entry(e.seq, 'ev', 'build', 'file', e.reason, {
+            changes: { ...NO_CHANGES, converted: [converted] },
+          })
+        : e,
+    );
+    mocks.jobs.get.mockResolvedValue(jobDetail({ state: 'done', path: ELSE_PATH, trace }));
+    const panel = await open();
+    const next = within(panel).getByRole('button', { name: 'Next' });
+    for (let i = 0; i < 3; i++) fireEvent.click(next);
+    expect(nodeHeading()).toContain('Encode video');
+    expect(
+      within(detail()).getByText('After: HEVC 8-bit, 720p, libx265, CRF 24, deinterlaced'),
+    ).toBeTruthy();
   });
 });

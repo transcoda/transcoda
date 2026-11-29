@@ -210,12 +210,12 @@ export async function encode(
         if (job.encodedOn !== null) core.update(job, ctl, { encodedOn: null });
         return { kind: 'requeue', reason, failedGpus: failed };
       }
-      // The Intel GPU decoded the source into GPU frames and gave up (a 4:2:2 source, which its
-      // decoder cannot take): the same GPU once more with the source decoded on the CPU, before
-      // a full software encode.
+      // The GPU kept the frames on the GPU and gave up (Intel: a 4:2:2 source, which its decoder
+      // cannot take; NVIDIA: a CUDA filter that refused the frames): the same GPU once more with
+      // the picture work on the CPU, before a full software encode.
       const device = slot?.device;
       if (
-        device?.kind === 'qsv' &&
+        (device?.kind === 'qsv' || device?.kind === 'cuda') &&
         !p.cpuDecode &&
         !gpuStalled &&
         p.args.includes('-hwaccel_output_format')
@@ -229,7 +229,9 @@ export async function encode(
           core.renderWarn(
             job,
             p,
-            `the Intel GPU encode failed (${cause ?? why}); retried with the source decoded on the CPU`,
+            device.kind === 'qsv'
+              ? `the Intel GPU encode failed (${cause ?? why}); retried with the source decoded on the CPU`
+              : `the NVIDIA GPU encode failed (${cause ?? why}); retried with the picture changes on the CPU`,
           );
           core.deps.log.warn({
             msg: 'GPU decode failed, retrying with CPU decoding',

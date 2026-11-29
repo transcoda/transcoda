@@ -122,3 +122,97 @@
     width: 30%;
   }
 }
+
+/* ---------- Likely savings (an estimate, on the stats page) ---------- */
+.stats-savings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+}
+/* The workflow and the button on one line where they fit; the button sits on the field's base. */
+.savings-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-3);
+}
+.savings-workflow {
+  flex: 0 1 420px;
+  min-width: 0;
+}
+.savings-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.savings-progress-bar {
+  max-width: 420px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--line);
+  overflow: hidden;
+}
+.savings-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.savings-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.savings-figure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+/* The range is the figure: as large as the lead stat tile's, in the accent like "Saved". */
+.savings-range {
+  font-size: var(--fs-h1);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+}
+.savings-none {
+  margin: 0;
+  max-width: 70ch;
+  font-size: var(--fs-body);
+}
+.savings-result .stats-note {
+  max-width: 70ch;
+}
+.savings-counts {
+  max-width: 640px;
+}
+.savings-reasons {
+  margin: 0;
+  padding-left: var(--sp-5);
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+.savings-class,
+.savings-settings {
+  display: block;
+}
+.savings-settings {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  color: var(--muted);
+}
+.savings-classes .stats-num {
+  white-space: normal;
+}
+
+@media (max-width: 639px) {
+  .stats-savings {
+    padding: var(--sp-3);
+  }
+  /* A phone keeps the kind, its output size and the saving; the counts behind them hide. */
+  .savings-classes .savings-wide {
+    display: none;
+  }
+}

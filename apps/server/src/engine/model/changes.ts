@@ -56,6 +56,20 @@ function converted(model: BuildModel, s: StreamPlan, from: string): Converted {
     channels: s.channels,
     pixelFormat: s.pixelFormat,
     ...(s.loudness === undefined ? {} : { loudnessLufs: s.loudness.integrated }),
+    ...pictureOf(s),
+  };
+}
+
+/** The stream's picture changes for the trace, only those it has; {} for none. */
+function pictureOf(s: StreamPlan): Pick<Converted, 'videoFilters'> {
+  const f = s.videoFilters;
+  if (!f || (!f.deinterlace && !f.crop && !f.scale)) return {};
+  return {
+    videoFilters: {
+      ...(f.deinterlace ? { deinterlace: true as const } : {}),
+      ...(f.crop ? { crop: { ...f.crop } } : {}),
+      ...(f.scale ? { scale: { ...f.scale } } : {}),
+    },
   };
 }
 

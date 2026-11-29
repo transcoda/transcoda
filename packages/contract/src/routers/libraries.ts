@@ -22,6 +22,11 @@ import {
   LibraryTitlesInputSchema,
   LibraryTitlesOutputSchema,
 } from '../schemas/library-files.ts';
+import {
+  LibrarySavingsOutputSchema,
+  LibrarySavingsStartInputSchema,
+  SavingsEstimateSchema,
+} from '../schemas/library-savings.ts';
 
 const tags = ['libraries'];
 
@@ -119,4 +124,35 @@ export const libraries = {
     .errors({ ...authedErrors, ...pickErrors('NOT_FOUND') })
     .input(LibraryIdInputSchema)
     .output(LibraryStatsOutputSchema),
+  savings: oc
+    .route({
+      method: 'GET',
+      path: '/libraries/{id}/savings',
+      tags,
+      summary: 'Get the likely-savings estimate of a library, and the workflows it can be made for',
+    })
+    .errors({ ...authedErrors, ...pickErrors('NOT_FOUND') })
+    .input(LibraryIdInputSchema)
+    .output(LibrarySavingsOutputSchema),
+  estimateSavings: oc
+    .route({
+      method: 'POST',
+      path: '/libraries/{id}/savings',
+      tags,
+      summary:
+        'Start estimating the space a workflow would save on a library (in the background; replaces a running estimate)',
+    })
+    .errors({ ...mutationErrors, ...pickErrors('NOT_FOUND', 'WORKFLOW_INVALID') })
+    .input(LibrarySavingsStartInputSchema)
+    .output(SavingsEstimateSchema),
+  cancelSavings: oc
+    .route({
+      method: 'POST',
+      path: '/libraries/{id}/savings/cancel',
+      tags,
+      summary: 'Stop the running likely-savings estimate of a library',
+    })
+    .errors({ ...mutationErrors, ...pickErrors('NOT_FOUND') })
+    .input(LibraryIdInputSchema)
+    .output(OkOutputSchema),
 };
