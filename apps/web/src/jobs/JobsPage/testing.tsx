@@ -132,6 +132,7 @@ export const HISTORY = {
     savedBytes: Math.round((saved as number) * GB),
     replaced: replaced as number,
     kept: kept as number,
+    subtitlesWritten: 0,
     seconds: (hours as number) * 3600,
   })),
   allTime: { savedBytes: 556 * GB, files: 642, since: '2026-10-18T00:08:41.000Z' },

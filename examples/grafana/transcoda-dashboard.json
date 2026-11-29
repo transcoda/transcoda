@@ -281,7 +281,7 @@
       "id": 10,
       "type": "timeseries",
       "title": "Jobs finished per hour",
-      "description": "By outcome: done (replaced), kept original, nothing to do, failed, cancelled and the rest.",
+      "description": "By outcome: done (replaced), subtitles written, kept original, nothing to do, failed, cancelled and the rest.",
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
       "interval": "1h",

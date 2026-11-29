@@ -81,6 +81,13 @@ export function findPriorRun(
 export const SIDECARS_ONLY_SQL = (alias: string) =>
   `coalesce(json_extract(${alias}.plan, '$.sidecarsOnly'), 0)`;
 
+/**
+ * SQL condition: the result `alias` is of a job that only wrote subtitle files. Spelled as the term
+ * of migration 29's partial index, so a count of these results reads only the matching rows.
+ */
+export const SIDECARS_ONLY_MATCH_SQL = (alias: string) =>
+  `json_extract(${alias}.plan, '$.sidecarsOnly') = 1`;
+
 /** Outcomes that count as "already processed" for the Already processed node (not `failed`). */
 const PROCESSED_SQL = ['done', 'nothing_to_do', 'kept_original'].map((s) => `'${s}'`).join(',');
 

@@ -2,6 +2,7 @@
 // now, and the measured results its ratios come from. Nothing here reads a file from disk.
 import { probeSummarySql } from '../migrations/0025_probe_summary.ts';
 import type { Database } from '../open.ts';
+import { SIDECARS_ONLY_SQL } from './jobs/jobs.ts';
 import { replacedSql } from './library-files.ts';
 
 /**
@@ -85,7 +86,8 @@ export interface MeasuredResult {
  * The newest `limit` results whose encode was measured, from any workflow and library: a real
  * run that replaced (`done`) or kept the original after encoding (a size gate or a rejected
  * approval: the output was measured all the same), and test-encode dry runs. A `done` result that
- * wrote the track changes only is left out: its size is not the encode's. Results without a
+ * wrote the track changes only is left out: its size is not the encode's. So is a job that only
+ * wrote subtitle files: it kept the video, and its command is the extraction. Results without a
  * source probe or a command cannot be put in a class and are left out too.
  */
 export function listMeasuredResults(db: Database, limit: number): MeasuredResult[] {
@@ -97,6 +99,7 @@ export function listMeasuredResults(db: Database, limit: number): MeasuredResult
          AND j.probe IS NOT NULL
          AND (r.outcome IN ('done', 'kept_original') OR (r.outcome = 'dry_run' AND j.test_encode = 1))
          AND NOT (r.outcome = 'done' AND COALESCE(j.reason, '') LIKE 'saved only %')
+         AND ${SIDECARS_ONLY_SQL('r')} = 0
        ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?`,
     )
     .all(limit) as {

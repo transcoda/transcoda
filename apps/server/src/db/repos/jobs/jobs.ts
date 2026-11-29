@@ -37,15 +37,22 @@ export {
   countDependsOnSize,
   countJobsByState,
   countProblems,
+  countSidecarsOnly,
   DEPENDS_ON_SIZE_SQL,
   findJobListRow,
   listJobListRows,
   listJobs,
 } from './list.ts';
 export type { ProcessedResult } from './prior-runs.ts';
-export { alreadyProcessedReason, findPriorRun, findProcessedResult } from './prior-runs.ts';
+export {
+  alreadyProcessedReason,
+  findPriorRun,
+  findProcessedResult,
+  SIDECARS_ONLY_MATCH_SQL,
+  SIDECARS_ONLY_SQL,
+} from './prior-runs.ts';
 export type { JobResultRow } from './results.ts';
-export { findJobResult, insertJobResult, recentRatios } from './results.ts';
+export { findJobResult, insertJobResult, isSidecarsOnlyResult, recentRatios } from './results.ts';
 export type {
   JobPatch,
   JobProgress,

@@ -60,14 +60,14 @@ All sizes are bytes (Grafana's `decbytes` unit shows them in SI units, 1 GB = 1,
 | `transcoda_queue_paused` | gauge |  | 1 while the whole queue is paused, else 0. |
 | `transcoda_jobs` | gauge | `library`, `state`, `lane` | Jobs not finished yet. `state`: `queued`, `probing`, `deciding`, `building`, `encoding`, `verifying`, `replacing`. `lane`: `encode`, `quick`, or empty before a job has one. Only combinations with at least one job are listed. |
 | `transcoda_jobs_paused` | gauge | `library` | Unfinished jobs paused one by one. |
-| `transcoda_jobs_finished` | gauge | `library`, `outcome` | Finished jobs, all time. `outcome`: `done` (replaced), `kept_original`, `nothing_to_do`, `failed`, `cancelled`, `dry_run`, `skipped`, `already_processed`. |
+| `transcoda_jobs_finished` | gauge | `library`, `outcome` | Finished jobs, all time. `outcome`: `done` (replaced), `subtitles_written` (only subtitle files written next to the video, which was kept as it is), `kept_original`, `nothing_to_do`, `failed`, `cancelled`, `dry_run`, `skipped`, `already_processed`. |
 | `transcoda_jobs_failed` | gauge | `library`, `reason` | Jobs whose final state is failed, by failure code (see [Failure codes](#failure-codes)). Sums to the `failed` row of `transcoda_jobs_finished`. Retry failed takes jobs back out, so the count can go down and `delta()` is a net change. Every code is listed for every library, 0 included; `unknown` only when it has jobs. |
 | `transcoda_job_retries` | gauge | `library` | Attempts beyond the first, summed over all jobs. |
-| `transcoda_source_bytes` | gauge | `library` | Size of the originals of replaced files, restored ones left out. |
+| `transcoda_source_bytes` | gauge | `library` | Size of the originals of replaced files, restored ones left out (a job that only wrote subtitle files replaced nothing). |
 | `transcoda_output_bytes` | gauge | `library` | Size of their replacements. |
 | `transcoda_saved_bytes` | gauge | `library` | Source minus output: the space saved. Matches "Saved all time" on the Jobs page. |
 | `transcoda_processed_media_seconds` | gauge | `library` | Duration of the videos encoded, replaced or kept original. |
-| `transcoda_job_duration_seconds` | histogram | `lane`, `outcome` | Start to finish of the jobs finished since the server started. Buckets from 10 seconds to 8 hours. |
+| `transcoda_job_duration_seconds` | histogram | `lane`, `outcome` | Start to finish of the jobs finished since the server started, with the same `outcome` values as `transcoda_jobs_finished`. Buckets from 10 seconds to 8 hours. |
 | `transcoda_job_media_seconds_total` | counter | `lane`, `outcome` | Video duration of the same jobs as `transcoda_job_duration_seconds` (0 for a job never probed), so the two divide into an encode speed. |
 | `transcoda_encoder_busy` | gauge | `encoder` | 1 while the encode slot runs a job. `encoder` is the slot: `encode` with one encoder, a GPU id (`nvidia:0`, `intel:…`) with several. |
 | `transcoda_encoder_busy_seconds_total` | counter | `encoder` | Seconds the encode slot ran a job since the server started. |

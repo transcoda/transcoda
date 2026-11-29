@@ -27,7 +27,10 @@ export function useJobsHistory(): JobHistoryOutput | undefined {
   return history.data;
 }
 
-/** "Saved all time": every replaced file, with the day the first job finished on the server. */
+/**
+ * "Saved all time": every replaced file (not the jobs that only wrote subtitle files), with the day
+ * the first job finished on the server.
+ */
 export function AllTimeTile({ history }: { history: JobHistoryOutput | undefined }) {
   const all = history?.allTime;
   const since =
@@ -90,18 +93,37 @@ function HistoryCard({
 
 /** The kept series is neutral grey: "Kept original" is no change (convention 7). */
 const KEPT_COLOR = 'var(--faint)';
+/** Subtitle files written next to a kept video: a change, but not a replace. */
+const SUBTITLES_COLOR = 'var(--st-kept)';
 
 /**
  * One row of four half-height cards: "Last 7 days" (data saved, files done, hours of video
  * processed) and the encoder's last hour, always shown ("idle" over a flat line when idle). Before
- * the history loads, its three cards show a dash.
+ * the history loads, its three cards show a dash. Files done counts replaced and kept originals,
+ * and the jobs that only wrote subtitle files apart, as a third part only in a week that has them.
  */
 export function JobsHistory({ history }: { history: JobHistoryOutput | undefined }) {
   const d = history?.days ?? [];
   const sum = (f: (day: (typeof d)[number]) => number) => d.reduce((s, day) => s + f(day), 0);
   const replaced = sum((x) => x.replaced);
   const kept = sum((x) => x.kept);
+  const subtitles = sum((x) => x.subtitlesWritten);
   const dash = history ? null : '—';
+  const doneParts = [
+    { name: 'replaced', legend: 'replaced', color: 'var(--st-replaced)', of: 'replaced' as const },
+    { name: 'kept original', legend: 'kept', color: KEPT_COLOR, of: 'kept' as const },
+    ...(subtitles > 0
+      ? [
+          {
+            name: 'subtitles written',
+            legend: 'subtitles',
+            color: SUBTITLES_COLOR,
+            of: 'subtitlesWritten' as const,
+          },
+        ]
+      : []),
+  ];
+  const doneTotals = { replaced, kept, subtitlesWritten: subtitles };
   return (
     <section className="jobs-history" aria-labelledby="jobs-history-title">
       <h2 id="jobs-history-title" className="sr-only">
@@ -123,25 +145,23 @@ export function JobsHistory({ history }: { history: JobHistoryOutput | undefined
             />
           ) : null}
         </HistoryCard>
-        <HistoryCard title="Files done" total={dash ?? num.format(replaced + kept)}>
+        <HistoryCard title="Files done" total={dash ?? num.format(replaced + kept + subtitles)}>
           {history ? (
             <>
               <WeekBars
                 label="Files done"
-                days={d.map((x) => ({ date: x.date, values: [x.replaced, x.kept] }))}
-                colors={['var(--st-replaced)', KEPT_COLOR]}
-                parts={['replaced', 'kept original']}
+                days={d.map((x) => ({ date: x.date, values: doneParts.map((p) => x[p.of]) }))}
+                colors={doneParts.map((p) => p.color)}
+                parts={doneParts.map((p) => p.name)}
                 format={(v) => num.format(v)}
               />
               <div className="history-legend">
-                <span>
-                  <i style={{ background: 'var(--st-replaced)' }} />
-                  {`${num.format(replaced)} replaced`}
-                </span>
-                <span>
-                  <i style={{ background: KEPT_COLOR }} />
-                  {`${num.format(kept)} kept`}
-                </span>
+                {doneParts.map((p) => (
+                  <span key={p.of}>
+                    <i style={{ background: p.color }} />
+                    {`${num.format(doneTotals[p.of])} ${p.legend}`}
+                  </span>
+                ))}
               </div>
             </>
           ) : null}
