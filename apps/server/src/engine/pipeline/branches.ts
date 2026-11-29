@@ -171,9 +171,18 @@ async function runNoWriteSteps(
     problems: [],
   };
   let lastRank = -1;
-  // The first Waiting run put every step on the walk: the ones a stop comes before say so.
+  // The first Waiting run put every step on the walk: the ones a stop comes before say so. A node
+  // with several actions that started one of them ran, and each node is said once.
   const notRun = (from: number) => {
-    if (side.approval && !side.approval.reminder) traceNotRun(core, job, ctl, actions.slice(from));
+    if (!side.approval || side.approval.reminder) return;
+    const seen = new Set(actions.slice(0, from).map(nodeKey));
+    const skipped = actions.slice(from).filter((a) => {
+      const key = nodeKey(a);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    traceNotRun(core, job, ctl, skipped);
   };
   for (const [i, action] of actions.entries()) {
     // A result that waits sends nothing more once the job is stopped: nothing is decided yet.
@@ -225,6 +234,12 @@ async function runNoWriteSteps(
   if (owner) owner.runningNode = null;
   // A required plugin step's failure is a problem on a written job; here it is a warning.
   return [...out, ...kept.problems];
+}
+
+/** An action's node as one key (`<path>#<node>`); '' for an action without a node. */
+function nodeKey(action: EngineFinishAction): string {
+  const at = actionNode(action);
+  return at ? `${at.workflowPath.join('/')}#${at.nodeId}` : '';
 }
 
 /**
