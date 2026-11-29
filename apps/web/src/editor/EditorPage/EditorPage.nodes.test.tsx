@@ -4,6 +4,12 @@ import type { WorkflowGraph } from '@transcoda/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Route } from 'wouter';
 import { chainMainReplace, otterFinchMain, otterFinchSub } from '../../testing/fixtures/graphs.ts';
+import {
+  findListboxButton,
+  listboxButton,
+  listboxValue,
+  pickListboxOption,
+} from '../../testing/listbox.ts';
 import { renderAt } from '../../testing/render.tsx';
 
 const mocks = vi.hoisted(() => ({
@@ -129,13 +135,45 @@ describe('EditorPage on-node settings, groups and bypass (Task 14)', () => {
     );
     await loadedEditor();
     const card = within(screen.getByRole('group', { name: /Action Set default track/ }));
-    const select = card.getByRole('combobox', { name: 'Default audio' }) as HTMLSelectElement;
-    expect(select.value).toBe('en');
-    fireEvent.change(select, { target: { value: 'fr' } });
+    const cardEl = screen.getByRole('group', { name: /Action Set default track/ });
+    const select = listboxButton('Default audio', cardEl);
+    expect(listboxValue(select)).toBe('English');
+    pickListboxOption(select, 'French');
     expect(pill().textContent).toBe('v3 · Not active · unsaved changes');
-    expect((card.getByRole('combobox', { name: 'Default audio' }) as HTMLSelectElement).value).toBe(
-      'fr',
+    expect(listboxValue(listboxButton('Default audio', cardEl))).toBe('French');
+    expect(card.getByText('Set default track')).toBeTruthy();
+  });
+
+  it("keys in the card's open list stay in the list: Delete removes nothing, Escape closes it", async () => {
+    const g = chainMainReplace();
+    mocks.get.mockResolvedValue(
+      detail({
+        ...g,
+        nodes: [
+          ...g.nodes,
+          {
+            id: 'sdt',
+            type: 'core:set-default-track',
+            typeVersion: 1,
+            settings: { audioLanguages: ['en', 'de'], subtitleLanguages: [] },
+            position: { x: 280, y: 300 },
+          },
+        ],
+      }),
     );
+    const { container } = await loadedEditor();
+    fireEvent.click(flowNode(container, 'sdt'));
+    const cardEl = screen.getByRole('group', { name: /Action Set default track/ });
+    const select = listboxButton('Default audio', cardEl);
+    select.focus();
+    fireEvent.keyDown(select, { key: 'ArrowDown' });
+    const list = screen.getByRole('listbox', { name: 'Default audio' });
+    fireEvent.keyDown(list, { key: 'Delete' });
+    fireEvent.keyDown(list, { key: 'Backspace' });
+    expect(flowNode(container, 'sdt')).toBeTruthy();
+    fireEvent.keyDown(list, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(select);
   });
 
   it('clicking the "Keep languages" summary selects the node and focuses its field', async () => {
@@ -335,10 +373,8 @@ describe('EditorPage on-node settings, groups and bypass (Task 14)', () => {
       await waitFor(() => expect(flowNode(container, 'run-a')).toBeTruthy());
       fireEvent.click(flowNode(container, 'run-a'));
       const inspector = screen.getByRole('complementary', { name: 'Inspector' });
-      const pick = (await within(inspector).findByRole('combobox', {
-        name: 'Sub-workflow',
-      })) as HTMLSelectElement;
-      expect(pick.value).toBe('sub-lang');
+      const pick = await findListboxButton('Sub-workflow', inspector);
+      expect(listboxValue(pick)).toBe('Language cleanup');
       expect(within(inspector).getByText('v1 pinned · v2 available')).toBeTruthy();
       expect(mocks.get).toHaveBeenCalledWith({ id: 'sub-lang', version: 1 });
       // The stored override is not in the (empty) child settings any more.

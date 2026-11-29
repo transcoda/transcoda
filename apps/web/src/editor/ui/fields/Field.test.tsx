@@ -1,6 +1,13 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { JsonValue } from '@transcoda/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  listboxButton,
+  listboxOptions,
+  listboxSelected,
+  listboxValue,
+  pickListboxOption,
+} from '../../../testing/listbox.ts';
 import { type FieldDef, fieldsFor } from '../../model/schema-fields.ts';
 import { LanguagePicker } from '../LanguagePicker.tsx';
 import { defaultText, type FieldProps } from './Field.tsx';
@@ -247,9 +254,10 @@ describe('field controls', () => {
     cleanup();
 
     const s = renderField({ def: defOf('preset'), value: 'slow' });
-    const select = screen.getByRole('combobox', { name: 'Encoder preset' });
-    expect(select).toHaveProperty('value', 'slow');
-    fireEvent.change(select, { target: { value: 'fast' } });
+    const select = listboxButton('Encoder preset');
+    expect(select.getAttribute('aria-haspopup')).toBe('listbox');
+    expect(listboxValue(select)).toBe('slow');
+    pickListboxOption(select, 'fast');
     expect(s.onChange).toHaveBeenLastCalledWith('fast');
   });
 
@@ -403,7 +411,7 @@ describe('field controls', () => {
       def: { ...def, spec: { kind: 'enum', options: ['already_target_codec'], control: 'select' } },
       value: 'already_target_codec',
     });
-    expect(screen.getByRole('option', { name: 'Already target codec' })).toBeTruthy();
+    expect(listboxOptions(listboxButton('HTTP method'))).toEqual(['Already target codec']);
     expect(select.onChange).not.toHaveBeenCalled();
     cleanup();
     renderField({
@@ -429,7 +437,9 @@ describe('field controls', () => {
       def: { ...def, spec: { kind: 'enum', options: ['hevc', 'h264'], control: 'select' } },
       value: 'bogus',
     });
-    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('');
+    const select = listboxButton('HTTP method');
+    expect(listboxValue(select)).toBe('—');
+    expect(listboxSelected(select)).toBeNull();
   });
 
   it('a stored default reads like an unset one: "Default: …" and no Clear', () => {

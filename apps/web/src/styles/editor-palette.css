@@ -117,6 +117,15 @@
   gap: var(--sp-2);
 }
 
+.palette-item-title {
+  overflow-wrap: anywhere;
+}
+
+/* A hyphenated word in a title stays on one line (`keepHyphenatedWords`). */
+.palette-word {
+  white-space: nowrap;
+}
+
 .palette-item-line > .icon {
   color: var(--item-icon, var(--muted));
 }

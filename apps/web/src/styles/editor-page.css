@@ -334,6 +334,13 @@
   .editor-body {
     grid-template-columns: 200px minmax(0, 1fr) 280px;
   }
+
+  /* The narrow palette keeps 8 px at its sides, so "Search nodes" stays whole next to the "/"
+     hint and a scrollbar that takes room (Windows, Linux, macOS set to always show them). */
+  .editor-body > .palette {
+    padding-right: var(--sp-2);
+    padding-left: var(--sp-2);
+  }
 }
 
 /* Below 1024 px the editor only looks (it is desktop-only): the canvas takes the whole width, the

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     settingsTest: vi.fn(),
     testMapping: vi.fn(),
   },
+  libraries: { list: vi.fn(), create: vi.fn() },
 }));
 vi.mock('../../api/client.ts', async () => {
   const orpc = await import('@orpc/client');
@@ -135,6 +136,35 @@ describe('IntegrationSettings', () => {
       name: 'service',
       settings: { url: 'https://other.test', pathMappings: [], insecureTls: false },
     });
+  });
+
+  it('a folder the test found outside every library offers to create one, then tests again (#247)', async () => {
+    mocks.libraries.list.mockResolvedValue({ libraries: [], clock: null, notices: [] });
+    mocks.libraries.create.mockResolvedValue({ id: 4, name: 'Films', path: '/media/films' });
+    mocks.plugins.settingsTest.mockResolvedValueOnce({
+      ok: true,
+      message: 'Connected to Service',
+      warnings: [
+        'root folder /films maps to /media/films, but /media/films is not inside any library',
+      ],
+      notInLibrary: ['/media/films'],
+    });
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection for service' }));
+    // The plain text stays, with the next step under it.
+    const warning = await screen.findByText(/\/media\/films is not inside any library/);
+    const create = screen.getByRole('button', { name: 'Create a library for /media/films' });
+    expect(warning.closest('[role="status"]')?.contains(create)).toBe(false);
+
+    fireEvent.click(create);
+    const dialog = within(await screen.findByRole('dialog', { name: 'New library' }));
+    expect((dialog.getByLabelText(/^Path/) as HTMLInputElement).value).toBe('/media/films');
+    fireEvent.change(dialog.getByLabelText(/^Name/), { target: { value: 'Films' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Create library' }));
+    await waitFor(() => expect(mocks.plugins.settingsTest).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /Create a library/ })).toBeNull(),
+    );
   });
 
   it("a failed test shows its message; the server's field issues land under the field", async () => {

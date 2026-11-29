@@ -27,6 +27,7 @@ export function job(overrides: Partial<Job> = {}): Job {
     failedGpus: [],
     priority: 0,
     heldByRunHours: null,
+    heldForApprovalRoom: null,
     approval: null,
     dryRun: false,
     testEncode: false,

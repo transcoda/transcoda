@@ -25,6 +25,7 @@ import { jobApprovals } from './0023_job_approvals.ts';
 import { seenVersion } from './0024_seen_version.ts';
 import { probeSummary } from './0025_probe_summary.ts';
 import { approvalResume } from './0026_approval_resume.ts';
+import { approvalRoom } from './0027_approval_room.ts';
 
 export const migrations: Migration[] = [
   initial,
@@ -53,4 +54,5 @@ export const migrations: Migration[] = [
   seenVersion,
   probeSummary,
   approvalResume,
+  approvalRoom,
 ];

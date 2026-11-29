@@ -9,6 +9,7 @@ import { useEffect, useId, useMemo, useRef } from 'react';
 import { api } from '../../api/client.ts';
 import { describeError } from '../../api/errors.ts';
 import { Icon } from '../../components/Icon.tsx';
+import { ListboxSelect } from '../../components/ListboxSelect.tsx';
 import { Loading } from '../../components/Loading.tsx';
 import { useAsync } from '../../hooks/use-async.ts';
 import { GuardedLink } from '../../lib/navigation.tsx';
@@ -57,7 +58,7 @@ export function RunSubworkflowInspector({
   focusField?: string | null;
 }) {
   const pickerId = useId();
-  const pickerRef = useRef<HTMLSelectElement>(null);
+  const pickerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (focusField === 'subworkflowId' || focusField === 'version') pickerRef.current?.focus();
   }, [focusField]);
@@ -125,35 +126,32 @@ export function RunSubworkflowInspector({
     <div className="node-form run-inspector">
       <div className={pickerIssue ? 'tc-field has-issue' : 'tc-field'} data-field="subworkflowId">
         <div className="tc-field-head">
-          <label htmlFor={pickerId} className="tc-field-label">
+          <span id={pickerId} className="tc-field-label">
             Sub-workflow
-          </label>
+          </span>
         </div>
-        <select
-          id={pickerId}
+        <ListboxSelect
           ref={pickerRef}
-          className="input tc-input"
+          label="Sub-workflow"
+          labelledBy={pickerId}
+          variant="field"
           value={subworkflowId ?? ''}
+          placeholder="Choose a sub-workflow"
+          options={[
+            ...(subworkflowId !== undefined && !options.some((w) => w.id === subworkflowId)
+              ? [
+                  {
+                    value: subworkflowId,
+                    label: missing ? `${subworkflowId} (no longer exists)` : subworkflowId,
+                  },
+                ]
+              : []),
+            ...options.map((w) => ({ value: w.id, label: w.name })),
+          ]}
           disabled={readOnly}
-          aria-invalid={pickerIssue ? true : undefined}
-          onChange={(e) => pick(e.target.value)}
-        >
-          {subworkflowId === undefined && (
-            <option value="" disabled>
-              Choose a sub-workflow
-            </option>
-          )}
-          {subworkflowId !== undefined && !options.some((w) => w.id === subworkflowId) && (
-            <option value={subworkflowId}>
-              {missing ? `${subworkflowId} (no longer exists)` : subworkflowId}
-            </option>
-          )}
-          {options.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.name}
-            </option>
-          ))}
-        </select>
+          invalid={pickerIssue !== undefined}
+          onChange={pick}
+        />
         {pickerIssue && (
           <p className="tc-field-issue">
             <Icon name="alert" size={14} round />

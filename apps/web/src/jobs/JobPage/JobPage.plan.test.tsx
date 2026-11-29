@@ -82,6 +82,7 @@ function job(over: Partial<JobDetail> = {}): JobDetail {
     failedGpus: [],
     priority: 0,
     heldByRunHours: null,
+    heldForApprovalRoom: null,
     approval: null,
     dryRun: true,
     testEncode: false,
