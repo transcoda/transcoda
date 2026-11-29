@@ -44,7 +44,7 @@ You need maintainer rights. Every step except the tag runs through a normal pull
 
 1. **Check the milestone.** Move anything still open to the next milestone.
 2. **Update the README screenshots:** run `pnpm screenshots` (Docker), look at each changed image in `docs/images/`, and commit the changed ones in a pull request ([testing.md](dev/testing.md#readme-screenshots)).
-3. **For a minor or major release, write the highlights** (optional): a few paragraphs and screenshots in `.changes/highlights.md` and `.changes/images/`, added in the release pull request or earlier. They open the release notes on GitHub. How to write them is in [`.changes/README.md`](../.changes/README.md#highlights-for-a-minor-or-major-release).
+3. **For a minor or major release, write the highlights** (optional): a few paragraphs and screenshots in `.changes/highlights.md` and `.changes/images/`, added in the release pull request or earlier. They open the release notes on GitHub. How to write them is in [`.changes/README.md`](../.changes/README.md#highlights-for-a-minor-or-major-release). `pnpm screenshots --highlights` also takes the release's highlight screenshots into `.changes/images/` (`highlights()` in `scripts/screenshots/take.ts`; replace its shots for each release).
 4. **Make the release branch** from an up-to-date `main`. Any branch name works except `release/*` (the `main` ruleset covers `release/*` too, so a new one can't be pushed); the release is tagged on `main` after the merge, so the name doesn't matter:
 
    ```sh
