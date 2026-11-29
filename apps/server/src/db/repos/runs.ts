@@ -1,4 +1,11 @@
-import { ACTIVE_JOB_STATES, type JobState, RUN_OUTCOME_KEYS } from '@transcoda/shared';
+import { basename } from 'node:path';
+import {
+  ACTIVE_JOB_STATES,
+  type JobPlan,
+  type JobState,
+  planSummary,
+  RUN_OUTCOME_KEYS,
+} from '@transcoda/shared';
 import type { Database } from '../open.ts';
 import { DEPENDS_ON_SIZE_SQL, SIDECARS_ONLY_MATCH_SQL, SIDECARS_ONLY_SQL } from './jobs/jobs.ts';
 
@@ -155,4 +162,71 @@ export function runCounts(db: Database, runId: string): RunCounts {
       .get(runId) as { n: number }
   ).n;
   return counts;
+}
+
+/** One file of a run, as the run page lists it. */
+export interface RunFile {
+  jobId: string;
+  fileName: string;
+  filePath: string;
+  state: JobState;
+  reason: string | null;
+  beforeBytes: number | null;
+  afterBytes: number | null;
+  replacedTo: 'recycle' | 'deleted' | null;
+  workflowVersion: number;
+  /** Dry runs only: the estimated output size; null for a real run or a row without one. */
+  estimatedBytes: number | null;
+  /** Dry runs only: what the plan would do, in one line; null without a stored plan. */
+  planSummary: string | null;
+  /** A plan-only dry run decided by its size gate after encoding (#41); null otherwise. */
+  dependsOnSize: { minSavingPercent: number } | null;
+  /** The job itself is paused (a final job never is); the queue's own pause is not included. */
+  paused: boolean;
+  /**
+   * A `done` or `dry_run` job wrote (or would write) subtitle files alone and kept the video as it
+   * is (its plan's `sidecarsOnly`, as `RunCounts.sidecarsOnly` counts them).
+   */
+  sidecarsOnly: boolean;
+}
+
+/** Every job of a run, in queue order. */
+export function listRunFiles(db: Database, runId: string): RunFile[] {
+  const rows = db
+    .prepare(
+      `SELECT j.id AS jobId, j.path AS filePath, j.state AS state, j.reason AS reason,
+         COALESCE(r.before_bytes,
+           CASE WHEN j.state = 'already_processed' THEN f.size_bytes END) AS beforeBytes,
+         r.after_bytes AS afterBytes, r.replaced_to AS replacedTo,
+         j.workflow_version AS workflowVersion, j.dry_run AS dryRun,
+         r.estimated_bytes AS estimatedBytes, r.plan AS plan, j.paused AS paused,
+         ${SIDECARS_ONLY_SQL('r')} AS sidecarsOnly
+       FROM jobs j LEFT JOIN job_results r ON r.job_id = j.id
+         LEFT JOIN files f ON f.id = j.file_id
+       WHERE j.run_id = ? ORDER BY j.rowid`,
+    )
+    .all(runId) as (Omit<
+    RunFile,
+    'fileName' | 'planSummary' | 'dependsOnSize' | 'paused' | 'sidecarsOnly'
+  > & { dryRun: number; paused: number; plan: string | null; sidecarsOnly: number })[];
+  return rows.map((r) => {
+    // Dry runs only: the stored plan, parsed once for the summary and the size-gate outcome.
+    const plan = r.dryRun !== 0 && r.plan !== null ? (JSON.parse(r.plan) as JobPlan) : null;
+    return {
+      jobId: r.jobId,
+      fileName: basename(r.filePath),
+      filePath: r.filePath,
+      state: r.state,
+      reason: r.reason,
+      beforeBytes: r.beforeBytes,
+      afterBytes: r.afterBytes,
+      replacedTo: r.replacedTo,
+      workflowVersion: r.workflowVersion,
+      estimatedBytes: r.dryRun !== 0 ? r.estimatedBytes : null,
+      planSummary: plan ? planSummary(plan) : null,
+      dependsOnSize: r.state === 'dry_run' ? (plan?.dependsOnSize ?? null) : null,
+      paused: r.paused !== 0,
+      sidecarsOnly: (r.state === 'done' || r.state === 'dry_run') && r.sidecarsOnly === 1,
+    };
+  });
 }

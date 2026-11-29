@@ -66,6 +66,7 @@ function file(
     planSummary: null,
     dependsOnSize: null,
     paused: false,
+    sidecarsOnly: false,
     ...extra,
   };
 }
@@ -622,6 +623,99 @@ describe('RunPage dry run', () => {
     expect(cells(2)[1]).toBe('Would keep original');
     expect(cells(3)[1]).toBe('Nothing to do');
     expect(rows[0]?.querySelector('.badge-dry')).toBeNull();
+  });
+
+  describe('subtitle files alone', () => {
+    const run = (dryRun: boolean, testEncode = false): RunDetail => {
+      const base = settledRun();
+      const state = dryRun ? 'dry_run' : 'done';
+      return {
+        ...base,
+        run: { ...base.run, dryRun, testEncode },
+        counts: { ...zero, [state]: 2, sidecarsOnly: 1, total: 2 },
+        files: [
+          file('j1', 'a.mkv', state, {
+            sidecarsOnly: true,
+            reason: dryRun
+              ? null
+              : 'wrote 2 subtitle files next to the video; the video was kept as it is',
+            beforeBytes: 2_410_000_000,
+            afterBytes: 2_410_000_000,
+            estimatedBytes: 2_000_000_000,
+            planSummary: 'Write subtitle files',
+          }),
+          file('j2', 'b.mkv', state, {
+            beforeBytes: 1_000_000_000,
+            afterBytes: 600_000_000,
+            estimatedBytes: 700_000_000,
+          }),
+        ],
+      };
+    };
+    const rowsOf = () =>
+      within(screen.getByRole('table', { name: 'Files' }))
+        .getAllByRole('row')
+        .slice(1)
+        .map((r) => within(r as HTMLElement).getAllByRole('cell'));
+
+    it('a real run says "Subtitles written" with the captions icon, the reason and the original size', async () => {
+      mocks.get.mockResolvedValue(run(false));
+      renderAt('/runs/r1', page());
+      await screen.findByRole('table', { name: 'Files' });
+      const [a, b] = rowsOf() as HTMLElement[][];
+      expect(a?.[1]?.textContent).toBe('Subtitles written');
+      expect(a?.[1]?.querySelector('.job-chip.is-sidecars')).not.toBeNull();
+      expect(a?.[1]?.querySelector('[data-icon="captions"]')).not.toBeNull();
+      expect(a?.[0]?.textContent).toBe(
+        'a.mkvWrote 2 subtitle files next to the video; the video was kept as it is',
+      );
+      expect(a?.[2]?.textContent).toBe('2.41 GB');
+      expect(b?.[1]?.textContent).toBe('Replaced');
+      expect(b?.[2]?.textContent).toBe('1.00 GB → 600 MB');
+    });
+
+    it('a dry run says "Would write subtitles" with no estimate, and leaves it out of the total', async () => {
+      mocks.get.mockResolvedValue(run(true));
+      renderAt('/runs/r1', page());
+      await screen.findByRole('table', { name: 'Files' });
+      const [a, b] = rowsOf() as HTMLElement[][];
+      expect(a?.[1]?.textContent).toBe('Would write subtitles');
+      expect(a?.[1]?.querySelector('.job-chip.is-dry')).not.toBeNull();
+      expect(a?.[1]?.querySelector('[data-icon="captions"]')).not.toBeNull();
+      expect(a?.[2]?.textContent).toBe('2.41 GB');
+      expect(b?.[1]?.textContent).toBe('Would replace · −30%');
+      expect(screen.getByText('Dry run: no file was changed. ≈ −300 MB estimated.')).toBeTruthy();
+    });
+
+    it('a test encode measures nothing for it', async () => {
+      mocks.get.mockResolvedValue(run(true, true));
+      renderAt('/runs/r1', page());
+      await screen.findByRole('table', { name: 'Files' });
+      const [a] = rowsOf() as HTMLElement[][];
+      expect(a?.[1]?.textContent).toBe('Would write subtitles');
+      expect(a?.[2]?.textContent).toBe('2.41 GB');
+    });
+
+    it('the phone cards use the same words and icon', async () => {
+      window.matchMedia = (query: string) =>
+        ({
+          matches: query === '(max-width: 639px)',
+          media: query,
+          onchange: null,
+          addEventListener() {},
+          removeEventListener() {},
+          addListener() {},
+          removeListener() {},
+          dispatchEvent: () => false,
+        }) as MediaQueryList;
+      mocks.get.mockResolvedValue(run(false));
+      renderAt('/runs/r1', page());
+      const card = await screen.findByRole('link', { name: /a\.mkv/ });
+      expect(card.textContent).toContain('Subtitles written · 2.41 GB');
+      expect(
+        card.querySelector('.phone-finished-icon.is-sidecars [data-icon="captions"]'),
+      ).not.toBeNull();
+    });
   });
 
   describe('estimated savings', () => {
