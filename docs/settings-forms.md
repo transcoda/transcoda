@@ -15,6 +15,7 @@ The code:
 The browser never sees `zod`. The SDK publishes each settings schema as JSON Schema, `z.toJSONSchema(settings, { io: 'input' })` (zod 4), and `fieldsFor` reads that:
 
 - **One field per top-level property**, in schema order. A schema that is not an object has no fields; the node form then shows one raw JSON box for the whole value.
+- **Nested shapes hold fields of their own**, read by the same rules: a nested object's properties, a list item's properties, a discriminated union's variant properties. Their keys are relative to the setting (`port` in `server`); the inner field's `data-field` is the full path (`server.port`, `renames.1.from`).
 - **Label, unit and hint come from `description`**, or from the key when there is none (`minSavingPercent` reads "Min saving percent"). The text up to the first `; ` or ` — ` (outside parentheses) is the label, the rest is the hint under the control. A trailing `(kbps)` is the unit; a trailing parenthetical that reads as a sentence (it holds `; ` or `: `) is a hint instead. `'Bitrate (kbps); unset keeps the source'` gives the label "Bitrate", the unit "kbps" and the hint "Unset keeps the source".
 - **Required** means the key is in the object's `required` list. In `io: 'input'` mode a setting with a `.default()` or `.optional()` is not required.
 - **The control** comes from `specFor`, a small fixed table (see "Supported shapes" below). The SDK's helpers set an `x-transcoda` marker that wins over the type: `secret()` is a password input, `url()` a URL input, `pathMappings()` the path-mapping rows, `allowInsecureTls()` a switch with its own help text. Core nodes also use `video-codecs` and `audio-codecs`.
@@ -27,7 +28,7 @@ The server stays the authority on what is valid. The form only coerces typed tex
 - **A new node gets its defaults stored.** Adding a node fills its settings with the top-level `default` of every property (`defaultSettings`, copied). So a node keeps the value it was created with, and changing a default in a later node version changes nothing for nodes that exist: do that with a migration (below).
 - **An unset setting** (the key is not in the stored settings) means the schema default, which the server applies when it parses the settings. A field shows it in place: "Default: 24" or "Default: on" beside the label, the default as the input's placeholder, a switch or a choice set to it, a slider at it, muted and marked "default". A field with no plain default (none, `null`, a list, an object) reads "not set".
 - **At default** means unset, or stored with a value equal to the default. Equality is deep and ignores object key order (`jsonEquals`). Such a field reads like an unset one, so a new node with its defaults filled in reads like an older one without them.
-- **Clear** appears on an optional setting whose value is not its default. It removes the key, so the default applies again. A required setting has no Clear.
+- **Clear** appears on an optional setting whose value is not its default. It removes the key, so the default applies again. A required setting has no Clear; a required nullable one has **Set to none**, which stores `null`.
 - **"N changed"** on a closed Advanced section counts its fields whose value differs from their default (`differsFromDefault`; an unset field never differs, and a stored `null` equals a `null` default).
 
 ## Basic and Advanced
@@ -35,8 +36,8 @@ The server stays the authority on what is valid. The form only coerces typed tex
 Advanced is presentation only. The values, defaults and checks are the same; it only decides whether a field sits under a closed **Advanced** section after the others.
 
 - **Core nodes:** the keys listed per node type in `ADVANCED_SETTINGS` (`isAdvancedSetting`), for example Encode video's encoder, preset and "never increase bitrate".
-- **Integration settings:** the `pathMappings()` and `allowInsecureTls()` fields (`isAdvancedPluginSetting`, by their `x-transcoda` marker).
-- **Plugin nodes:** every setting is shown; a plugin cannot mark a node setting as advanced yet.
+- **Integration settings:** the `pathMappings()` and `allowInsecureTls()` fields (`isAdvancedPluginSetting`, by their `x-transcoda` marker), and those marked as below.
+- **Plugin nodes and integrations:** any setting with `x-transcoda-advanced: true`, set with `.meta({ 'x-transcoda-advanced': true })`. The server and the engine do not read the marker.
 
 Advanced opens by itself when a field inside it has a message, and in the node inspector when a field inside it is asked to be focused (from the issues list). Its "N changed" count is described above.
 
@@ -78,13 +79,14 @@ The form always renders the node type's current schema from the node catalogue, 
 
 **Node settings.** The editor validates the draft on the server 400 ms after the last change (`workflows.validate`). Core parses each node's settings with the node's `zod` schema (`parseSettings`); for a plugin node that is a loose copy of the plugin's JSON Schema (`serverSettingsSchema`) that drops `pattern` and `format` and caps strings at 64 KiB, and the plugin host checks the settings again with the plugin's own `zod` before every call. Each problem is an `INVALID_SETTINGS` issue with the setting's path as `settingPath` (`tags.1`, `server.port`), and "Needs a setting" when the value is missing.
 
-- A field shows the message for its key, or else the first message whose path starts with its key: `tags.1` lands under Tags.
+- A field shows the message for its key, or else the first message whose path starts with its key: `tags.1` lands under Tags (`issuesFor`).
+- A nested object, a list of objects and a discriminated union place a message on their inner field instead: `server.port` under Port, `renames.1.to` under To in the second row, `target.url` under the variant's URL field. A path inside them that no inner field shows (a whole row, the variant's tag) goes on the setting's own frame.
 - The client's own check comes first. While the client has a message for a field, the server's messages for that field are replaced by it; a missing required value reads "Needs a setting" either way.
 - A server message is shown only while the setting still holds the value the server checked. Edit the field and its old message goes away until the next answer (`effectiveNodeIssues`).
 - A message without a path, or for a key the schema has no field for, shows at the top of the form.
 - Choosing an issue in the issues list focuses its field by `settingPath`, falling back to the top-level key, and opens Advanced if the field is there.
 
-**Integration settings.** "Save and test" first runs the client's check (required, bounds, enum) and sends nothing if it fails. The server then validates with the running plugin's own `zod`, or with the loose copy above when the plugin is not running, and answers `PLUGIN_SETTINGS_INVALID` with `{ path, message }` issues. Each message lands under the field of its path's first segment (the first message per field); one without a path shows under the form.
+**Integration settings.** "Save and test" first runs the client's check (required, bounds, enum) and sends nothing if it fails. The server then validates with the running plugin's own `zod`, or with the loose copy above when the plugin is not running, and answers `PLUGIN_SETTINGS_INVALID` with `{ path, message }` issues. Each message is placed as for node settings (the first message per path); one without a path shows under the form.
 
 ## Supported shapes
 
@@ -95,6 +97,7 @@ What each `zod` shape becomes. Shapes marked raw JSON still work: the value is e
 | `z.boolean()` | Switch |
 | `z.number()`, `z.number().int()` | Number input; with both bounds at most 100 apart, also a slider |
 | `z.enum([...])`, `z.union([z.literal('a'), z.literal('b')])` | Segmented choice up to 5 options, else a select |
+| `z.union([z.literal(24), z.literal(30)])`, `z.literal([24, 30])` | The same choice; the number is stored |
 | `z.string()` | Text input |
 | `z.url()`, `url()` | URL input |
 | `secret()` | Password input; a stored one shows as Stored with Replace |
@@ -102,12 +105,14 @@ What each `zod` shape becomes. Shapes marked raw JSON still work: the value is e
 | `z.array(z.string())` | Chips you type and remove |
 | `z.array(LanguageCodeSchema)` | Language chips |
 | `z.array(z.enum([...]))` | Toggle chips of the options |
+| `z.array(z.number())`, `z.array(z.number().int().min(1))` | Number chips you type and remove; the bounds apply to each |
+| `z.object({...})` nested, optional or nullable | A group of its fields under the setting's label. An optional one with nothing set inside is unset |
+| `z.array(z.object({...}))` | A row of fields per entry, with Remove, and Add (a new row takes the fields' defaults) |
+| `z.discriminatedUnion('kind', [...])`, or a `z.union` of objects that share a literal property | A choice of variant (segmented up to 5, else a select), then that variant's fields. Switching keeps the values of fields both variants have in the same form |
 | `pathMappings()` | Path mapping rows with a test button |
 | `.optional()`, `.default(x)` on any of these | The same control, not required |
-| `.nullable()` on any of these | The same control; give it `.default(null)` or `.optional()`, since the form clears a value by removing it and cannot store `null` |
-| `z.object({...})` nested, optional or nullable | Raw JSON |
-| `z.array(z.object({...}))` (other than `pathMappings()`) | Raw JSON |
-| `z.array(z.number())` and other arrays | Raw JSON |
-| A union of different types, a discriminated union, number literals | Raw JSON |
+| `.nullable()` on any of these | The same control. A required nullable setting without a default stores `null` when it is emptied, and has "Set to none" in place of Clear |
+| A union of different types (`z.union([z.string(), z.number()])`) | Raw JSON: no single control can take either type (a text box cannot tell the string `"5"` from the number `5`) |
+| `z.record(...)`, an array of anything else | Raw JSON |
 
-Keep settings flat where you can: a nested object is one raw JSON box, and its server messages show for the whole box rather than for the inner field.
+A setting holding an object (a group, rows or a variant) cannot follow a shared value.

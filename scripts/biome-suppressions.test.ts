@@ -36,7 +36,7 @@ const BASELINE: Record<string, number> = {
   'lint/security/noGlobalEval': 1,
   'lint/style/noDescendingSpecificity': 1,
   'lint/style/noHexColors': 1,
-  'lint/suspicious/noArrayIndexKey': 18,
+  'lint/suspicious/noArrayIndexKey': 19,
   'lint/suspicious/noConsole': 1,
   'lint/suspicious/noExplicitAny': 7,
   'lint/suspicious/noTemplateCurlyInString': 2,

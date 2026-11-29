@@ -2,8 +2,16 @@ import type { JsonValue, SharedValue } from '@transcoda/shared';
 import { RowMenu, type RowMenuItem } from '../../components/RowMenu.tsx';
 import { type FieldDef, specFor } from '../model/schema-fields.ts';
 
-/** Kinds a shared value cannot stand for: secrets, URLs and whole-object fallbacks. */
-const NOT_SHAREABLE = new Set(['raw', 'password', 'url', 'path-mappings']);
+/** Kinds a shared value cannot stand for: secrets, URLs, objects and whole-object fallbacks. */
+const NOT_SHAREABLE = new Set([
+  'raw',
+  'password',
+  'url',
+  'path-mappings',
+  'group',
+  'object-list',
+  'variant',
+]);
 
 export function shareable(field: FieldDef): boolean {
   return !NOT_SHAREABLE.has(field.spec.kind);

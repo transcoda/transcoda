@@ -15,6 +15,7 @@ import {
   fieldShown,
   fieldsFor,
   isAdvancedPluginSetting,
+  issuesFor,
 } from '../../editor/model/schema-fields.ts';
 import { Field } from '../../editor/ui/fields/Field.tsx';
 import { SettingField } from '../../editor/ui/fields/SettingField.tsx';
@@ -232,7 +233,11 @@ export function IntegrationSettings({
     const marker = isObject(held) ? held[key] : undefined;
     const next = value === undefined && isSetMarker(marker) ? marker : value;
     setValues((v) => ({ ...v, [key]: next }));
-    setIssues(({ [key]: _, ...rest }) => rest);
+    setIssues((all) =>
+      Object.fromEntries(
+        Object.entries(all).filter(([path]) => path !== key && !path.startsWith(`${key}.`)),
+      ),
+    );
     setTestResult(null);
   }
 
@@ -318,9 +323,12 @@ export function IntegrationSettings({
   // A field for another setting's value (`x-transcoda-show-when`) is hidden unless it has a
   // message; it keeps its value. Path mappings and insecure TLS sit under a closed "Advanced"
   // (it opens for a problem there).
-  const shown = fields.filter(
-    (def) => issues[def.key] !== undefined || fieldShown(def, values, fields),
-  );
+  const placed = (def: FieldDef) => issuesFor(def, Object.entries(issues));
+  const flagged = (def: FieldDef) => {
+    const p = placed(def);
+    return p.issue !== null || p.inner.size > 0;
+  };
+  const shown = fields.filter((def) => flagged(def) || fieldShown(def, values, fields));
   const main = shown.filter((def) => !isAdvancedPluginSetting(def));
   const advanced = shown.filter(isAdvancedPluginSetting);
   const changed = advanced.filter((def) => differsFromDefault(def, values[def.key])).length;
@@ -340,7 +348,7 @@ export function IntegrationSettings({
         def={def}
         value={values[def.key]}
         onChange={(v) => change(def.key, v)}
-        issue={issues[def.key] ?? null}
+        issue={placed(def).issue}
       />
     ) : (
       <SettingField
@@ -348,7 +356,8 @@ export function IntegrationSettings({
         def={def}
         value={values[def.key]}
         onChange={(v) => change(def.key, v)}
-        issue={issues[def.key] ?? null}
+        issue={placed(def).issue}
+        issues={placed(def).inner}
         readOnly={false}
         autoFocus={replacing.has(def.key)}
       />
@@ -379,7 +388,7 @@ export function IntegrationSettings({
           title="Advanced"
           className="plugin-advanced"
           meta={changed > 0 ? `${changed} changed` : null}
-          reveal={advanced.some((def) => issues[def.key] !== undefined)}
+          reveal={advanced.some(flagged)}
         >
           <div className="plugin-settings-fields">{advanced.map(control)}</div>
         </Disclosure>
