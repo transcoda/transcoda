@@ -54,6 +54,15 @@ Use these instead of writing your own:
 - **Volatile text is rewritten in the page,** not masked: dates, relative times, durations, the build version, sizes, bitrates and percentages.
 - **Commands:** `pnpm e2e:docker` (everything, as CI), `pnpm e2e:update` (new baselines), `pnpm build && pnpm fixtures && pnpm e2e` (flows only, no Docker), `pnpm e2e:report` (the last HTML report). A failure keeps a screenshot and a trace in `.local/e2e-results`.
 
+## README screenshots
+
+The images in `docs/images/` (the README's Screenshots table, and the website's) are not test baselines: `pnpm screenshots` makes them, and nothing compares them.
+
+- **What it does.** `scripts/screenshots/take.ts` starts a throwaway server on its own port (4183) and folder, in the e2e container like `pnpm e2e:docker` (`scripts/e2e-docker.sh --screenshots`), and never touches a running server. A few real encodes of the `pnpm fixtures` files give the jobs it opens a genuine plan, trace and command. `apps/server/scripts/showcase-seed.ts` then turns them into multi-GB 4K movies and adds the rest through the repositories: two libraries of invented titles, a week of finished jobs, a test-encode dry run, a job waiting for approval and the probes the Statistics page reads. Files on disk are sparse files of the sizes the database names, so the catch-up scan finds nothing new.
+- **The same every run.** The server's clock starts at `SHOWCASE_NOW` (`scripts/screenshots/clock.mjs`, preloaded) and the browser's is fixed, so dates, "ago" times and the week's charts do not move; the library comes from a fixed seed. Dark mode only, 1440×900 at 2× scale. The Plugins page shows the official catalog, the one thing fetched from the network, so it changes when the catalog does.
+- **Titles are invented.** Never a real film, show or person, here or in the posters (solid colours with the title on them).
+- **When.** Before a release ([releasing.md](../releasing.md)) and after a change to a page they show. Look at every image before you commit it: no real titles, no local paths or host names, nothing cut off, numbers that agree from one image to the next.
+
 ## Fixtures that are checked
 
 - `apps/web/src/testing/fixtures/nodes.json` must match the live core node catalogue (`apps/server/src/nodes/web-fixture.test.ts`). Regenerate it with `pnpm --filter @transcoda/server dump-nodes > apps/web/src/testing/fixtures/nodes.json`, then re-add the hand-written `test:unavailable` entry (see `apps/web/src/testing/fixtures/catalog.ts`).

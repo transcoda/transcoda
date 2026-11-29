@@ -17,7 +17,7 @@
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue"></a>
 </p>
 
-![The workflow editor with the Keep my languages example: a note explains the workflow, and a Shared values card feeds the language list to three nodes](docs/images/editor.png)
+![The workflow editor with the Save space example: its Start here note explains the workflow, above Library input, Already HEVC?, Encode video and Encode audio](docs/images/editor.png)
 
 ## Why Transcoda
 
@@ -79,10 +79,14 @@ More in [`examples/workflows`](examples/workflows).
 
 | | |
 | --- | --- |
-| ![Jobs page: space saved, files done and video processed this week, the encoder card, and the replaced files](docs/images/jobs.png) | ![A dry run on one file: what it would do, the size before and after, and which audio tracks it keeps and drops](docs/images/dry-run.png) |
-| **Jobs**: progress, savings per day and encoder load. | **Dry run**: see the plan and the result before anything changes. |
-| ![A finished job: why it kept the original, and the file before and after](docs/images/job.png) | ![The Plugins page with the official catalog](docs/images/plugins.png) |
-| **Job detail**: the path each file took. | **Plugins**: signed, sandboxed integrations. |
+| ![Jobs page: a week of space saved, files done and video processed, then the latest jobs: one waiting for approval, a test-encode dry run, a 4K movie replaced (12.7 GB to 5.73 GB), a file that could not be read](docs/images/jobs.png) | ![A replaced 4K movie: 12.7 GB to 5.73 GB (-55%), and before and after per track: H.264 to HEVC, audio and subtitles kept](docs/images/job.png) |
+| **Jobs**: what was saved this week, and every job's outcome. | **Job**: the result, and before and after per track. |
+| ![The path a job took through its workflow, on the graph, stopped at Encode video with the tracks it got, its settings and its decision](docs/images/job-path.png) | ![A test-encode dry run on a movie: it would replace 19.5 GB with 7.98 GB (-59%), with the audio tracks it keeps](docs/images/dry-run.png) |
+| **Path taken**: step through the graph and see why. | **Dry run**: encode and measure for real, change nothing. |
+| ![A result waiting for approval: 19.2 GB to 8.43 GB, with Approve and Reject, and before and after per track](docs/images/approval.png) | ![A movie library's statistics: 45 files, 128 GB saved, and a likely saving of 85.9 to 103 GB if Save space ran on the rest](docs/images/library-stats.png) |
+| **Approval**: a person says yes before the original goes. | **Statistics**: what a library holds, and what it would still save. |
+| ![The Plugins page with the official catalog: Bazarr, Radarr, Seerr and Sonarr](docs/images/plugins.png) | |
+| **Plugins**: signed, sandboxed integrations. | |
 
 ## Install
 
