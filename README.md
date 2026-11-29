@@ -166,7 +166,7 @@ The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server 
 - [Metrics for Prometheus, Grafana and Home Assistant](docs/metrics.md)
 - [Releases and versioning](docs/releasing.md) · [Changelog](CHANGELOG.md)
 - [How Transcoda compares with Tdarr, Unmanic and FileFlows](docs/comparison.md)
-- [Developer docs](docs/dev/)
+- [Developer docs](docs/dev/README.md)
 
 ## Contributing
 
