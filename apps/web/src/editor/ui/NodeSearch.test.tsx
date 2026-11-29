@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { NodeInfo, WorkflowSummary } from '@transcoda/contract';
-import type { WorkflowKind } from '@transcoda/shared';
+import type { WorkflowGraph, WorkflowKind } from '@transcoda/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PortType } from '../../hooks/use-catalog.ts';
 import { catalogFixture } from '../../testing/fixtures/catalog.ts';
-import { compatibleTargets, type NextRule } from '../model/connection.ts';
+import { compatibleTargets, type NextRule, nextNodeRule } from '../model/connection.ts';
 import { filterHint, NodeSearch } from './NodeSearch.tsx';
 
 afterEach(cleanup);
@@ -80,19 +80,92 @@ describe('NodeSearch', () => {
     );
   });
 
-  it('filterHint after a finish node says only later finish steps are listed, and why', () => {
-    const after: NextRule = {
-      kind: 'finish-after',
-      minRank: 2,
-      noWrite: false,
-      afterTitle: 'Replace original',
+  /** One node of `type` (id `src`), renamed or with settings, for `nextNodeRule`. */
+  function single(
+    type: string,
+    extra: { label?: string; settings?: { qualityCheck: boolean } } = {},
+  ): WorkflowGraph {
+    const { settings = {}, ...rest } = extra;
+    return {
+      formatVersion: 2,
+      kind: 'workflow',
+      nodes: [{ id: 'src', type, typeVersion: 1, settings, position: { x: 0, y: 0 }, ...rest }],
+      edges: [],
+      groups: [],
     };
-    expect(filterHint('file', 'File', after)).toBe(
-      'After Replace original, only later finish steps are listed',
-    );
-    expect(filterHint('file', 'No', { ...after, minRank: 3, noWrite: true })).toBe(
-      "After the size gate's No, only notifications and other non-writing steps are listed",
-    );
+  }
+
+  // #323: every output after which the "+" search lists fewer nodes names that node and output
+  // and the rule that applies there, as `nextNodeRule` works it out.
+  it.each([
+    [
+      'core:replace-original',
+      {},
+      'file',
+      'After Replace original, only finish steps that run at this point or later are listed',
+    ],
+    [
+      'core:notify-webhook',
+      {},
+      'file',
+      'After Notify webhook, only finish steps that run at this point or later are listed',
+    ],
+    [
+      'core:size-gate',
+      {},
+      'pass',
+      "After Size gate's Yes, only finish steps that run at this point or later are listed",
+    ],
+    [
+      'core:size-gate',
+      {},
+      'else',
+      "After Size gate's No, only notifications and other non-writing steps are listed",
+    ],
+    [
+      'core:size-gate',
+      { label: 'Big files' },
+      'else',
+      "After Big files' No, only notifications and other non-writing steps are listed",
+    ],
+    [
+      'core:approval',
+      {},
+      'pass',
+      "After Approval's Approved, only finish steps that run at this point or later are listed",
+    ],
+    [
+      'core:approval',
+      {},
+      'else',
+      "After Approval's Rejected, only notifications and other non-writing steps are listed",
+    ],
+    ['core:approval', {}, 'waiting', "After Approval's Waiting, only notifications are listed"],
+    [
+      'core:render',
+      {},
+      'done',
+      'After Render, only finish steps that run at this point or later are listed',
+    ],
+    [
+      'core:render',
+      { settings: { qualityCheck: true } },
+      'done',
+      "After Render's Done, only finish steps that run at this point or later are listed",
+    ],
+    [
+      'core:render',
+      { settings: { qualityCheck: true } },
+      'damaged',
+      'On the Damaged side, only notifications and other non-writing steps are listed',
+    ],
+  ] as const)('filterHint after %s %o (%s) says: %s', (type, extra, port, hint) => {
+    const rule = nextNodeRule(single(type, extra), 'src', port, catalogFixture);
+    expect(rule.kind).toBe('finish-after');
+    expect(filterHint('file', 'File', rule)).toBe(hint);
+  });
+
+  it('filterHint after an output that filters nothing names only the port type', () => {
     expect(filterHint('file', 'File', { kind: 'any' })).toBe(
       'Only nodes that accept a file are listed',
     );
@@ -110,7 +183,8 @@ describe('NodeSearch', () => {
     expect(screen.getByRole('dialog', { name: 'Add the next node · 3 matches' })).toBeTruthy();
     expect(
       screen.getByRole('combobox', {
-        description: 'After Replace original, only later finish steps are listed',
+        description:
+          'After Replace original, only finish steps that run at this point or later are listed',
       }),
     ).toBeTruthy();
   });
