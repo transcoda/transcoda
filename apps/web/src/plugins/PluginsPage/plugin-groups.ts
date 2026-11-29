@@ -28,6 +28,7 @@ const GROUP_OF: Readonly<Record<string, GroupId>> = {
   seerr: 'media-managers',
   jellyfin: 'media-servers',
   tmdb: 'metadata',
+  apprise: 'notifications',
   discord: 'notifications',
   ntfy: 'notifications',
 };

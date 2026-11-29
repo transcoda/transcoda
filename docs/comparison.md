@@ -30,6 +30,8 @@ The table in the [README](../README.md#how-it-compares) compares Transcoda with 
 
 Transcoda's own media server cell: the Jellyfin plugin is released; the Plex and Emby plugins are merged in [transcoda-plugins](https://github.com/transcoda/transcoda-plugins/pull/83) but not released yet, so they are in the catalog from the next plugins release.
 
+Transcoda's own notifications cell: the Discord and ntfy plugins and the built-in webhook are released; the Apprise plugin is merged in [transcoda-plugins](https://github.com/transcoda/transcoda-plugins/pull/82) but not released yet, so it is in the catalog from the next plugins release.
+
 The shared basics (watching folders, run hours, keeping the original when the result isn't smaller enough, Sonarr and Radarr) come from the same pages: [Tdarr plugins][td-plugins], [Unmanic docs][um-docs] and [plugins][um-plugins], [FileFlows libraries][ff-libraries] and [plugins][ff-plugins].
 
 [td-dl]: https://tdarr.io/download

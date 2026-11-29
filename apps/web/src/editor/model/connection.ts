@@ -130,15 +130,18 @@ export type NextRule =
   /**
    * After a finish node: the finish nodes `finishStepFits` accepts on a path whose highest phase
    * passed has rank `minRank` (-1: none) and, with `noWrite` (a gate's else output: the size gate's
-   * No, Approval's Rejected), where nothing may render, gate or write. `afterTitle`: the source
-   * node as the canvas names it, for the hint. `damaged`: on a Damaged side (`damagedOnly` nodes
-   * fit there only).
+   * No, Approval's Rejected), where nothing may render, gate or write; with `notifyOnly`
+   * (Approval's Waiting) only notify steps. For the hint: `afterTitle`, the source node as the
+   * canvas names it, and `afterOutput`, the output's label when the node shows more than one.
+   * `damaged`: on a Damaged side (`damagedOnly` nodes fit there only).
    */
   | {
       kind: 'finish-after';
       minRank: number;
       noWrite: boolean;
+      notifyOnly?: boolean;
       afterTitle: string;
+      afterOutput?: string;
       damaged?: boolean;
     };
 
@@ -163,15 +166,24 @@ export function nextNodeRule(
   const def = node && catalog.byType.get(node.type);
   if (!node || !def) return { kind: 'any' };
   const afterTitle = node.label ?? def.title;
+  const shown = shownOutputs(def, node);
+  const output = shown.length > 1 ? shown.find((p) => p.id === port)?.label : undefined;
+  const named = output ? { afterTitle, afterOutput: output } : { afterTitle };
   // After a Damaged output (and the steps on that side) only non-writing finish steps follow.
   if (node.bypassed !== true && onDamagedSide(g, nodeId, port, catalog)) {
     const own = def.kind === 'finish' && def.finishPhase ? finishPhaseRank(def.finishPhase) : 0;
     const minRank = Math.max(finishPhaseRank('library-manager'), own);
-    return { kind: 'finish-after', minRank, noWrite: true, afterTitle, damaged: true };
+    return { kind: 'finish-after', minRank, noWrite: true, ...named, damaged: true };
   }
   if (def.kind !== 'finish' || node.bypassed === true) return { kind: 'any' };
   const path = finishPathAfter(def, port);
-  return { kind: 'finish-after', minRank: path.rank, noWrite: path.noWrite, afterTitle };
+  return {
+    kind: 'finish-after',
+    minRank: path.rank,
+    noWrite: path.noWrite,
+    ...(path.notifyOnly === true ? { notifyOnly: true } : {}),
+    ...named,
+  };
 }
 
 function fitsRule(n: NodeInfo, rule: NextRule): boolean {
@@ -181,7 +193,11 @@ function fitsRule(n: NodeInfo, rule: NextRule): boolean {
   // Stricter than the validator on purpose: where nothing may write, offer only a step that
   // declares a phase (plugin finish steps must declare one, so this only guards odd catalogues).
   if (rule.noWrite && !n.finishPhase) return false;
-  return finishStepFits(n, { rank: rule.minRank, noWrite: rule.noWrite });
+  return finishStepFits(n, {
+    rank: rule.minRank,
+    noWrite: rule.noWrite,
+    notifyOnly: rule.notifyOnly === true,
+  });
 }
 
 /**
