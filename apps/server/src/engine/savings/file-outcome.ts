@@ -8,6 +8,7 @@ import { findPriorRun } from '../../db/repos/jobs/jobs.ts';
 import type { SavingsFileRow } from '../../db/repos/library-savings.ts';
 import { resolutionClass } from '../../db/repos/library-stats.ts';
 import { createEmbedSidecarSubtitles } from '../../nodes/core/embed-subtitles.ts';
+import { createExtractSubtitles } from '../../nodes/core/extract-subtitles.ts';
 import type { CoreTools } from '../../nodes/core-tools.ts';
 import { NodeRegistry, type RegisteredNode } from '../../nodes/registry.ts';
 import { copyPictures, isIdentity, kept, streamCodecArgs } from '../model/model.ts';
@@ -43,6 +44,15 @@ export const PLUGIN_STEP_TEXT = 'plugin steps are not run for an estimate';
 /** Embed subtitles that finds no subtitle files: looking would read every file's folder. */
 const NO_SIDECARS = createEmbedSidecarSubtitles({ find: async () => ({ found: [], skipped: [] }) });
 
+/** Extract subtitles that finds no file in the way: looking would read every file's folder. */
+const NOTHING_THERE = createExtractSubtitles(async () => false);
+
+/** Core nodes that would read the disk, answered without it. */
+const OFFLINE: ReadonlyMap<string, AnyNodeDefinition> = new Map<string, AnyNodeDefinition>([
+  [NO_SIDECARS.type, NO_SIDECARS as AnyNodeDefinition],
+  [NOTHING_THERE.type, NOTHING_THERE as AnyNodeDefinition],
+]);
+
 /**
  * The registry an estimate walks with. A plugin's condition, data and action steps cannot be
  * run (they may ask a service once per file, tens of thousands of times), so they make the walk
@@ -54,7 +64,8 @@ export function estimateRegistry(registry: NodeRegistry): NodeRegistry {
   return new NodeRegistry(
     registry.list().map((entry): RegisteredNode => {
       if (entry.source.kind === 'core') {
-        return entry.def.type === NO_SIDECARS.type ? { ...entry, def: NO_SIDECARS } : entry;
+        const def = OFFLINE.get(entry.def.type);
+        return def === undefined ? entry : { ...entry, def };
       }
       if (entry.def.kind === 'finish') {
         const def = {

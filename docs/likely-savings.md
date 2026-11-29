@@ -38,6 +38,7 @@ A dry run reads the file for a few steps. The estimate does not, so these steps 
 - **Already processed** looks the file up by its identity (size, time, inode), not by its content hash.
 - **Plugin steps** that decide or plan (a condition, a data source, an action) are not run: they may ask a service once per file, tens of thousands of times. A file that reaches one counts as "Could not tell". A plugin's finish step (a notification, a media server refresh) changes no size and is skipped.
 - **Embed subtitles** finds no subtitle files next to the video (looking would read every folder of the library). A subtitle file adds little to a file's size.
+- **Extract subtitles** finds no file in the way of the subtitle files it would write (looking would read every folder too).
 - **Approval** is taken as approved.
 
 ## Why a range from measured results

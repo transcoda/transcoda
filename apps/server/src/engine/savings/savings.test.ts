@@ -1,11 +1,12 @@
 import { defineNode } from '@transcoda/sdk';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { Database } from '../../db/open.ts';
 import { insertJobResult } from '../../db/repos/jobs/jobs.ts';
 import { insertTestJob, result, seededDb } from '../../db/repos/jobs/testing.ts';
 import { filePort } from '../../nodes/core/common.ts';
 import { createCoreRegistry, NodeRegistry } from '../../nodes/registry.ts';
+import { nodeFsOps } from '../../platform/fs-ops.ts';
 import { chain, edge, node } from '../../workflows/testing.ts';
 import { estimateSavings, type SavingsDeps, SavingsService } from './savings.ts';
 import { addFile, addMeasured, deps, encodeGraph, h264, input } from './testing.ts';
@@ -203,6 +204,24 @@ describe('estimateSavings', () => {
     // The file's folder does not exist: a real look for sidecars would fail the walk.
     addFile(db, h264(), 10_000);
     const r = await run(graph);
+    expect(r.unknownReasons).toEqual([]);
+    expect(r.encode.files).toBe(1);
+  });
+
+  it('reads nothing from disk: Extract subtitles finds no file in the way', async () => {
+    await measured([0.4, 0.4, 0.4, 0.4, 0.4]);
+    const exists = vi.spyOn(nodeFsOps, 'exists');
+    const graph = chain(
+      'workflow',
+      node('in', 'core:input-manual'),
+      node('xs', 'core:extract-subtitles'),
+      node('ev', 'core:encode-video', { codec: 'hevc', encoder: 'libx265', quality: 24 }),
+      node('ro', 'core:replace-original'),
+    );
+    addFile(db, [...h264(), { type: 'subtitle', codec: 'subrip', language: 'eng' }], 10_000);
+    const r = await run(graph);
+    expect(exists).not.toHaveBeenCalled();
+    exists.mockRestore();
     expect(r.unknownReasons).toEqual([]);
     expect(r.encode.files).toBe(1);
   });
