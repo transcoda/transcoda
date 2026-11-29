@@ -202,11 +202,13 @@ function Result({ estimate, result }: { estimate: SavingsEstimate; result: Savin
       ) : (
         <p className="savings-none">{noRangeText(result)}</p>
       )}
-      <p className="stats-note">
-        {`From ${filesText(result.estimated.files)} (${fmtBytes(result.estimated.bytes)}) it would encode, sized by ${num.format(result.measured)} measured results. ` +
-          'Each range is the middle half of the output sizes measured for the same kind of file: the same source codec and resolution, the same encoder and settings, ' +
-          `with at least ${result.minResults} results. A size gate before the replace is applied. Files without enough results, track-only changes and files it could not tell about are not in the range.`}
-      </p>
+      {result.saving ? (
+        <p className="stats-note">
+          {`From ${filesText(result.estimated.files)} (${fmtBytes(result.estimated.bytes)}) it would encode, sized by ${num.format(result.measured)} measured results. ` +
+            'Each range is the middle half of the output sizes measured for the same kind of file: the same source codec and resolution, the same encoder and settings, ' +
+            `with at least ${result.minResults} results. A size gate before the replace is applied. Files without enough results, track-only changes and files it could not tell about are not in the range.`}
+        </p>
+      ) : null}
       <Counts result={result} />
       {result.unknownReasons.length > 0 ? (
         <ul className="savings-reasons" aria-label="Why it could not tell">

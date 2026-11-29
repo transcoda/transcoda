@@ -139,6 +139,7 @@ describe('LikelySavings', () => {
       await screen.findByText(/None of the 4 files it would encode has 5 measured results/),
     ).toBeTruthy();
     expect(screen.queryByText('Likely saving · estimate')).toBeNull();
+    expect(screen.queryByText(/measured results\. Each range/)).toBeNull();
   });
 
   it('follows a running estimate and can stop it', async () => {
