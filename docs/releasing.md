@@ -80,7 +80,7 @@ git tag -a v0.2.1 -m "Transcoda 0.2.1" HEAD
 git push origin v0.2.1
 ```
 
-The workflows that run are the tagged commit's own copies, so the patch line needs this check: a patch cut from a tag older than `v0.10.0` must also cherry-pick the commit that added it ("Release: a patch from an older tag needs no release/* branch") before tagging. Then copy the new `CHANGELOG.md` section and `changelog.json` entry to `main` in a pull request.
+The workflows that run are the tagged commit's own copies, so the patch line needs this check: a patch cut from a tag older than `v0.10.0` must also cherry-pick the commits of #384 (this check) and #373 (the draft-first release, without which an older `docker.yml` can't attach its files to an immutable release) before tagging. Then copy the new `CHANGELOG.md` section and `changelog.json` entry to `main` in a pull request.
 
 ## Releasing the plugin SDK
 
