@@ -50,6 +50,18 @@ const SCHEMA = {
     },
     // z.array(z.string()).default([])
     tags: { type: 'array', items: { type: 'string' }, default: [], description: 'Tags' },
+    // z.object({ host: z.string(), port: z.number().int() }).optional()
+    proxy: {
+      type: 'object',
+      properties: {
+        host: { type: 'string', description: 'Proxy host' },
+        port: { type: 'integer', description: 'Proxy port' },
+      },
+      required: ['host', 'port'],
+      description: 'Proxy',
+    },
+    // z.string().optional().meta({ 'x-transcoda-advanced': true })
+    userAgent: { type: 'string', description: 'User agent', 'x-transcoda-advanced': true },
   },
   required: ['url'],
 } as const;
@@ -130,5 +142,37 @@ describe('IntegrationSettings with the supported shapes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
     const issue = await screen.findByText('Too long');
     expect(issue.closest('[data-field]')?.getAttribute('data-field')).toBe('tags');
+  });
+
+  it("a nested object's fields are a group, and its server issue shows under the inner field", async () => {
+    mocks.plugins.settingsSave.mockRejectedValueOnce(
+      new ORPCError('PLUGIN_SETTINGS_INVALID', {
+        defined: true,
+        status: 422,
+        message: 'The settings are not valid',
+        data: { issues: [{ path: 'proxy.port', message: 'Out of range', missing: false }] },
+      }),
+    );
+    await open();
+    const group = screen.getByRole('group', { name: 'Proxy' });
+    fireEvent.change(within(group).getByRole('textbox', { name: 'Proxy host' }), {
+      target: { value: 'proxy.test' },
+    });
+    fireEvent.change(within(group).getByRole('spinbutton', { name: 'Proxy port' }), {
+      target: { value: '99999' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
+    const issue = await screen.findByText('Out of range');
+    expect(issue.closest('[data-field]')?.getAttribute('data-field')).toBe('proxy.port');
+    expect(mocks.plugins.settingsSave.mock.calls[0]?.[0].settings).toMatchObject({
+      proxy: { host: 'proxy.test', port: 99999 },
+    });
+  });
+
+  it('a setting marked x-transcoda-advanced sits under Advanced', async () => {
+    await open();
+    expect(screen.queryByRole('textbox', { name: 'User agent' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+    expect(screen.getByRole('textbox', { name: 'User agent' })).toBeTruthy();
   });
 });

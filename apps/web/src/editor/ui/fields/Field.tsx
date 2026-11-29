@@ -1,7 +1,7 @@
 import type { JsonValue } from '@transcoda/shared';
 import { createContext, type ReactNode, useContext, useId } from 'react';
 import { Icon } from '../../../components/Icon.tsx';
-import { type FieldDef, jsonEquals } from '../../model/schema-fields.ts';
+import { type FieldDef, jsonEquals, nullOnClear } from '../../model/schema-fields.ts';
 import { humanise } from '../../model/value-text.ts';
 
 export interface FieldProps<T = JsonValue> {
@@ -10,6 +10,11 @@ export interface FieldProps<T = JsonValue> {
   onChange(v: JsonValue | undefined): void;
   /** The client or server message for this setting; amber under the control. */
   issue: string | null;
+  /**
+   * Server messages for paths inside this setting, keyed relative to it (`port`, `1.from`), for a
+   * control with inner fields (`holdsFields`); see `issuesFor`.
+   */
+  issues?: ReadonlyMap<string, string>;
   readOnly: boolean;
   autoFocus?: boolean;
   /**
@@ -76,7 +81,8 @@ function isDefault(def: FieldDef, value: JsonValue | undefined): boolean {
  * `labelling: 'group'` is for controls made of several elements (chips, radio groups): the label
  * is a plain element the control's own group names itself by (`aria-labelledby={labelId}`)
  * instead of a `<label for>`. `notSet` replaces the
- * "not set" text (null hides it when the control itself says what unset means).
+ * "not set" text (null hides it when the control itself says what unset means). A required
+ * nullable setting (`nullOnClear`) has "Set to none" instead of Clear and reads "not set" at `null`.
  */
 export function Field({
   def,
@@ -107,6 +113,7 @@ export function Field({
   const describedBy = [def.hint ? hintId : null, issue ? issueId : null].filter(Boolean).join(' ');
   const optional = !def.required;
   const atDefault = value === undefined || isDefault(def, value);
+  const toNone = nullOnClear(def);
   const unit = def.unit ? (
     <>
       {' '}
@@ -134,8 +141,18 @@ export function Field({
             {unit}
           </label>
         )}
-        {optional && atDefault && notSet !== null && (
+        {((optional && atDefault) || (toNone && value === null)) && notSet !== null && (
           <span className="tc-field-notset">{defaultText(def) ?? notSet}</span>
+        )}
+        {toNone && value !== null && !readOnly && clearable && (
+          <button
+            type="button"
+            className="tc-field-clear"
+            aria-label={`Set ${def.label} to none`}
+            onClick={() => onChange(null)}
+          >
+            Set to none
+          </button>
         )}
         {optional && !atDefault && !readOnly && clearable && (
           <button

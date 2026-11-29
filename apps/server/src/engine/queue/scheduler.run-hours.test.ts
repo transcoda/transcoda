@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { EncodeSlot } from '../../capabilities/devices.ts';
 import { updateLibrary } from '../../db/repos/libraries.ts';
 import { insertRun } from '../../db/repos/runs.ts';
-import { MAX_WAKE_MS, Scheduler } from './scheduler.ts';
+import { MAX_WAKE_MS } from './run-hours.ts';
+import { Scheduler } from './scheduler.ts';
 import {
   at,
   db,
