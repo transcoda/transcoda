@@ -100,6 +100,35 @@ describe('readSettings: encoding device', () => {
     ]);
   });
 
+  it('an AMD card is offered as a VA-API device; a gone one stays listed, marked missing', () => {
+    const rx = {
+      id: 'amd:0000:0c:00.0',
+      vendor: 'amd',
+      index: 0,
+      name: 'AMD GPU 73bf',
+      renderNode: '/dev/dri/renderD129',
+      pci: '0000:0c:00.0',
+    } as const;
+    const caps = withGpus([ARC, rx], ['libx265', 'hevc_qsv', 'hevc_vaapi']);
+    expect(readSettings(make({ capabilities: caps })).queue.encodeDevices.slice(2)).toEqual([
+      { id: 'intel:0000:07:00.0', label: 'Intel Arc A310', missing: false },
+      { id: 'amd:0000:0c:00.0', label: 'AMD GPU 73bf (VA-API)', missing: false },
+    ]);
+    // auto never encodes on it, so it is not in the GPU order.
+    expect(readSettings(make({ capabilities: caps })).queue.gpus.map((g) => g.id)).toEqual([
+      'intel:0000:07:00.0',
+    ]);
+    setSetting(db, 'engine.encodeDevice', 'amd:0000:0d:00.0', NOW);
+    expect(readSettings(make({ capabilities: caps })).queue.encodeDevices.at(-1)).toEqual({
+      id: 'amd:0000:0d:00.0',
+      label: 'AMD GPU 0000:0d:00.0 (not found: encodes on the CPU)',
+      missing: true,
+    });
+    expect(SettingsUpdateInputSchema.safeParse({ encodeDevice: 'amd:0000:0c:00.0' }).success).toBe(
+      true,
+    );
+  });
+
   it('gpus lists the effective order, plus gone stored ids as missing', () => {
     const caps = withGpus([RTX, ARC], ['libx265', 'hevc_nvenc', 'hevc_qsv']);
     expect(readSettings(make({ capabilities: caps })).queue.gpus.map((g) => g.id)).toEqual([

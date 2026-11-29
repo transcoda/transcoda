@@ -1,16 +1,20 @@
-// Renders a BuildModel to an ffmpeg argv. Version-specific encoder flags live in ENCODER_ARGS.
+// Renders a BuildModel to an ffmpeg argv. Version-specific encoder flags live in encoders.ts.
 import { isAbsolute } from 'node:path';
 import type { BuildModel, StreamPlan } from '@transcoda/sdk';
 import type { ProbeStream } from '@transcoda/shared';
+import { encoderFlags, opt, profileName, RenderError, yuv420Depth } from './encoders.ts';
 import {
-  type CudaFormat,
   cpuFilterChain,
   cudaFilter,
   cudaFiltersNeeded,
   filterProblem,
+  type GpuFormat,
   hasFilters,
   qsvFilter,
   type Size,
+  vaapiFilter,
+  vaapiFiltersNeeded,
+  vaapiUploadChain,
 } from './filters.ts';
 import {
   checkLoudnessTarget,
@@ -20,204 +24,7 @@ import {
 } from './loudness.ts';
 import { containerCanHold, coverFile, isExtraStream, isMkvCover, kept } from './streams.ts';
 
-/** A model that cannot be rendered safely; the pipeline fails the job with `render: <message>`. */
-export class RenderError extends Error {
-  override name = 'RenderError';
-}
-
-/**
- * Per-stream encoder flags (rate control, speed, profile). `profile` is the encoder's own name for
- * the stream's profile, already checked against its pixel format.
- */
-type EncoderArgs = (i: number, s: StreamPlan, profile: string | null) => string[];
-
-function opt(name: string, i: number, value: string | number | null): string[] {
-  return value === null ? [] : [`-${name}:${i}`, String(value)];
-}
-
-/** Normalised profile (see normalizeProfile) → the encoder's own name and its bit depth. */
-type Profiles = Record<string, { name: string; bitDepth: number }>;
-
-const BASELINE = { name: 'baseline', bitDepth: 8 };
-const MAIN = { name: 'main', bitDepth: 8 };
-const HIGH = { name: 'high', bitDepth: 8 };
-const MAIN10 = { name: 'main10', bitDepth: 10 };
-
-/** The profiles each encoder can be asked for; a profile on any other encoder is a RenderError. */
-const PROFILES: Record<string, Profiles> = {
-  libx264: {
-    baseline: BASELINE,
-    'constrained-baseline': BASELINE,
-    main: MAIN,
-    high: HIGH,
-    high10: { name: 'high10', bitDepth: 10 },
-  },
-  libx265: { main: MAIN, main10: MAIN10, main12: { name: 'main12', bitDepth: 12 } },
-  hevc_nvenc: { main: MAIN, main10: MAIN10 },
-  h264_nvenc: { baseline: BASELINE, 'constrained-baseline': BASELINE, main: MAIN, high: HIGH },
-  hevc_qsv: { main: MAIN, main10: MAIN10 },
-  h264_qsv: { baseline: BASELINE, main: MAIN, high: HIGH },
-};
-
-/**
- * Bit depth of a 4:2:0 pixel format; null for anything else (no supported profile fits it).
- * Target checks use it too, so a converted stream's bit depth means the same in both places.
- */
-export function yuv420Depth(pixelFormat: string): number | null {
-  if (/^(yuv420p|yuvj420p|nv12)$/.test(pixelFormat)) return 8;
-  if (/^(yuv420p10|p010)(le|be)$/.test(pixelFormat)) return 10;
-  if (/^(yuv420p12|p012)(le|be)$/.test(pixelFormat)) return 12;
-  return null;
-}
-
-/**
- * The encoder's name for the stream's profile, checked against its pixel format: libx265
- * silently downgrades and libx264 refuses a profile whose bit depth does not match.
- */
-function profileName(s: StreamPlan, encoder: string): string | null {
-  if (s.profile === null) return null;
-  const profile = PROFILES[encoder]?.[s.profile];
-  if (!profile) throw new RenderError(`profile ${s.profile} is not supported by ${encoder}`);
-  if (s.pixelFormat === null) throw new RenderError(`profile ${s.profile} needs a pixel format`);
-  if (yuv420Depth(s.pixelFormat) !== profile.bitDepth) {
-    throw new RenderError(
-      `profile ${s.profile} (${profile.bitDepth}-bit 4:2:0) does not fit pixel format ${s.pixelFormat}`,
-    );
-  }
-  return profile.name;
-}
-
-const kbps = (n: number) => `${n}k`;
-
-/**
- * A video stream's rate control: `quality` alone is constant quality, `bitrateKbps` alone a target
- * bitrate, and both are capped quality (the bitrate is the most the encoder may spend).
- */
-type Rate =
-  | { kind: 'quality'; quality: number }
-  | { kind: 'bitrate'; kbps: number }
-  | { kind: 'capped'; quality: number; kbps: number }
-  | null;
-
-function rateOf(s: StreamPlan): Rate {
-  if (s.quality !== null && s.bitrateKbps !== null) {
-    return { kind: 'capped', quality: s.quality, kbps: s.bitrateKbps };
-  }
-  if (s.quality !== null) return { kind: 'quality', quality: s.quality };
-  if (s.bitrateKbps !== null) return { kind: 'bitrate', kbps: s.bitrateKbps };
-  return null;
-}
-
-/** A VBV ceiling: maxrate with a two-second-ish buffer (x264 ignores a maxrate without one). */
-const ceiling = (i: number, max: number) => [
-  `-maxrate:${i}`,
-  kbps(max),
-  `-bufsize:${i}`,
-  kbps(max * 2),
-];
-
-/** crf for quality; a VBV ceiling caps it (x264, x265 and SVT-AV1 all honour one with crf). */
-function crfRate(i: number, s: StreamPlan): string[] {
-  const rate = rateOf(s);
-  if (rate === null) return [];
-  if (rate.kind === 'bitrate') return [`-b:${i}`, kbps(rate.kbps)];
-  return [
-    `-crf:${i}`,
-    String(rate.quality),
-    ...(rate.kind === 'capped' ? ceiling(i, rate.kbps) : []),
-  ];
-}
-
-const crfPreset: EncoderArgs = (i, s) => [...crfRate(i, s), ...opt('preset', i, s.preset)];
-// NVENC's constqp ignores a maxrate, so capped quality is VBR with a constant-quality target.
-const nvenc: EncoderArgs = (i, s, profile) => {
-  const rate = rateOf(s);
-  const args =
-    rate === null
-      ? []
-      : rate.kind === 'quality'
-        ? [`-rc:${i}`, 'constqp', `-qp:${i}`, String(rate.quality)]
-        : rate.kind === 'bitrate'
-          ? [`-rc:${i}`, 'vbr', `-b:${i}`, kbps(rate.kbps)]
-          : [
-              `-rc:${i}`,
-              'vbr',
-              `-cq:${i}`,
-              String(rate.quality),
-              `-b:${i}`,
-              '0',
-              ...ceiling(i, rate.kbps),
-            ];
-  return [...args, ...opt('preset', i, s.preset), ...opt('profile', i, profile)];
-};
-// QSV: global_quality alone is ICQ, a bitrate alone VBR. A quality with a bitrate below the maxrate
-// is QVBR (a bitrate equal to the maxrate would pick CBR), so the target sits 1k under the cap.
-const qsv: EncoderArgs = (i, s, profile) => {
-  const rate = rateOf(s);
-  const args =
-    rate === null
-      ? []
-      : rate.kind === 'quality'
-        ? [`-global_quality:${i}`, String(rate.quality)]
-        : rate.kind === 'bitrate'
-          ? [`-b:${i}`, kbps(rate.kbps)]
-          : [
-              `-global_quality:${i}`,
-              String(rate.quality),
-              `-b:${i}`,
-              kbps(Math.max(1, rate.kbps - 1)),
-              ...ceiling(i, rate.kbps),
-            ];
-  return [...args, ...opt('preset', i, s.preset), ...opt('profile', i, profile)];
-};
-// VAAPI has no presets; constant QP via rc_mode CQP. Without an rc_mode ffmpeg picks the best mode
-// the driver has: a bitrate tries AVBR, VBR, CBR; a quality with a bitrate tries QVBR, then ICQ
-// and CQP (a driver without QVBR encodes at the quality, uncapped).
-const vaapi: EncoderArgs = (i, s) => {
-  const rate = rateOf(s);
-  if (rate === null) return [];
-  if (rate.kind === 'quality') return [`-rc_mode:${i}`, 'CQP', `-qp:${i}`, String(rate.quality)];
-  if (rate.kind === 'bitrate') return [`-b:${i}`, kbps(rate.kbps)];
-  return [
-    `-global_quality:${i}`,
-    String(rate.quality),
-    `-b:${i}`,
-    kbps(rate.kbps),
-    `-maxrate:${i}`,
-    kbps(rate.kbps),
-  ];
-};
-
-/** Rate-control, speed and profile flags per video encoder: the part that changes with ffmpeg versions. */
-const ENCODER_ARGS: Record<string, EncoderArgs> = {
-  libx264: (i, s, profile) => [...crfPreset(i, s, profile), ...opt('profile', i, profile)],
-  // x265 takes its profile through x265-params.
-  libx265: (i, s, profile) => [
-    ...crfPreset(i, s, profile),
-    ...opt('x265-params', i, profile === null ? null : `profile=${profile}`),
-  ],
-  libsvtav1: crfPreset,
-  // libaom: crf with a zero bitrate is constant quality, with a nonzero one constrained quality
-  // (that bitrate is the ceiling); its speed knob is cpu-used.
-  'libaom-av1': (i, s) => [
-    ...opt('crf', i, s.quality),
-    ...opt(
-      'b',
-      i,
-      s.bitrateKbps === null ? (s.quality === null ? null : '0') : kbps(s.bitrateKbps),
-    ),
-    ...opt('cpu-used', i, s.preset),
-  ],
-  hevc_nvenc: nvenc,
-  h264_nvenc: nvenc,
-  hevc_qsv: qsv,
-  h264_qsv: qsv,
-  hevc_vaapi: vaapi,
-  h264_vaapi: vaapi,
-};
-
-/** The video encoders the render knows rate-control flags for (`-c:N <encoder>`). */
-export const VIDEO_ENCODERS: ReadonlySet<string> = new Set(Object.keys(ENCODER_ARGS));
+export { RenderError };
 
 /** Subtitle codec → the ffmpeg encoder that writes it. */
 const SUBTITLE_ENCODERS: Record<string, string> = { subrip: 'srt' };
@@ -268,10 +75,16 @@ function loudnessArgs(s: StreamPlan, i: number, measured?: LoudnessMeasurements)
   return [`-filter:${i}`, loudnessFilter(s, m)];
 }
 
-/** How a video stream's frames reach its encoder when they stay on the GPU (see gpuFrames). */
+/**
+ * How a video stream's frames reach its encoder when a GPU takes part (see gpuFrames): QSV, CUDA
+ * or VA-API frames from the GPU decode, or (`vaapi-upload`) frames decoded on the CPU and uploaded
+ * to the VA-API device after the CPU filters.
+ */
 type GpuFrame =
   | { kind: 'qsv'; format: 'nv12' | 'p010' }
-  | { kind: 'cuda'; format: CudaFormat; source: Size };
+  | { kind: 'cuda'; format: GpuFormat; source: Size }
+  | { kind: 'vaapi'; format: GpuFormat; source: Size }
+  | { kind: 'vaapi-upload'; format: GpuFormat | null };
 
 function codecArgs(
   s: StreamPlan,
@@ -289,7 +102,7 @@ function codecArgs(
   const profile = profileName(s, encoder);
   const args = [`-c:${i}`, encoder];
   if (s.type === 'video') {
-    args.push(...(ENCODER_ARGS[encoder]?.(i, s, profile) ?? []), ...deviceArgs(encoder, i, device));
+    args.push(...encoderFlags(encoder, i, s, profile), ...deviceArgs(encoder, i, device));
   }
   if (s.type === 'audio') {
     args.push(...opt('b', i, s.bitrateKbps === null ? null : `${s.bitrateKbps}k`));
@@ -302,6 +115,14 @@ function codecArgs(
   if (gpu?.kind === 'qsv') return [...args, `-filter:${i}`, qsvFilter(s.videoFilters, gpu.format)];
   if (gpu?.kind === 'cuda') {
     return [...args, `-filter:${i}`, cudaFilter(s.videoFilters, gpu.format, gpu.source)];
+  }
+  // VA-API encoders take only VA-API surfaces, so there is no -pix_fmt: scale_vaapi or the
+  // format before hwupload sets it.
+  if (gpu?.kind === 'vaapi') {
+    return [...args, `-filter:${i}`, vaapiFilter(s.videoFilters, gpu.format, gpu.source)];
+  }
+  if (gpu?.kind === 'vaapi-upload') {
+    return [...args, `-filter:${i}`, vaapiUploadChain(s.videoFilters, gpu.format)];
   }
   const chain = s.type === 'video' ? cpuFilterChain(s.videoFilters) : null;
   if (chain !== null) args.push(`-filter:${i}`, chain);
@@ -334,15 +155,19 @@ function metadataArgs(s: StreamPlan, i: number): string[] {
 }
 
 /**
- * The GPU a job decodes and encodes on: CUDA's index (ffmpeg runs with PCI bus order) or an Intel
- * GPU's DRM render node (QSV).
+ * The GPU a job decodes and encodes on: CUDA's index (ffmpeg runs with PCI bus order), an Intel
+ * GPU's DRM render node (QSV, or VA-API when a node names a `*_vaapi` encoder) or an AMD GPU's
+ * render node (VA-API).
  */
-export type RenderDevice = { kind: 'cuda'; index: number } | { kind: 'qsv'; renderNode: string };
+export type RenderDevice =
+  | { kind: 'cuda'; index: number }
+  | { kind: 'qsv'; renderNode: string }
+  | { kind: 'vaapi'; renderNode: string };
 
 /** The vendor of a device; null for none (ffmpeg's default). */
-export function deviceVendor(d: RenderDevice | null): 'nvidia' | 'intel' | null {
+export function deviceVendor(d: RenderDevice | null): 'nvidia' | 'intel' | 'amd' | null {
   if (!d) return null;
-  return d.kind === 'cuda' ? 'nvidia' : 'intel';
+  return d.kind === 'cuda' ? 'nvidia' : d.kind === 'qsv' ? 'intel' : 'amd';
 }
 
 export interface RenderInput {
@@ -368,19 +193,21 @@ export interface RenderInput {
    */
   loudness?: LoudnessMeasurements;
   /**
-   * False: no GPU frames. The source decodes on the CPU where it could decode on the Intel GPU,
-   * and NVENC's frames come back to system memory, so the picture changes run on the CPU (the
-   * retry after the GPU path failed). Absent: see `qsvFrames` and `cudaFrames`.
+   * False: no GPU frames. The source decodes on the CPU where it could decode on the Intel GPU or
+   * into VA-API surfaces, and NVENC's frames come back to system memory, so the picture changes
+   * run on the CPU (the retry after the GPU path failed). Absent: see `qsvFrames`, `cudaFrames`
+   * and `vaapiFrames`.
    */
   gpuDecode?: boolean;
   /**
-   * The source's probed streams (input 0). NVENC's GPU frames need each filtered stream's decoded
-   * size and rotation (`cudaFrames`); absent, its picture changes run on the CPU.
+   * The source's probed streams (input 0). NVENC's and VA-API's GPU frames need each filtered
+   * stream's decoded size and rotation (`cudaFrames`, `vaapiFrames`); absent, the picture changes
+   * run on the CPU.
    */
   sourceStreams?: readonly ProbeStream[];
   /**
    * The filters this ffmpeg has (`ffmpeg -filters`). Absent: unknown, so no path that needs a
-   * CUDA filter (`cudaFrames`).
+   * CUDA or VA-API filter (`cudaFrames`, `vaapiFrames`).
    */
   filters?: readonly string[];
 }
@@ -452,7 +279,8 @@ function ownsDevice(model: BuildModel): boolean {
     own.includes('-hwaccel') ||
     own.includes('-init_hw_device') ||
     own.includes('-hwaccel_device') ||
-    own.includes('-filter_hw_device')
+    own.includes('-filter_hw_device') ||
+    own.includes('-vaapi_device')
   );
 }
 
@@ -517,10 +345,88 @@ function cudaFrames(model: BuildModel, streams: StreamPlan[], r: RenderInput): G
   return frames;
 }
 
-/** The streams whose frames stay on the GPU: QSV's (see qsvFrames) or NVENC's (see cudaFrames). */
+/** A converted video stream encoded with VA-API. */
+const isVaapi = (s: StreamPlan) =>
+  s.type === 'video' && s.mode === 'convert' && (s.encoder?.endsWith('_vaapi') ?? false);
+
+/**
+ * How each VA-API stream's frames reach its encoder, which takes only VA-API surfaces. Null when
+ * no stream encodes with VA-API, or the model sets up its own device or hwaccel (it then brings
+ * its own upload too, as before VA-API had a path of its own).
+ *
+ * GPU frames (`-hwaccel_output_format vaapi`, the picture changes in `vaapiFilter`) when the
+ * source can decode into them: decode not turned off (`gpuDecode: false`, the retry), every
+ * converted video stream encoded with VA-API from the source at a known 8- or 10-bit 4:2:0 format,
+ * from a probed stream of known size that is not rotated (ffmpeg turns only system-memory frames
+ * upright), and this ffmpeg has every filter the chain uses. A source the GPU cannot decode needs
+ * no retry for that: ffmpeg decodes it on the CPU and the chain's hwupload takes its frames up.
+ *
+ * Otherwise each VA-API stream decodes on the CPU, runs the CPU filters and is uploaded
+ * (`vaapiUploadChain`). A pixel format the encoders cannot take (VA-API encodes 4:2:0 as nv12 or
+ * p010) is a RenderError: it would fail on any GPU.
+ */
+function vaapiFrames(model: BuildModel, streams: StreamPlan[], r: RenderInput): GpuFrames | null {
+  const vaapi = streams.filter(isVaapi);
+  if (vaapi.length === 0 || ownsDevice(model)) return null;
+  const formats = new Map<StreamPlan, GpuFormat | null>();
+  for (const s of vaapi) {
+    const depth = s.pixelFormat === null ? null : yuv420Depth(s.pixelFormat);
+    if (s.pixelFormat !== null && depth !== 8 && depth !== 10) {
+      throw new RenderError(
+        `video #${s.sourceIndex}: ${s.encoder} encodes 8- or 10-bit 4:2:0 only, not ${s.pixelFormat}`,
+      );
+    }
+    formats.set(s, depth === null ? null : depth === 8 ? 'nv12' : 'p010');
+  }
+  const upload = (): GpuFrames =>
+    new Map([...formats].map(([s, format]) => [s, { kind: 'vaapi-upload', format }]));
+  const { filters, sourceStreams } = r;
+  if (r.gpuDecode === false || filters === undefined || sourceStreams === undefined) {
+    return upload();
+  }
+  const videos = streams.filter((s) => s.type === 'video' && s.mode === 'convert');
+  const frames: GpuFrames = new Map();
+  for (const s of videos) {
+    const format = formats.get(s);
+    if (!format || (s.input ?? 0) !== 0) return upload();
+    const src = sourceStreams.find((p) => p.index === s.sourceIndex);
+    if (src?.width == null || src.height == null) return upload();
+    if (Math.round(src.rotation ?? 0) % 360 !== 0) return upload();
+    if (vaapiFiltersNeeded(s.videoFilters).some((f) => !filters.includes(f))) return upload();
+    frames.set(s, { kind: 'vaapi', format, source: { width: src.width, height: src.height } });
+  }
+  return frames;
+}
+
+/**
+ * How the GPU-encoded streams' frames reach their encoders: VA-API's (see vaapiFrames), else
+ * QSV's (see qsvFrames) or NVENC's (see cudaFrames) when they stay on the GPU.
+ */
 function gpuFrames(model: BuildModel, streams: StreamPlan[], r: RenderInput): GpuFrames | null {
+  const vaapi = vaapiFrames(model, streams, r);
+  if (vaapi !== null) return vaapi;
   if (r.gpuDecode === false) return null;
   return qsvFrames(model, streams, r.device) ?? cudaFrames(model, streams, r);
+}
+
+/**
+ * The VA-API device: `va`, on the render node of the job's GPU (an AMD GPU's, or an Intel GPU's
+ * when a node names a `*_vaapi` encoder there), else on ffmpeg's default (the first render node
+ * it can open). The filters' hwupload uses it too. With GPU frames the source decodes on the
+ * same device into VA-API surfaces.
+ */
+function vaapiDeviceArgs(device: RenderDevice | undefined, frames: GpuFrames): string[] {
+  const node = device && device.kind !== 'cuda' ? `:${device.renderNode}` : '';
+  const decode = [...frames.values()].some((f) => f.kind === 'vaapi');
+  return [
+    '-init_hw_device',
+    `vaapi=va${node}`,
+    '-filter_hw_device',
+    'va',
+    ...(decode
+      ? ['-hwaccel', 'vaapi', '-hwaccel_output_format', 'vaapi', '-hwaccel_device', 'va']
+      : []),
+  ];
 }
 
 /**
@@ -536,7 +442,8 @@ function gpuFrames(model: BuildModel, streams: StreamPlan[], r: RenderInput): Gp
  * ffmpeg decodes on the CPU where the GPU cannot); otherwise it decodes on the CPU. A model's own
  * `-hwaccel qsv` without a device decodes on that same Intel GPU (`-hwaccel_device qsv`). A model
  * that opens or names its own device, or picks another `-hwaccel`, keeps its setup, and the QSV
- * encoder then uses ffmpeg's default Intel device.
+ * encoder then uses ffmpeg's default Intel device. A VA-API encode opens its own device (see
+ * vaapiDeviceArgs), never together with NVENC or QSV.
  */
 function gpuDeviceArgs(
   model: BuildModel,
@@ -547,6 +454,13 @@ function gpuDeviceArgs(
   const own = [...model.globalArgs, ...model.inputArgs];
   const encodes = (suffix: string) =>
     streams.some((s) => s.type === 'video' && s.mode === 'convert' && s.encoder?.endsWith(suffix));
+  if (frames && [...frames.values()].some((f) => f.kind.startsWith('vaapi'))) {
+    // One device setup per encode: VA-API's cannot be mixed with NVENC's or QSV's.
+    if (encodes('_nvenc') || encodes('_qsv')) {
+      throw new RenderError('a VA-API encode cannot share the encode with NVENC or QSV');
+    }
+    return vaapiDeviceArgs(device, frames);
+  }
   const hwaccel = own.includes('-hwaccel') ? own[own.indexOf('-hwaccel') + 1] : undefined;
   // A model that opens or names its own device keeps its own setup, as for NVENC below.
   const ownDevice = own.includes('-init_hw_device') || own.includes('-hwaccel_device');
