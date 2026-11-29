@@ -9,7 +9,8 @@
 // The site shows other sizes than these few-second clips have (apps/web/src/site/replay.ts).
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -17,7 +18,6 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const WORK = process.env.SITE_REPLAY_WORK ?? '/tmp/transcoda-site-replay';
 const PORT = Number(process.env.SITE_REPLAY_PORT ?? 4184);
 const BASE = `http://127.0.0.1:${PORT}`;
 const OUT = join(ROOT, 'apps/web/src/site/replay.json');
@@ -72,8 +72,15 @@ function log(message: string) {
   process.stdout.write(`site-replay: ${message}\n`);
 }
 
+const exited = (p: ChildProcess) => p.exitCode !== null || p.signalCode !== null;
+
+/** The server this script started, once it has. */
+let child: ChildProcess | null = null;
+
 async function waitFor<T>(what: string, check: () => Promise<T | null>, seconds = 600): Promise<T> {
   for (let i = 0; i < seconds * 2; i++) {
+    // Only the server this script started may answer.
+    if (child && exited(child)) throw new Error(`the server exited while waiting for ${what}`);
     const value = await check().catch(() => null);
     if (value !== null) return value;
     await new Promise((r) => setTimeout(r, 500));
@@ -98,6 +105,16 @@ async function api<T = unknown>(method: string, path: string, data?: unknown): P
   if (set.length > 0) cookie = set.map((c) => c.split(';')[0]).join('; ');
   if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
   return (await res.json()) as T;
+}
+
+/** Whether something already answers on PORT (a server this script did not start). */
+async function portTaken(): Promise<boolean> {
+  try {
+    await fetch(`${BASE}/api/v1/system/health`, { signal: AbortSignal.timeout(2000) });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function startServer(): ChildProcess {
@@ -129,7 +146,12 @@ if (!existsSync(join(ROOT, 'apps/server/dist/main.js'))) {
   process.exit(1);
 }
 
-await rm(WORK, { recursive: true, force: true });
+if (await portTaken()) {
+  console.error(`port ${PORT} is in use: stop what runs there, or set SITE_REPLAY_PORT`);
+  process.exit(1);
+}
+// A new folder for each run, removed at the end: nothing the script did not make is touched.
+const WORK = await mkdtemp(join(tmpdir(), 'transcoda-site-replay-'));
 for (const d of ['config', 'transcode', 'run', 'media/Movies']) {
   await mkdir(join(WORK, d), { recursive: true });
 }
@@ -146,6 +168,7 @@ for (const clip of CLIPS) {
 }
 
 const server = startServer();
+child = server;
 try {
   await waitFor('the server', async () =>
     (await fetch(`${BASE}/api/v1/system/health`)).ok ? true : null,
@@ -189,6 +212,14 @@ try {
     log(`${CLIPS[i]?.title}: ${detail.state}`);
     jobs.push({ title: CLIPS[i]?.title, detail });
   }
+  // Anything else (a failed encode) keeps the last good recording.
+  const expected = ['done', 'nothing_to_do', 'kept_original'];
+  const wrong = jobs.filter((job, i) => job.detail.state !== expected[i]);
+  if (wrong.length > 0) {
+    throw new Error(
+      `not written, unexpected states: ${wrong.map((j) => `${j.title}: ${j.detail.state}`).join('; ')}`,
+    );
+  }
   const first = jobs[0]?.detail;
   const replay = {
     graph: first?.graph,
@@ -202,9 +233,10 @@ try {
   await writeFile(OUT, `${JSON.stringify(shownPaths(replay, media), null, 2)}\n`);
   log(`wrote ${OUT.slice(ROOT.length)}`);
 } finally {
-  if (server.exitCode === null) {
-    const exited = new Promise((resolve) => server.once('exit', resolve));
+  if (!exited(server)) {
+    const done = new Promise((resolve) => server.once('exit', resolve));
     server.kill('SIGTERM');
-    await exited;
+    await done;
   }
+  await rm(WORK, { recursive: true, force: true });
 }

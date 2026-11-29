@@ -118,7 +118,9 @@ describe('buildFrames', () => {
     const still = frames[stillFrame(frames)];
     expect(still?.progress).toBe(60);
     expect(still?.source.currentNode?.nodeId).toBe('render');
-    expect(still?.log[0]?.text).toMatch(/His Girl Friday/);
+    expect(still?.log[0]?.text).toMatch(
+      /His Girl Friday \(1940\)\.mkv {2}H\.264 · 1080p · 3\.20 GB$/,
+    );
     expect(still?.savedGb).toBe(12.5);
   });
 

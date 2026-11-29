@@ -11,6 +11,7 @@ import type { Job, WalkStep } from '@transcoda/contract';
 import type { JobState, JsonValue, TraceEntry, WorkflowGraph } from '@transcoda/shared';
 import type { TraceSource } from '../editor/trace/trace-overlay.ts';
 import { activityLine } from '../jobs/job-text.ts';
+import { fmtBytes } from '../lib/bytes.ts';
 import { fmtKbps } from '../lib/rate.ts';
 import recorded from './replay.json';
 
@@ -30,54 +31,62 @@ export interface Recorded {
 export interface Demo {
   /** The file as the log names it. */
   file: string;
-  /** Codec, picture and size, as the log's first line for the file says. */
-  meta: string;
+  /** The video codec as the log names it. */
+  codec: string;
   height: number;
   bitrateKbps: number;
+  /** The file's size, and the result's when it is encoded. */
+  bytes: number;
+  afterBytes?: number;
   /** The size gate's saving, when the file reaches it. */
   savedPercent?: number;
-  /** Render's line in the log, when the file is encoded. */
-  rendered?: string;
   /** The last log line: what happened to the file. */
   end: string;
   tone: 'good' | 'keep';
-  /** Gigabytes the file saved. */
-  savedGb: number;
+  /** The original was replaced, so the difference counts as saved. */
+  replaced: boolean;
 }
 
 export const DEMO: readonly Demo[] = [
   {
     file: 'Night of the Living Dead (1968).mkv',
-    meta: 'H.264 · 2160p · 21.4 GB',
+    codec: 'H.264',
     height: 2160,
     bitrateKbps: 29_700,
+    bytes: 21_400_000_000,
+    afterBytes: 8_900_000_000,
     savedPercent: 58,
-    rendered: 'encoded and verified · 8.9 GB',
     end: 'replaced · 58 % smaller · original in recycle folder',
     tone: 'good',
-    savedGb: 12.5,
+    replaced: true,
   },
   {
     file: 'Flash Gordon (1954) S01E01.mkv',
-    meta: 'HEVC · 1080p · 2.1 GB',
+    codec: 'HEVC',
     height: 1080,
     bitrateKbps: 10_800,
+    bytes: 2_100_000_000,
     end: 'already HEVC · left alone',
     tone: 'keep',
-    savedGb: 0,
+    replaced: false,
   },
   {
     file: 'His Girl Friday (1940).mkv',
-    meta: 'H.264 · 1080p · 3.2 GB',
+    codec: 'H.264',
     height: 1080,
     bitrateKbps: 4_600,
+    bytes: 3_200_000_000,
+    afterBytes: 2_950_000_000,
     savedPercent: 8,
-    rendered: 'encoded and verified · 2.95 GB',
     end: 'only 8 % smaller · original kept',
     tone: 'keep',
-    savedGb: 0,
+    replaced: false,
   },
 ];
+
+/** Gigabytes a file saved: what its replaced original was larger than the result. */
+const savedGbOf = (demo: Demo): number =>
+  demo.replaced && demo.afterBytes !== undefined ? (demo.bytes - demo.afterBytes) / 1e9 : 0;
 
 /** One entry with the demo's display values in place of the clip's. */
 function illustrateEntry(e: TraceEntry, demo: Demo): TraceEntry {
@@ -203,7 +212,12 @@ export function buildFrames(
         currentNode: { workflowPath: step.workflowPath, nodeId: step.nodeId },
       });
       const first =
-        i === 0 ? { text: `› ${demo.file}  ${demo.meta}`, tone: 'file' as const } : undefined;
+        i === 0
+          ? {
+              text: `› ${demo.file}  ${demo.codec} · ${demo.height}p · ${fmtBytes(demo.bytes)}`,
+              tone: 'file' as const,
+            }
+          : undefined;
       if (type === RENDER_TYPE) {
         // While it encodes, Render has only its planned entry; the verdict comes after.
         const last = own.at(-1);
@@ -220,8 +234,11 @@ export function buildFrames(
         continue;
       }
       const line =
-        type === 'core:size-gate' && demo.rendered
-          ? { text: `  ${pad('render')}${demo.rendered}`, tone: 'step' as const }
+        type === 'core:size-gate' && demo.afterBytes !== undefined
+          ? {
+              text: `  ${pad('render')}encoded and verified · ${fmtBytes(demo.afterBytes)}`,
+              tone: 'step' as const,
+            }
           : first;
       push(
         {
@@ -233,7 +250,7 @@ export function buildFrames(
         line,
       );
     }
-    savedGb += demo.savedGb;
+    savedGb += savedGbOf(demo);
     push(
       {
         source: { trace: job.trace, steps: job.path, jobState: job.state, currentNode: null },

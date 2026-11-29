@@ -387,7 +387,8 @@ button:focus-visible {
   font-size: var(--fs-ui);
 }
 
-.site-docs a {
+.site-docs a,
+.site-footer a {
   display: inline-flex;
   align-items: center;
   min-height: 24px;

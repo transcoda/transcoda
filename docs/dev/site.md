@@ -30,7 +30,7 @@ It runs `scripts/site-replay/record.ts` in the e2e container (`scripts/e2e-docke
 
 ## Screenshots
 
-`e2e/5-site.e2e.ts` serves `apps/web/dist-site` (`e2e/site-server.mjs`) and takes the page with `?still`: desktop (the light and dark projects) and phone (412 px wide), each in light and dark. `pnpm e2e:docker` builds the site before the tests.
+`e2e/5-site.e2e.ts` serves the site build (the git-ignored dist-site folder, through `e2e/site-server.mjs`) and takes the page with `?still`: desktop (the light and dark projects) and phone (412 px wide), each in light and dark. `pnpm e2e:docker` builds the site before the tests.
 
 ## Deploy
 
