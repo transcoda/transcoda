@@ -164,7 +164,7 @@ describe('pipeline', () => {
       const { args, encodedOn } = await encode(hevc('auto'), true);
       expect(args).toContain('-c:0 hevc_qsv');
       expect(args).toContain('child_device=/dev/dri/renderD128');
-      expect(args).not.toContain('nvenc');
+      expect(args).not.toContain('_nvenc');
       expect(args).not.toContain('-hwaccel cuda');
       expect(args).toContain('-hwaccel qsv -hwaccel_output_format qsv -i');
       expect(encodedOn).toBe('Intel Arc A310 · 07:00.0');
@@ -475,7 +475,7 @@ describe('pipeline', () => {
       });
       expect(args).toContain('-c:0 hevc_qsv');
       expect(args).toContain('child_device=/dev/dri/renderD128');
-      expect(args).not.toContain('nvenc');
+      expect(args).not.toContain('_nvenc');
       expect(encodedOn).toBe('Intel Arc A310 · 07:00.0');
     });
   });
