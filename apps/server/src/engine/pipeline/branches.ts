@@ -18,6 +18,7 @@ import {
   recordElseBranch,
   recordRejectedBranch,
   recordWaitingBranch,
+  traceNotRun,
 } from './trace.ts';
 import {
   type End,
@@ -170,10 +171,15 @@ async function runNoWriteSteps(
     problems: [],
   };
   let lastRank = -1;
-  for (const action of actions) {
+  // The first Waiting run put every step on the walk: the ones a stop comes before say so.
+  const notRun = (from: number) => {
+    if (side.approval && !side.approval.reminder) traceNotRun(core, job, ctl, actions.slice(from));
+  };
+  for (const [i, action] of actions.entries()) {
     // A result that waits sends nothing more once the job is stopped: nothing is decided yet.
     if (side.approval && ctl.signal.aborted) {
       out.push(stoppedBefore(ctl));
+      notRun(i);
       break;
     }
     const at = actionNode(action);
@@ -203,6 +209,7 @@ async function runNoWriteSteps(
         const done = await pluginStep(core, job, ctl, p, action, kept, side);
         if (!done) {
           out.push(stoppedBefore(ctl));
+          notRun(i + 1);
           break;
         }
       } else {
@@ -211,6 +218,7 @@ async function runNoWriteSteps(
     } catch (err) {
       if (!(err instanceof Stop)) throw err;
       out.push(stoppedBefore(ctl));
+      notRun(i + 1);
       break;
     }
   }

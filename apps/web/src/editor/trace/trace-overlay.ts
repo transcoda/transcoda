@@ -13,6 +13,7 @@ import {
   SUBWORKFLOW_END_TYPE,
   SUBWORKFLOW_START_TYPE,
   TRACE_CANCELED,
+  TRACE_NOT_RUN,
   type TraceChanges,
   type TraceEntry,
   type WorkflowGraph,
@@ -81,6 +82,7 @@ export function gateDecisions(trace: readonly TraceEntry[]): Map<string, TraceEn
   const byKey = new Map<string, TraceEntry[]>();
   for (const e of [...trace].sort((a, b) => a.seq - b.seq)) {
     if (e.phase !== 'finish' || e.source === 'plugin' || e.reason.startsWith(FAILED)) continue;
+    if (e.reason.startsWith(TRACE_NOT_RUN)) continue;
     const key = attemptKey(e);
     byKey.set(key, [...(byKey.get(key) ?? []), e]);
   }
@@ -264,6 +266,8 @@ export function buildTraceOverlay(
     let status: TraceNodeData['status'];
     if (entry?.reason.startsWith(FAILED)) status = 'failed';
     else if (entry?.reason.startsWith(TRACE_CANCELED) && final) status = 'cancelled';
+    // On the walk, but the job stopped before it started (a step behind an Approval's Waiting).
+    else if (entry?.reason.startsWith(TRACE_NOT_RUN)) status = final ? 'untaken' : 'pending';
     else if (current === n.id) status = 'current';
     else if (isData || (onPath.has(n.id) && entry)) status = 'done';
     else status = final && !undecided.has(n.id) ? 'untaken' : 'pending';
@@ -308,6 +312,13 @@ export function buildTraceOverlay(
     }
   }
   const taken = new Set(takenBy.slice(0, stopAt).flatMap((edges) => [...edges]));
+  // Nor is an edge into or out of a step the job stopped before (old traces have no such entry).
+  const notRun = new Set(
+    [...entries].flatMap(([id, a]) => (a.entry.reason.startsWith(TRACE_NOT_RUN) ? [id] : [])),
+  );
+  for (const e of graph.edges) {
+    if (notRun.has(e.from.node) || notRun.has(e.to.node)) taken.delete(e.id);
+  }
 
   const edges: TraceOverlay['edges'] = new Map();
   for (const e of graph.edges) {
@@ -366,7 +377,8 @@ export interface Decision {
   untaken: boolean;
   /**
    * A step behind an Approval's Waiting on the walk: it ran while the result waited, whatever
-   * came of the job after (a cancel while it waited included).
+   * came of the job after (a cancel while it waited included), unless its entry says it never
+   * started (`not run: …`, a cancel while the steps before it still sent).
    */
   waited: boolean;
 }

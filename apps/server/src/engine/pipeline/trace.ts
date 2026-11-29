@@ -1,11 +1,11 @@
 // The finish-phase entries the pipeline adds to a job's trace after the walk: a size gate's
 // branch, a Render's Damaged, a plugin step's own answer, and the node a stop or failure cut.
-import { RENDER_DAMAGED_PORT, type TraceEntry } from '@transcoda/shared';
+import { RENDER_DAMAGED_PORT, TRACE_NOT_RUN, type TraceEntry } from '@transcoda/shared';
 import { appendTrace, type JobRow, nextTraceSeq } from '../../db/repos/jobs/jobs.ts';
 import { APPROVAL_WAITING_PORT } from '../../nodes/availability.ts';
-import type { ApprovalAction } from '../../nodes/core/approval.ts';
+import type { ApprovalAction, EngineFinishAction } from '../../nodes/core/approval.ts';
 import type { JobControl } from '../queue/scheduler.ts';
-import type { DamagedBranch, GateBranch } from '../walk/walk.ts';
+import { actionNode, type DamagedBranch, type GateBranch } from '../walk/walk.ts';
 import type { PipelineCore } from './core.ts';
 import { type Prepared, stepOf } from './types.ts';
 
@@ -251,6 +251,32 @@ export function recordWaitingBranch(
     ...p.walkPath.slice(at),
   ].map(stepOf);
   core.update(job, ctl, { walkPath: p.walkPath });
+}
+
+/**
+ * A stop came before these steps behind an Approval's Waiting: each gets a `not run:` entry. The
+ * walk lists every Waiting step from before the first one runs (recordWaitingBranch), and a core
+ * notify step writes no entry of its own when it sends, so without it the job page could not tell
+ * a step that never started from one that ran. A shutdown writes nothing (see traceFinish).
+ */
+export function traceNotRun(
+  core: PipelineCore,
+  job: JobRow,
+  ctl: JobControl,
+  actions: readonly EngineFinishAction[],
+): void {
+  const why =
+    ctl.stopReason() === 'cancel' ? 'the job was canceled first' : 'the job stopped first';
+  for (const action of actions) {
+    const at = actionNode(action);
+    if (at === null) continue;
+    traceFinish(core, job, ctl, {
+      ...at,
+      source: action.kind === 'plugin' ? 'plugin' : 'core',
+      port: null,
+      reason: `${TRACE_NOT_RUN} ${why}`,
+    });
+  }
 }
 
 /**

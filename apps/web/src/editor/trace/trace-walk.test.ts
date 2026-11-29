@@ -134,6 +134,19 @@ describe('stopView', () => {
     });
   });
 
+  it('a step the job stopped before (#331) says why it did not run, and took no output', () => {
+    expect(view(8)).toMatchObject({ notRun: null, took: 'File' });
+    const trace = [
+      ...TRACE,
+      entry(12, 'ro-a', 'finish', null, 'not run: the job was canceled first'),
+    ];
+    expect(view(8, trace)).toMatchObject({
+      notRun: 'the job was canceled first',
+      took: null,
+      reason: 'not run: the job was canceled first',
+    });
+  });
+
   it('a node the trace has no entry for says so with null', () => {
     expect(
       view(

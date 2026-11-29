@@ -7,6 +7,7 @@ import type { WalkStep } from '@transcoda/contract';
 import {
   SUBWORKFLOW_END_TYPE,
   SUBWORKFLOW_START_TYPE,
+  TRACE_NOT_RUN,
   type TraceChanges,
   type TraceEntry,
   type WorkflowGraph,
@@ -52,6 +53,11 @@ export interface StopView {
   took: string | null;
   /** The node's own trace entry; null when the trace has none for it. */
   reason: string | null;
+  /**
+   * Why the node never ran although it is on the walk (the job stopped before it, behind an
+   * Approval's Waiting); null when it ran or the trace does not say.
+   */
+  notRun: string | null;
   findings: { key: string; value: string }[];
   changes: TraceChanges | null;
   /** Where the file went next; null when the walk ends here. */
@@ -126,8 +132,9 @@ function outputLabel(
 }
 
 /**
- * The node's entry for this step: its latest attempt; in it the last `failed:` entry, else the last
- * entry that left by the step's port (an Approval on the walk twice), else its last entry.
+ * The node's entry for this step: its latest attempt; in it the last `failed:` entry, else one that
+ * says it never ran, else the last entry that left by the step's port (an Approval on the walk
+ * twice), else its last entry.
  */
 function entryFor(trace: TraceEntry[], ref: CurrentNode, port: string | null) {
   const all = trace.filter(
@@ -138,6 +145,7 @@ function entryFor(trace: TraceEntry[], ref: CurrentNode, port: string | null) {
   const latest = all.filter((e) => e.attempt === attempt).sort((a, b) => a.seq - b.seq);
   const entry =
     latest.filter((e) => e.reason.startsWith('failed:')).at(-1) ??
+    latest.filter((e) => e.reason.startsWith(TRACE_NOT_RUN)).at(-1) ??
     latest.filter((e) => port !== null && e.port === port).at(-1) ??
     latest.at(-1) ??
     null;
@@ -235,14 +243,21 @@ export function stopView(
       ];
     });
 
+  const notRun = entry?.reason.startsWith(TRACE_NOT_RUN)
+    ? entry.reason.slice(TRACE_NOT_RUN.length).trim()
+    : null;
   return {
     title: title(ref),
     kind: def?.kind ?? null,
     within,
     from,
     data,
-    took: outputLabel(ref, port ?? entry?.port ?? null, graph, children, catalog),
+    took:
+      notRun === null
+        ? outputLabel(ref, port ?? entry?.port ?? null, graph, children, catalog)
+        : null,
     reason: entry?.reason ?? null,
+    notRun,
     findings: Object.entries(entry?.findings ?? {}).map(([key, v]) => ({
       key,
       value: findingText(v),
