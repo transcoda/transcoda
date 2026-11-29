@@ -20,6 +20,7 @@ import {
 } from '@transcoda/shared';
 import type { Catalog } from '../../hooks/use-catalog.ts';
 import type { TraceNodeData, TraceOverlay } from '../flow/types.ts';
+import { type SkippedBy, skippedByBranches, tookOf } from './branch-outputs.ts';
 
 export type { TraceOverlay };
 
@@ -385,6 +386,16 @@ export interface Decision {
    * started (`not run: …`, a cancel while the steps before it still sent).
    */
   waited: boolean;
+  /**
+   * A plugin finish step with outputs, on its own answer: the label of the output it took; null on
+   * every other entry.
+   */
+  took: string | null;
+  /**
+   * A finish step behind an output a plugin finish step did not take, once the job is settled:
+   * that step's title and the output it took (null: none). Null otherwise.
+   */
+  skippedBy: SkippedBy | null;
 }
 
 /**
@@ -416,6 +427,9 @@ export function decisions(
   const onWalk = new Set((steps ?? []).map((s) => `${pathKey(s.workflowPath)}#${s.nodeId}`));
   const answered = superseded(trace);
   const behindWaiting = waitedSteps(steps ?? []);
+  const skipped = settled
+    ? skippedByBranches(trace, graph, children, catalog, steps ?? [])
+    : new Map<string, SkippedBy>();
   for (const e of inWalkOrder(trace, steps)) {
     if (answered.has(e)) continue;
     const g = e.workflowPath.length === 0 ? graph : children.get(pathKey(e.workflowPath));
@@ -430,6 +444,9 @@ export function decisions(
       continue;
     }
     const def = node ? catalog?.byType.get(node.type) : undefined;
+    const key = `${pathKey(e.workflowPath)}#${e.nodeId}`;
+    // Off the walk because a plugin's output was not taken (the walk is pruned): not a size gate.
+    const skippedBy = e.phase === 'finish' ? (skipped.get(key) ?? null) : null;
     out.push({
       key: String(e.seq),
       attempt: e.attempt,
@@ -456,8 +473,11 @@ export function decisions(
         evaluated.has(e.attempt) &&
         onWalk.size > 0 &&
         e.phase === 'finish' &&
-        !onWalk.has(`${pathKey(e.workflowPath)}#${e.nodeId}`),
-      waited: behindWaiting.has(`${pathKey(e.workflowPath)}#${e.nodeId}`),
+        skippedBy === null &&
+        !onWalk.has(key),
+      waited: behindWaiting.has(key),
+      took: tookOf(e, node, catalog),
+      skippedBy,
       within:
         e.workflowPath.length > 0
           ? runTitle(e.workflowPath, graph, children, catalog, names)

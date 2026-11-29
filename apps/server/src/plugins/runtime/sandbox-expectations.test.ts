@@ -1,10 +1,13 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fakeHookContext } from '@transcoda/sdk/testing';
 import type { JsonValue } from '@transcoda/shared';
 import { PROTOCOL_VERSION } from '@transcoda/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type FixtureName, fixturePluginPath, hostPath } from '../testing/build.ts';
 import { type HostHandle, type SpawnedHost, spawnHost, startHost } from '../testing/spawn.ts';
-import { sandboxExpectations } from './sandbox-expectations.ts';
+import { runningUnderRosetta, sandboxExpectations } from './sandbox-expectations.ts';
 
 const started: HostHandle[] = [];
 afterEach(async () => {
@@ -184,3 +187,31 @@ async function callOf(h: HostHandle, hook: 'decide', nodeType: string) {
   });
   return h.next('result');
 }
+
+describe('the expectation table under Rosetta', () => {
+  it('natively accepts exactly PATH and NODE_ENV and an unreadable fd 4', () => {
+    const table = sandboxExpectations({ isolatedUid: null, ownUid: 1000, rosetta: false });
+    expect(table.envKeys).toBe('NODE_ENV,PATH');
+    expect(table.fd4).toBeInstanceOf(RegExp);
+    expect((table.fd4 as RegExp).test('OK')).toBe(false);
+  });
+
+  it('under Rosetta accepts only its UV_USE_IO_URING and its readable fd 4, nothing else', () => {
+    const table = sandboxExpectations({ isolatedUid: 65001, ownUid: 0, rosetta: true });
+    expect(table.envKeys).toBe('NODE_ENV,PATH,UV_USE_IO_URING');
+    expect((table.fd4 as RegExp).test('OK')).toBe(true);
+    expect(table.uid).toBe('65001');
+    expect(table.spawn).toBe('ERR_ACCESS_DENIED');
+  });
+
+  it('detects Rosetta from its runtime in the memory map', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'maps-'));
+    const translated = join(dir, 'translated');
+    writeFileSync(translated, '7ffff000-7ffff800 r-xp 00000000 00:2a 12 /run/rosetta/rosetta\n');
+    const native = join(dir, 'native');
+    writeFileSync(native, '55550000-55551000 r-xp 00000000 08:01 34 /usr/local/bin/node\n');
+    expect(runningUnderRosetta(translated)).toBe(true);
+    expect(runningUnderRosetta(native)).toBe(false);
+    expect(runningUnderRosetta(join(dir, 'missing'))).toBe(false);
+  });
+});

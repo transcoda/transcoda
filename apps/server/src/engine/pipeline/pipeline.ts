@@ -27,6 +27,7 @@ import type { ExecuteOutcome, JobControl, JobExecutor, SlotFit } from '../queue/
 import { actionNode } from '../walk/walk.ts';
 import { awaitApproval } from './approval.ts';
 import { preparedFromParked, readParkedJob } from './approval-resume.ts';
+import { BranchRun } from './branch-outputs.ts';
 import { takeElse, takeQualityElse } from './branches.ts';
 import { PipelineCore } from './core.ts';
 import { coverFailure, coverTimeoutMs, encode } from './encode.ts';
@@ -126,9 +127,13 @@ export class Pipeline implements JobExecutor {
         // Auto's encoders move to the slot's vendor; a named encoder never does. Null (ffmpeg
         // lacks the target) or a target that cannot render: the job encodes as built (prepare's
         // fit keeps such a job off the other vendor's slots, so this is a last resort).
+        // Auto never picks VA-API, so nothing moves to an AMD GPU.
         const caps = this.core.capabilitiesOf();
         const usable = caps.encoders.filter((e) => encoderUsable(e, caps));
-        const target = retarget(p.model, p.autoStreams, vendor, usable) ?? p.model;
+        const target =
+          vendor === 'amd'
+            ? p.model
+            : (retarget(p.model, p.autoStreams, vendor, usable) ?? p.model);
         const moved = target === p.model ? null : this.core.renderFor(p, target, device);
         if (moved) {
           p.model = target;
@@ -145,10 +150,11 @@ export class Pipeline implements JobExecutor {
         }
         p.command = renderCommandLine(this.core.deps.config.ffmpegPath, p.args);
         // Only a job that encodes on that GPU names it: not a software encode, not the other
-        // vendor's encoder.
-        const suffix = vendor === 'nvidia' ? '_nvenc' : '_qsv';
+        // vendor's encoder. VA-API runs on an Intel GPU's render node too.
+        const suffix =
+          vendor === 'nvidia' ? /_nvenc$/ : vendor === 'intel' ? /_(qsv|vaapi)$/ : /_vaapi$/;
         const onGpu = kept(p.model).some(
-          (s) => s.type === 'video' && s.mode === 'convert' && s.encoder?.endsWith(suffix),
+          (s) => s.type === 'video' && s.mode === 'convert' && suffix.test(s.encoder ?? ''),
         );
         if (onGpu) encodedOn = slotGpuLabel(slot, this.core.deps.capabilities());
       }
@@ -439,8 +445,10 @@ export class Pipeline implements JobExecutor {
     const wrote = () => p.written !== null;
     /** The highest finish phase a plugin step already ran in (-1: none). */
     let lastPluginRank = -1;
+    /** The outputs the plugin steps with outputs took; a step behind another one is passed over. */
+    const branches = new BranchRun();
     for (const [actionIndex, action] of p.actions.entries()) {
-      if (actionIndex < from) continue;
+      if (actionIndex < from || !branches.runs(action)) continue;
       if (wrote() && ctl.signal.aborted && ctl.stopReason() === 'shutdown') {
         problems.push(stoppedBefore(ctl));
         break;
@@ -597,16 +605,19 @@ export class Pipeline implements JobExecutor {
             problem(
               `${action.description}: skipped, its phase ${action.phase} is earlier than a phase that already ran`,
             );
+            branches.took(this.core, job, ctl, p, action, null);
           } else if (!wrote()) {
             // Unreachable: prepare ends such jobs kept_original, and validation orders them after
             // the write.
             return fail(final('internal', 'plugin finish step before a write'));
           } else {
             lastPluginRank = finishPhaseRank(action.phase);
-            if (!(await pluginStep(this.core, job, ctl, p, action, state))) {
+            const answer = await pluginStep(this.core, job, ctl, p, action, state);
+            if (!answer) {
               problems.push(stoppedBefore(ctl));
               break;
             }
+            branches.took(this.core, job, ctl, p, action, answer.port);
           }
         }
       } catch (err) {
@@ -630,8 +641,8 @@ export class Pipeline implements JobExecutor {
 
   /**
    * Ends a test-encode dry run after verify and measuring: the size gates before the first write
-   * decide on the measured size, the quality gates on the output's score (the first failing one keeps the original, with its own numbers);
-   * the first replace or move-copy (or the end of the list) means it would replace. No step that
+   * decide on the measured size, the quality gates on the output's score (the first failing one
+   * keeps the original, with its own numbers); the first replace or move-copy (or the end of the list) means it would replace. No step that
    * writes, notifies or calls a plugin runs.
    */
   private async endTestEncode(

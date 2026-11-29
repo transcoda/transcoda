@@ -494,6 +494,7 @@ describe('runLine', () => {
     beforeBytes: 0,
     afterBytes: 0,
     dependsOnSize: 0,
+    sidecarsOnly: 0,
     ...over,
   });
   const brief = (dryRun: boolean, c: RunBrief['counts']): RunBrief => ({
@@ -507,6 +508,15 @@ describe('runLine', () => {
     force: false,
     createdAt: '2026-10-21T18:00:00.000Z',
     counts: c,
+  });
+
+  it('counts the jobs that only wrote subtitle files apart (#366)', () => {
+    expect(runLine(brief(false, counts({ done: 3, sidecarsOnly: 1, total: 3 })))).toContain(
+      '2 replaced, 1 subtitles written, 0 failed',
+    );
+    expect(runLine(brief(true, counts({ dry_run: 3, sidecarsOnly: 2, total: 3 })))).toContain(
+      '1 would replace, 2 would write subtitles, ',
+    );
   });
 
   it('a dry run counts would replace, depend on size and nothing to do apart (#41)', () => {

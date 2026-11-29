@@ -10,6 +10,7 @@ import {
   setJobProbe,
   updateJob,
 } from './jobs/jobs.ts';
+import { SIDECARS_ONLY_PLAN } from './jobs/testing.ts';
 import { insertLibrary, softDeleteLibrary } from './libraries.ts';
 import { metricsTotals } from './metrics.ts';
 import { insertRecycled } from './recycled.ts';
@@ -156,6 +157,40 @@ describe('metricsTotals', () => {
       { libraryId: 'l1', outcome: 'failed', jobs: 1 },
     ]);
     expect(t.perLibrary[0]?.retries).toBe(3);
+  });
+
+  it('counts a done job that only wrote subtitle files as subtitles_written, apart from done (#366)', () => {
+    library('l1', 'Movies');
+    library('l2', 'Shows');
+    job('a', 'l1', { state: 'done' });
+    result('a');
+    job('subs', 'l1', { state: 'done' });
+    result('subs', { plan: SIDECARS_ONLY_PLAN, replacedTo: null, afterBytes: 1000 });
+    setJobProbe(db, 'subs', { durationSeconds: 1200 });
+    job('only-subs', 'l2', { state: 'done' });
+    result('only-subs', { plan: SIDECARS_ONLY_PLAN, replacedTo: null, afterBytes: 1000 });
+    job('kept-subs', 'l2', { state: 'kept_original' });
+    result('kept-subs', { outcome: 'kept_original', plan: SIDECARS_ONLY_PLAN });
+    const t = metricsTotals(db);
+    expect(t.finished).toEqual([
+      { libraryId: 'l1', outcome: 'done', jobs: 1 },
+      { libraryId: 'l1', outcome: 'subtitles_written', jobs: 1 },
+      // In the place of `done`, which has no jobs left in l2.
+      { libraryId: 'l2', outcome: 'subtitles_written', jobs: 1 },
+      { libraryId: 'l2', outcome: 'kept_original', jobs: 1 },
+    ]);
+    // Nothing replaced or encoded: no bytes and no media seconds.
+    expect(t.perLibrary.find((l) => l.libraryId === 'l1')).toMatchObject({
+      sourceBytes: 1000,
+      outputBytes: 600,
+      savedBytes: 400,
+      mediaSeconds: 0,
+    });
+    expect(t.perLibrary.find((l) => l.libraryId === 'l2')).toMatchObject({
+      sourceBytes: 0,
+      outputBytes: 0,
+      savedBytes: 0,
+    });
   });
 
   it('counts failed jobs by failure code, unknown without one', () => {

@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { buildCatalog } from '../../hooks/use-catalog.ts';
 import { catalogFixture as catalog, nodesFixture } from '../../testing/fixtures/catalog.ts';
 import { chainMainReplace, otterFinchSub } from '../../testing/fixtures/graphs.ts';
+import { RESCAN, TELL } from '../../testing/fixtures/plugin-outputs.ts';
+import { filterHint } from '../ui/NodeSearch.tsx';
 import {
   checkConnection,
   compatibleTargets,
@@ -193,6 +195,32 @@ describe('connection rules', () => {
       afterTitle: 'Approval',
       afterOutput: 'Waiting',
     });
+  });
+
+  it('after either output of a plugin finish step with outputs: its phase and later, named by the output (SDK 1.6.0)', () => {
+    const withOutputs = buildCatalog([...phased.nodes, RESCAN, TELL]);
+    for (const [port, label] of [
+      ['listed', 'Listed'],
+      ['missing', 'Not listed'],
+    ] as const) {
+      const rule = nextNodeRule(single(RESCAN.type), 'src', port, withOutputs);
+      expect(rule).toEqual({
+        kind: 'finish-after',
+        minRank: 3,
+        noWrite: false,
+        afterTitle: 'Rescan library',
+        afterOutput: label,
+      });
+      const listed = compatibleTargets(withOutputs, 'file', 'workflow', rule).map((n) => n.type);
+      expect(listed.sort()).toEqual([...NON_WRITING, RESCAN.type, TELL.type].sort());
+      expect(filterHint('file', undefined, rule)).toBe(
+        `After Rescan library's ${label}, only finish steps that run at this point or later are listed`,
+      );
+    }
+    expect(freeOutputs(single(RESCAN.type), 'src', withOutputs).map((p) => p.id)).toEqual([
+      'listed',
+      'missing',
+    ]);
   });
 
   it("after the size gate's No a finish node with no declared phase is not offered", () => {

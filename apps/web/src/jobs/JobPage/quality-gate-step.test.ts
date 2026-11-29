@@ -23,6 +23,8 @@ const gate = (over: Partial<Decision> = {}): Decision => ({
   untaken: false,
   waited: false,
   branch: null,
+  took: null,
+  skippedBy: null,
   ...over,
 });
 

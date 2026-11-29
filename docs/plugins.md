@@ -345,6 +345,10 @@ Quiet dialogue and loud scenes are a common complaint, and players normalize mus
 
 Only an added track is normalized, never a track in place, even when Encode audio re-encodes the audio: normalizing changes the mix, and the original should stay in the file. When one of the node's devices cannot play the default track and **When a target cannot play a kept track** is "add track", the normalized copy is the track added for them (and so the default). A plan or dry run lists the copy as "added: … loudness normalized to -16 LUFS"; its ffmpeg command shows loudnorm without measured values, since nothing is measured until the file is encoded. A track that is silent cannot be measured: it is normalized in one pass, with a warning. A file whose audio was already given a normalized copy is "already processed" for that workflow, like any other.
 
+## Plugin finish steps with more than one output
+
+A plugin's finish step can have several outputs and pick one when it runs, after the file is written: a library rescan could have **Listed** and **Not listed**, for example. Wire the steps that should follow to each output; only the ones on the output the step picked run. The "+" search on an output lists only the steps that may come after it (the same phase or a later one). On the job page the step says which output it took, the canvas lights that side, and the steps behind the other outputs read "Didn't run". If the step fails without picking an output, nothing behind it runs; steps wired beside it on the same output run either way. A plan-only dry run does not run plugin steps, so it shows every side as possible.
+
 ## If a step fails
 
 A finish step runs after the file is replaced, so a failure never undoes the replacement and never loses the file. What the job shows depends on whether the step is required:

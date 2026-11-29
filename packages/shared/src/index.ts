@@ -17,6 +17,18 @@ export * from './plugins/protocol.ts';
 export * from './plugins/types.ts';
 export { isTokenScope, TOKEN_SCOPES, type TokenScope } from './scopes.ts';
 export {
+  ALWAYS,
+  type BranchChoices,
+  type BranchGuard,
+  type BranchTake,
+  branchKey,
+  guardAnd,
+  guardHolds,
+  guardOr,
+  guardPossible,
+  isAlways,
+} from './workflows/branch-guard.ts';
+export {
   type FinishPath,
   type FinishStepFacts,
   finishPathAfter,

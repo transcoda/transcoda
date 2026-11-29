@@ -60,6 +60,8 @@ function encodeStep(converted: Converted) {
     branch: null,
     untaken: false,
     waited: false,
+    took: null,
+    skippedBy: null,
   };
   const [s] = steps([d], CTX);
   if (!s) throw new Error('no step');

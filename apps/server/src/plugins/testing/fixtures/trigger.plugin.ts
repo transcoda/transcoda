@@ -1,7 +1,13 @@
 import { definePlugin, defineTrigger } from '@transcoda/sdk';
 import { z } from 'zod';
 
-type Body = { eventType?: string; paths?: string[]; files?: unknown; reason?: string };
+type Body = {
+  eventType?: string;
+  paths?: string[];
+  files?: unknown;
+  reason?: string;
+  dedupKey?: string;
+};
 
 // Answers by the request's `eventType`, so a test can ask for each kind of answer.
 const answer = defineTrigger({
@@ -27,7 +33,12 @@ const answer = defineTrigger({
       default:
         return {
           kind: 'files',
-          files: (body.paths ?? []).map((path) => ({ path, note: 'imported' })),
+          // With `dedupKey`, each file's key is that text and its path.
+          files: (body.paths ?? []).map((path) => ({
+            path,
+            note: 'imported',
+            ...(body.dedupKey === undefined ? {} : { dedupKey: `${body.dedupKey}:${path}` }),
+          })),
         };
     }
   },

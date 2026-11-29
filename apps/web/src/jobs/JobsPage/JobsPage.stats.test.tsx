@@ -96,6 +96,25 @@ describe('Jobs page stats', () => {
     ).toBeTruthy();
   });
 
+  it('Files done counts the jobs that only wrote subtitle files apart, only when there are some', async () => {
+    expect(screen.queryByText(/subtitles/)).toBeNull();
+    mocks.history.mockResolvedValue({
+      ...HISTORY,
+      days: HISTORY.days.map((d) => (d.date === '2026-10-24' ? { ...d, subtitlesWritten: 12 } : d)),
+    });
+    await renderPage();
+    const week = await screen.findByRole('region', { name: 'Last 7 days' });
+    const card = within(week).getByRole('group', { name: 'Files done' });
+    expect(within(card).getByText('1,878')).toBeTruthy();
+    expect(within(card).getByText('636 replaced')).toBeTruthy();
+    expect(within(card).getByText('12 subtitles')).toBeTruthy();
+    expect(
+      within(card).getByRole('img', {
+        name: 'Sat 24 Oct: 429 replaced · 690 kept original · 12 subtitles written',
+      }),
+    ).toBeTruthy();
+  });
+
   it("today's tiles ask the server for its today", async () => {
     await renderPage();
     expect(mocks.stats).toHaveBeenCalledWith({});

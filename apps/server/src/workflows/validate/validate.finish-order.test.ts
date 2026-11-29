@@ -32,7 +32,24 @@ const phaseNode = (phase: FinishPhase) =>
     settings: z.object({}),
   });
 
-const registry = testRegistry(...FINISH_PHASES.map(phaseNode));
+/** A plugin finish step with outputs (SDK 1.6.0): what follows each obeys the phase order too. */
+const branching = defineNode({
+  type: 'test:branching',
+  version: 1,
+  kind: 'finish',
+  finishPhase: 'library-manager',
+  title: 'Branching',
+  description: 'd',
+  icon: 'x',
+  inputs: [filePort],
+  outputs: [
+    { id: 'listed', label: 'Listed', type: 'file' },
+    { id: 'missing', label: 'Not listed', type: 'file' },
+  ],
+  settings: z.object({}),
+});
+
+const registry = testRegistry(...FINISH_PHASES.map(phaseNode), branching);
 const defs = registry.list().map((entry) => entry.def);
 
 /** Every finish step's file outputs shown by default: where the "+" search offers finish steps. */
@@ -81,6 +98,8 @@ describe('the "+" search offer matches the validator', () => {
         ['core:approval', 'else'],
         ['core:approval', 'waiting'],
         [RENDER_TYPE, 'done'],
+        ['test:branching', 'listed'],
+        ['test:branching', 'missing'],
       ]),
     );
     expect(candidates.map((d) => d.type)).toEqual(

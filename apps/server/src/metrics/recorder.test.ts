@@ -34,7 +34,12 @@ function slots(busy: Record<string, string | null>): EngineEvent {
 function setup(
   times: Record<
     string,
-    { startedAt: string | null; finishedAt: string | null; mediaSeconds?: number }
+    {
+      startedAt: string | null;
+      finishedAt: string | null;
+      mediaSeconds?: number;
+      sidecarsOnly?: boolean;
+    }
   > = {},
 ) {
   let now = t0;
@@ -110,6 +115,27 @@ describe('MetricsRecorder job durations', () => {
       { labels: { lane: 'encode', outcome: 'failed' }, value: 0 },
     ]);
     expect(rec.jobDurations().find((h) => h.labels.outcome === 'done')?.sum).toBe(9000);
+  });
+});
+
+describe('MetricsRecorder: jobs that only wrote subtitle files (#366)', () => {
+  it('labels them subtitles_written, so encode speed and replaced counts leave them out', () => {
+    const { rec } = setup({
+      a: {
+        startedAt: '2026-01-01T00:00:00.000Z',
+        finishedAt: '2026-01-01T00:00:20.000Z',
+        mediaSeconds: 3600,
+        sidecarsOnly: true,
+      },
+    });
+    rec.handle(changed('a', 'encoding', 'encode'));
+    rec.handle(changed('a', 'done'));
+    expect(rec.jobMediaSeconds()).toEqual([
+      { labels: { lane: 'encode', outcome: 'subtitles_written' }, value: 3600 },
+    ]);
+    expect(rec.jobDurations().map((h) => h.labels)).toEqual([
+      { lane: 'encode', outcome: 'subtitles_written' },
+    ]);
   });
 });
 

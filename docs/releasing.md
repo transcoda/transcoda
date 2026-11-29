@@ -26,7 +26,7 @@ The plugin SDK (`packages/sdk`) and each official plugin in [transcoda-plugins](
 
 A pre-release tag (`v0.3.0-rc.1`) publishes only its own version tag, never `latest` or `0.3`.
 
-Every pushed image (releases and `main`) gets a signed build provenance and an SBOM attestation, stored in GHCR next to it; on a release tag the Docker workflow also attaches both to the GitHub Release (`transcoda-v<version>.sigstore.json`, the same provenance as `transcoda-v<version>.intoto.jsonl`, and `transcoda-v<version>.spdx.json`). The Docker workflow also adds the image's digest to the release notes, with the command that verifies it. How to check them is in [`SECURITY.md`](../SECURITY.md#verifying-the-image).
+Every pushed image (releases and `main`) gets a signed build provenance and an SBOM attestation, stored in GHCR next to it; on a release tag the Docker workflow also attaches both to the GitHub Release (`transcoda-v<version>.sigstore.json`, the same provenance as `transcoda-v<version>.intoto.jsonl`, and `transcoda-v<version>.spdx.json`). The Docker workflow also adds the image's digest to the release notes, with the command that verifies it. All of this happens while the release is still a draft; GitHub Releases are immutable once published, so their files and tag never change afterwards (only the title and notes stay editable). How to check them is in [`SECURITY.md`](../SECURITY.md#verifying-the-image).
 
 ## Schedule
 
@@ -44,10 +44,10 @@ You need maintainer rights. Every step except the tag runs through a normal pull
 
 1. **Check the milestone.** Move anything still open to the next milestone.
 2. **For a minor or major release, write the highlights** (optional): a few paragraphs and screenshots in `.changes/highlights.md` and `.changes/images/`, added in the release pull request or earlier. They open the release notes on GitHub. How to write them is in [`.changes/README.md`](../.changes/README.md#highlights-for-a-minor-or-major-release).
-3. **Make the release branch** from an up-to-date `main`:
+3. **Make the release branch** from an up-to-date `main`. Any branch name works except `release/*` (the `main` ruleset covers `release/*` too, so a new one can't be pushed); the release is tagged on `main` after the merge, so the name doesn't matter:
 
    ```sh
-   git switch -c release/0.2.0 origin/main
+   git switch -c <your-name>/release-0.2.0 origin/main
    pnpm release 0.2.0 --dry-run   # preview, changes nothing
    pnpm release 0.2.0
    ```
@@ -63,10 +63,24 @@ You need maintainer rights. Every step except the tag runs through a normal pull
    git push origin v0.2.0
    ```
 
-6. **Watch the workflows.** `release.yml` checks that the tag matches the version in `apps/server/package.json` and is on `main` (or a `release/*` branch), then publishes the GitHub Release with the `CHANGELOG.md` section, its screenshots linked to the tagged files. `docker.yml` builds and pushes the image tags above for amd64 and arm64.
+6. **Watch the workflows.** `release.yml` checks that the tag matches the version in `apps/server/package.json` and is on `main` (or is a patch of an older release, below), then creates the GitHub Release as a **draft** with the `CHANGELOG.md` section, its screenshots linked to the tagged files. `docker.yml` builds and pushes the image tags above for amd64 and arm64, attaches the provenance and SBOM to the draft, adds the image digest to its notes, and publishes it once the image passed its sandbox and hardening checks. Don't publish the draft by hand: a published release is immutable, and a file added later can't go on it. If a check fails, the draft stays unpublished: re-run the failed job if it was a flake, otherwise delete the draft and cut the next patch.
 7. **Close the milestone** and create the next one, four weeks out.
 
-A patch release is the same, from `main`. If `main` already has features meant for the next minor release, branch the patch from the last release tag instead (`git switch -c release/0.2.1 v0.2.0`), cherry-pick the fixes, run `pnpm release 0.2.1`, push the branch and tag its head (keep the branch: the release check looks for it). Then copy the new `CHANGELOG.md` section and `changelog.json` entry to `main` in a pull request.
+A patch release is the same, from `main`. If `main` already has features meant for the next minor release, cut the patch from the line's newest release tag instead. Its tag is not on `main`, so the release check accepts it only as a patch: `v<x>.<y>.<z>` with `z` at least 1, built on top of the newest earlier `v<x>.<y>.*` tag (so `v0.2.2` must contain `v0.2.1`). No branch is needed for the check; the tag carries the commit.
+
+```sh
+git fetch origin --tags
+git switch -c <your-name>/release-0.2.1 v0.2.0
+git cherry-pick -x <fix commits from main>
+pnpm release 0.2.1
+pnpm check                     # no CI runs on this branch: check it here (and pnpm e2e:docker for UI fixes)
+git commit -am "Release: 0.2.1"
+git push origin HEAD           # for the record; not a release/* name
+git tag -a v0.2.1 -m "Transcoda 0.2.1" HEAD
+git push origin v0.2.1
+```
+
+The workflows that run are the tagged commit's own copies, so the patch line needs this check: a patch cut from a tag older than `v0.10.0` must also cherry-pick the commits of #384 (this check) and #373 (the draft-first release, without which an older `docker.yml` can't attach its files to an immutable release) before tagging. Then copy the new `CHANGELOG.md` section and `changelog.json` entry to `main` in a pull request.
 
 ## Releasing the plugin SDK
 
@@ -85,4 +99,4 @@ A patch release is the same, from `main`. If `main` already has features meant f
 
 To check the package before a release: `pnpm --filter @transcoda/sdk build && pnpm --filter @transcoda/sdk pack`.
 
-Release tags are protected: once pushed, a tag can't be moved or deleted. If a release is broken, cut the next patch version; never re-tag.
+Release tags are protected: once pushed, a tag can't be moved or deleted. Published releases are immutable: their files can't be changed or added to either. If a release is broken, cut the next patch version; never re-tag.

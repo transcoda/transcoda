@@ -6,6 +6,7 @@ import {
   NodeProblemSchema,
 } from '@transcoda/shared';
 import type { Database } from '../../open.ts';
+import { SIDECARS_ONLY_MATCH_SQL } from './prior-runs.ts';
 import { parseJson, parseStringList, toJson } from './rows.ts';
 
 // The job_results table: one result per finished job.
@@ -148,6 +149,15 @@ export function findJobResult(db: Database, jobId: string): JobResultRow | null 
     | DbResult
     | undefined;
   return r ? toResult(r) : null;
+}
+
+/** The job's result is of a job that only wrote subtitle files and kept the video as it is. */
+export function isSidecarsOnlyResult(db: Database, jobId: string): boolean {
+  return (
+    db
+      .prepare(`SELECT 1 FROM job_results r WHERE r.job_id = ? AND ${SIDECARS_ONLY_MATCH_SQL('r')}`)
+      .get(jobId) !== undefined
+  );
 }
 
 /**

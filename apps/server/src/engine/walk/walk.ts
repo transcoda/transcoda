@@ -8,12 +8,10 @@ import {
   type ProbeResult,
 } from '@transcoda/sdk';
 import {
+  type BranchGuard,
   type Edge,
-  FINISH_PHASES,
-  finishPhaseRank,
   type JsonValue,
   type NodeInstance,
-  portShown,
   RUN_SUBWORKFLOW_TYPE,
   RunSubworkflowSettingsSchema,
   SUBWORKFLOW_END_TYPE,
@@ -39,6 +37,7 @@ import type { NodeRegistry } from '../../nodes/registry.ts';
 import { RemoteHookError } from '../../nodes/remote.ts';
 import { SIZE_GATE_SHARED_TEXT } from '../../workflows/validate/validate.ts';
 import { type AutoPick, modelChanges, modelFromProbe } from '../model/model.ts';
+import { branchOutputs, type FinishOrderDeps, fileOutputs, finishOrder } from './finish-order.ts';
 import { picksOf, pluginGuard } from './model-diff.ts';
 import { nodeSettings } from './node-settings.ts';
 import { traceInput } from './trace-input.ts';
@@ -115,8 +114,8 @@ class WalkFailed extends Error {
   }
 }
 
-function step({ workflowPath, nodeId, port }: PathStep): PathStep {
-  return { workflowPath: [...workflowPath], nodeId, port };
+function step({ workflowPath, nodeId, port, when }: PathStep): PathStep {
+  return { workflowPath: [...workflowPath], nodeId, port, ...(when ? { when } : {}) };
 }
 
 function message(err: unknown): string {
@@ -125,11 +124,6 @@ function message(err: unknown): string {
 
 function dataKey(workflowPath: string[], nodeId: string): string {
   return `${workflowPath.join('/')}/${nodeId}`;
-}
-
-/** The node's file outputs its settings show; the walk never follows a hidden one. */
-function fileOutputs(def: AnyNodeDefinition, n: NodeInstance): string[] {
-  return def.outputs.filter((p) => p.type === 'file' && portShown(p, n.settings)).map((p) => p.id);
 }
 
 /** A Render that runs with Quality check on: its Damaged output is shown. */
@@ -513,6 +507,23 @@ class Walker {
         // The file continues by `pass` (the first output); what the gate's `else` leads to is
         // walked apart, since only a gate that fails takes it. Render's Damaged likewise.
         await this.decideBranches(graph, path, n, def);
+        const branches = branchOutputs(def, n, this.isPlugin(n));
+        if (branches !== null) {
+          // A plugin finish step with outputs picks one when it runs, after the write: the steps
+          // behind every output are walked, each tagged with the outputs it needs (`when`).
+          const next = graph.edges.filter(
+            (e) => e.from.node === id && branches.includes(e.from.port),
+          );
+          await this.finishSet(
+            graph,
+            path,
+            next,
+            seen,
+            (to) => this.notAfterFinish(to, path),
+            (e) => [[{ workflowPath: [...path], nodeId: id, port: e.from.port }]],
+          );
+          return 'stopped';
+        }
       }
       ref.port = port;
       if (port === null) return 'stopped';
@@ -522,21 +533,50 @@ class Walker {
         // Only finish nodes may share an output: they all act on the one result, so they run
         // one after the other, in phase order (see finishOrder). The path ends with them.
         const shared = `output ${port} has ${next.length} connections; only finish steps can share an output`;
-        const refs = this.finishOrder(graph, path, next, seen, (to, first) =>
+        await this.finishSet(graph, path, next, seen, (to, first) =>
           first ? this.fail(id, path, phase, shared) : this.notAfterFinish(to, path),
         );
-        for (const ref of refs) {
-          this.steps.push(ref);
-          // A gate decides for the steps after it; its siblings would run whatever it decides.
-          const n = graph.nodes.find((x) => x.id === ref.nodeId);
-          if (n !== undefined && isGateType(n.type) && n.bypassed !== true) {
-            this.fail(ref.nodeId, path, 'pass', SIZE_GATE_SHARED_TEXT);
-          }
-          await this.decideFinish(ref);
-        }
         return 'stopped';
       }
       id = (next[0] as (typeof next)[number]).to.node;
+    }
+  }
+
+  /** Whether the node comes from a plugin. */
+  private isPlugin(n: NodeInstance): boolean {
+    return this.deps.registry.get(n.type)?.source.kind === 'plugin';
+  }
+
+  /** What `finishOrder` needs of the walk at `path`. */
+  private orderDeps(path: string[]): FinishOrderDeps {
+    return {
+      def: (n) => this.def(n, path),
+      plugin: (n) => this.isPlugin(n),
+      fail: (id, reason) => this.fail(id, path, 'pass', reason),
+    };
+  }
+
+  /**
+   * The finish steps `starts` lead into, on the path in the order they run (finishOrder), each
+   * with its data and side branches decided. The path ends with them.
+   */
+  private async finishSet(
+    graph: WorkflowGraph,
+    path: string[],
+    starts: Edge[],
+    seen: ReadonlySet<string>,
+    bad: (n: NodeInstance, first: boolean) => never,
+    startGuard?: (e: Edge) => BranchGuard,
+  ): Promise<void> {
+    const refs = finishOrder(this.orderDeps(path), graph, path, starts, seen, bad, startGuard);
+    for (const ref of refs) {
+      this.steps.push(ref);
+      // A gate decides for the steps after it; its siblings would run whatever it decides.
+      const n = graph.nodes.find((x) => x.id === ref.nodeId);
+      if (n !== undefined && isGateType(n.type) && n.bypassed !== true) {
+        this.fail(ref.nodeId, path, 'pass', SIZE_GATE_SHARED_TEXT);
+      }
+      await this.decideFinish(ref);
     }
   }
 
@@ -592,78 +632,6 @@ class Walker {
   }
 
   /**
-   * The finish nodes reachable from `starts` (the connections of one output), in the order they
-   * run: as if chained in finish-phase order (render → gate → write → library manager → media
-   * server → notify). A node runs after the finish nodes wired before it; among the nodes free to run, the
-   * lower phase goes first, then the one further left on the canvas (`position.x`), then the
-   * higher one (`position.y`), then the one earlier in `graph.nodes`. A node follows the output
-   * a file leaves it by (a gate: `pass`; bypassed: its first). `bad(n, first)` fails the walk at
-   * a node that is not a finish node (`first`: it is one of `starts`).
-   */
-  private finishOrder(
-    graph: WorkflowGraph,
-    path: string[],
-    starts: Edge[],
-    seen: ReadonlySet<string>,
-    bad: (n: NodeInstance, first: boolean) => never,
-  ): NodeRef[] {
-    const index = new Map(graph.nodes.map((n, i) => [n.id, i]));
-    const found = new Map<string, { order: number[]; port: string | null }>();
-    const into = new Map<string, number>();
-    const after = new Map<string, string[]>();
-    const work = starts.map((e) => ({ id: e.to.node, first: true }));
-    for (const s of starts) into.set(s.to.node, 0);
-    for (let item = work.shift(); item !== undefined; item = work.shift()) {
-      const { id, first } = item;
-      if (found.has(id)) continue;
-      const n = graph.nodes.find((x) => x.id === id);
-      if (!n) return this.fail(id, path, 'pass', `node ${id} is missing`);
-      if (seen.has(id)) this.fail(id, path, 'pass', 'the workflow has a cycle');
-      const def = this.def(n, path);
-      if (def.kind !== 'finish') bad(n, first);
-      // A finish node without a phase (none in core or a plugin) runs last.
-      const rank = def.finishPhase ? finishPhaseRank(def.finishPhase) : FINISH_PHASES.length;
-      const port = fileOutputs(def, n)[0] ?? null;
-      const { x, y } = n.position;
-      found.set(id, { order: [rank, x, y, index.get(id) ?? 0], port });
-      const next =
-        port === null ? [] : graph.edges.filter((e) => e.from.node === id && e.from.port === port);
-      after.set(
-        id,
-        next.map((e) => e.to.node),
-      );
-      for (const e of next) {
-        into.set(e.to.node, (into.get(e.to.node) ?? 0) + 1);
-        work.push({ id: e.to.node, first: false });
-      }
-    }
-    const refs: NodeRef[] = [];
-    const ready = [...found.keys()].filter((id) => (into.get(id) ?? 0) === 0);
-    const order = (id: string) => (found.get(id) as { order: number[] }).order;
-    const before = (a: string, b: string) => {
-      const [oa, ob] = [order(a), order(b)];
-      for (const [i, v] of oa.entries()) if (v !== ob[i]) return v - (ob[i] as number);
-      return 0;
-    };
-    while (ready.length > 0) {
-      ready.sort(before);
-      const id = ready.shift() as string;
-      const { port } = found.get(id) as { port: string | null };
-      refs.push({ nodeId: id, workflowPath: [...path], graph, port });
-      for (const to of after.get(id) ?? []) {
-        const left = (into.get(to) ?? 0) - 1;
-        into.set(to, left);
-        if (left === 0) ready.push(to);
-      }
-    }
-    if (refs.length < found.size) {
-      const stuck = [...found.keys()].find((id) => !refs.some((r) => r.nodeId === id)) as string;
-      this.fail(stuck, path, 'pass', 'the workflow has a cycle');
-    }
-    return refs;
-  }
-
-  /**
    * The finish nodes behind `nodeId`'s `port` (a gate's `else`, Render's Damaged), in the order
    * they run (several may share the output: see finishOrder). Their data is resolved now, like
    * the main path's.
@@ -677,7 +645,7 @@ class Walker {
   ): Promise<NodeRef[]> {
     const starts = graph.edges.filter((e) => e.from.node === nodeId && e.from.port === port);
     if (starts.length === 0) return [];
-    const refs = this.finishOrder(graph, path, starts, new Set([nodeId]), (n) =>
+    const refs = finishOrder(this.orderDeps(path), graph, path, starts, new Set([nodeId]), (n) =>
       this.fail(
         n.id,
         path,
@@ -749,7 +717,7 @@ class Walker {
         );
       }
       if (builtBefore) {
-        actions.push(...builtBefore);
+        actions.push(...builtBefore.map((a) => (ref.when ? { ...a, when: ref.when } : a)));
         continue;
       }
       const data = await this.dataFor(n, def, graph, path);
@@ -810,6 +778,7 @@ class Walker {
           if (phase === undefined) {
             return this.fail(nodeId, path, 'finish', 'a plugin finish node has no phase');
           }
+          const outputs = branchOutputs(def, n, true);
           for (const action of result.actions) {
             if (action.kind !== 'plugin') {
               return this.fail(
@@ -827,6 +796,7 @@ class Walker {
               nodeId,
               workflowPath: [...path],
               settings,
+              ...(outputs ? { branchOutputs: outputs } : {}),
             });
           }
         } else {
@@ -838,6 +808,12 @@ class Walker {
           actions.push(...coreOnlyActions(n.type, nodeId, path, settings));
         }
         this.finished.set(dataKey(path, nodeId), actions.slice(firstAction));
+        // Behind a plugin finish step's outputs: when each runs (the same node may sit elsewhere too).
+        if (ref.when) {
+          for (let i = firstAction; i < actions.length; i++) {
+            actions[i] = { ...(actions[i] as EngineFinishAction), when: ref.when };
+          }
+        }
       } else {
         this.note(nodeId, path, phase, port, 'no-op');
         if (def.kind === 'finish') this.finished.set(dataKey(path, nodeId), []);
