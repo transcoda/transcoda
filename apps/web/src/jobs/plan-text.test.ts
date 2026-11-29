@@ -50,6 +50,7 @@ describe('planText', () => {
 
     expect(wouldDo(plan)).toBe('Rewrite once');
     expect(wouldDo(identityPlan())).toBe('Nothing');
+    expect(wouldDo({ ...plan, sidecarsOnly: true })).toBe('Write subtitle files');
     expect(containerLine(plan)).toBe('MP4 → MKV · remux');
     expect(containerLine(identityPlan())).toBe('MKV');
   });

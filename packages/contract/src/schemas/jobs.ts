@@ -117,6 +117,12 @@ export const JobSchema = z.object({
       /** The original was kept because the source is damaged: the UI says "Damaged source". */
       sourceDamaged: z.boolean().default(false),
       /**
+       * Only subtitle files were (or, in a dry run, would be) written next to the video, which is
+       * kept as it is: the UI says "Subtitles written". The jobs list always sends it; absent
+       * reads as false.
+       */
+      sidecarsOnly: z.boolean().optional(),
+      /**
        * The recycled original was put back (a restore not undone): the output is not in place.
        * The jobs list always sends it; other places that build a result may leave it out.
        */
@@ -167,6 +173,11 @@ export const JobSchema = z.object({
       expiresAt: z.iso.datetime(),
       beforeBytes: z.number().int(),
       afterBytes: z.number().int(),
+      /**
+       * Only subtitle files wait (the job writes nothing else): `afterBytes` is their size, and
+       * the video is kept as it is. Absent reads as false.
+       */
+      sidecarsOnly: z.boolean().optional(),
     })
     .nullable(),
 });
@@ -194,6 +205,11 @@ export const JobResultSchema = z.object({
    * the job state is `kept_original`. Steps behind Render's Damaged have run (real jobs only).
    */
   sourceDamaged: z.boolean().default(false),
+  /**
+   * Only subtitle files were (or would be) written next to the video; it was kept as it is (the
+   * plan's `sidecarsOnly`). Absent reads as false.
+   */
+  sidecarsOnly: z.boolean().optional(),
 });
 
 /**

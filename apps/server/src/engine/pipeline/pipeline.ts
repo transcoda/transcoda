@@ -3,7 +3,7 @@
 // Each phase lives in its own module (pipeline-prepare, -encode, -output, -steps, -branches,
 // -trace); the state they share is PipelineCore (pipeline-core.ts).
 import { basename, dirname } from 'node:path';
-import { finishPhaseRank, type Lane, TRACE_CANCELED } from '@transcoda/shared';
+import { finishPhaseRank, type Lane, RENDER_DONE_PORT, TRACE_CANCELED } from '@transcoda/shared';
 import { type EncodeSlot, slotGpuLabel } from '../../capabilities/devices.ts';
 import {
   deleteApproval,
@@ -36,10 +36,13 @@ import { moveCopy, recycleSidecarsAfterReplace, replace } from './output.ts';
 import { runPrepare } from './prepare.ts';
 import {
   dropBeforeReplace,
+  extractedBytes,
   extractSidecars,
   installAfterReplace,
+  sidecarsOnlyNote,
   stageBeforeReplace,
   writeAfterMoveCopy,
+  writeBesideOriginal,
 } from './sidecars.ts';
 import { afterReplace, finishWritten, notify, pluginStep } from './steps.ts';
 import {
@@ -47,6 +50,7 @@ import {
   traceFinish,
   traceGateAfterTrackChanges,
   traceGatePass,
+  traceGateSidecarsOnly,
   traceStopped,
   traceTrackChanges,
 } from './trace.ts';
@@ -111,7 +115,8 @@ export class Pipeline implements JobExecutor {
     const p = this.core.prepared.get(job.id);
     if (!p) throw new Error(`job ${job.id} was not prepared`);
     p.slot = slot;
-    if (slot !== null) {
+    // A job that only writes subtitle files encodes nothing: there is no argv to move to a GPU.
+    if (slot !== null && !p.sidecarsOnly) {
       // The slot's GPU is known only now: the argv rendered at Build names none (or the pinned one).
       const { device } = slot;
       const vendor = deviceVendor(device);
@@ -292,6 +297,7 @@ export class Pipeline implements JobExecutor {
       p.renderNodeId === null ? p.lastBuildNode : { nodeId: p.renderNodeId, workflowPath: [] };
     ctl.setCurrentNode(p.runningNode);
     job = this.core.update(job, ctl, { state: 'encoding', progress: null });
+    if (p.sidecarsOnly) return this.runSidecarsOnly(job, ctl, p);
 
     // Sidecars are copied (open handle checked, no symlink, size capped) before anything reads them.
     for (const [n, copy] of p.extraInputFiles) {
@@ -371,7 +377,38 @@ export class Pipeline implements JobExecutor {
   }
 
   /**
-   * The finish steps from `actions[from]` on. `resumed`: that step is an Approval whose result
+   * A job whose only change is writing subtitle files (`p.sidecarsOnly`): they are extracted from
+   * the source, and nothing is encoded or verified; the video is never remuxed. The finish steps
+   * then write the files next to the original (or the copy) and leave the video as it is.
+   */
+  private async runSidecarsOnly(job: JobRow, ctl: JobControl, p: Prepared): Promise<End> {
+    const unextracted = await extractSidecars(this.core, ctl, p);
+    if (unextracted !== null) return unextracted;
+    ctl.releaseEncoder?.();
+    p.runningNode = null;
+    if (p.renderNodeId !== null) {
+      traceFinish(this.core, job, ctl, {
+        nodeId: p.renderNodeId,
+        workflowPath: [],
+        source: 'core',
+        port: RENDER_DONE_PORT,
+        reason:
+          'Render: only subtitle files to write: extracted them, the video is kept as it is \u2192 Done',
+      });
+    }
+    // The video is the original: its size is the result's.
+    if (job.dryRun) return this.endTestEncode(job, ctl, p, p.fp.sizeBytes);
+    if (!p.writes) return this.core.keepOriginal(job, ctl, p, NEVER_WRITES, [], p.fp.sizeBytes);
+    await this.core.waitWhilePaused(ctl);
+    this.core.stopIfAborted(ctl);
+    // What an Approval step parks is the extracted files, not a copy of the video.
+    return this.runFinish(job, ctl, p, await extractedBytes(this.core, p), 0, null);
+  }
+
+  /**
+   * The finish steps from `actions[from]` on. `measured`: the encoded output's size, or for a job
+   * that only writes subtitle files the extracted files' (what an Approval step parks); the
+   * video's size is then the original's. `resumed`: that step is an Approval whose result
    * was parked before a restart, picked up again with its expiry.
    */
   private async runFinish(
@@ -382,7 +419,7 @@ export class Pipeline implements JobExecutor {
     from: number,
     resumed: { expiresAt: string } | null,
   ): Promise<End> {
-    let afterBytes = measured;
+    let afterBytes = p.sidecarsOnly ? p.fp.sizeBytes : measured;
     const state: Written = {
       afterBytes,
       replacedTo: null,
@@ -422,6 +459,13 @@ export class Pipeline implements JobExecutor {
       try {
         if (action.kind === 'size-gate') {
           const gate = p.gates.find((g) => g.actionIndex === actionIndex);
+          if (p.sidecarsOnly) {
+            // Nothing was encoded: there is no size to measure, and the video stays as it is.
+            if (gate) {
+              traceGateSidecarsOnly(this.core, job, ctl, gate.nodeId, action.minSavingPercent);
+            }
+            continue;
+          }
           if (p.trackChanges !== null) {
             // An earlier gate wrote only the track changes: there is no encode left to measure.
             if (gate)
@@ -468,12 +512,29 @@ export class Pipeline implements JobExecutor {
             continue;
           }
           const gate = p.gates.find((g) => g.actionIndex === actionIndex);
-          const answer = await awaitApproval(this.core, job, ctl, p, action, gate, afterBytes, {
+          const parked = p.sidecarsOnly ? measured : afterBytes;
+          const answer = await awaitApproval(this.core, job, ctl, p, action, gate, parked, {
             actionIndex,
             resumed: actionIndex === from ? resumed : null,
           });
           if (answer.kind === 'end') return answer.end;
           job = answer.job;
+        } else if (action.kind === 'replace' && p.sidecarsOnly) {
+          // Only subtitle files to write: they go next to the original, which is not replaced.
+          const r = await writeBesideOriginal(this.core, job, ctl, p, action.recycleFolder);
+          if (r.kind === 'requeue') {
+            if (!wrote()) return r;
+            failure = final('source_changed', 'file changed during processing');
+          } else if (r.kind === 'failure') {
+            failure = r.failure;
+          } else {
+            state.dest = p.realPath;
+            state.mode = 'kept';
+            state.note = sidecarsOnlyNote(r.written, 'kept');
+            markWritten();
+            for (const text of r.problems) problem(text);
+            // No afterReplace hook: nothing was replaced (onJobDone still runs).
+          }
         } else if (action.kind === 'replace') {
           // Subtitle files are copied beside the original first: a copy that fails writes nothing.
           const staging = wrote() ? { staged: [] } : await stageBeforeReplace(this.core, job, p);
@@ -505,8 +566,11 @@ export class Pipeline implements JobExecutor {
           if (failure === null) {
             markWritten();
             if (state.dest !== null) {
-              for (const text of await writeAfterMoveCopy(this.core, job, p, state.dest))
-                problem(text);
+              const w = await writeAfterMoveCopy(this.core, job, p, state.dest);
+              for (const text of w.problems) problem(text);
+              if (p.sidecarsOnly && (state.mode === 'moved' || state.mode === 'copied')) {
+                state.note = sidecarsOnlyNote(w.written, state.mode);
+              }
             }
             await afterReplace(this.core, job, ctl, p, state);
           }
@@ -574,6 +638,10 @@ export class Pipeline implements JobExecutor {
       const saving = savingPercent(p.fp.sizeBytes, afterBytes);
       const min = action.minSavingPercent;
       const gate = p.gates.find((g) => g.actionIndex === actionIndex);
+      if (p.sidecarsOnly) {
+        if (gate) traceGateSidecarsOnly(this.core, job, ctl, gate.nodeId, min);
+        continue;
+      }
       if (tracks !== null) {
         if (gate) traceGateAfterTrackChanges(this.core, job, ctl, gate, min);
         continue;
@@ -619,7 +687,10 @@ export class Pipeline implements JobExecutor {
     reason: string | null,
     afterBytes: number,
   ): Promise<End> {
-    await this.core.deps.testOutputs?.keep(job.id, p.outputPath, p.model.container);
+    // A job that only writes subtitle files has no output to keep: the video is the original.
+    if (!p.sidecarsOnly) {
+      await this.core.deps.testOutputs?.keep(job.id, p.outputPath, p.model.container);
+    }
     await this.core.removeTemp(job.id);
     this.core.finish(
       job,

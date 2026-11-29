@@ -280,6 +280,29 @@ describe('job report', () => {
     expect(text).not.toContain('Failing node');
   });
 
+  it('a job that only writes subtitle files says so, as written only once it is done', () => {
+    const result = {
+      outcome: 'done' as const,
+      beforeBytes: 1000,
+      afterBytes: 1000,
+      estimatedBytes: null,
+      command: null,
+      replacedTo: null,
+      sourceDamaged: false,
+      sidecarsOnly: true,
+      warnings: [],
+      nodeProblems: [],
+      problems: [],
+    };
+    const text = (outcome: 'done' | 'dry_run' | 'failed') =>
+      jobReportText(jobReport({ ...detail, result: { ...result, outcome } }, titles));
+    expect(text('done')).toContain(
+      'nothing replaced, only subtitle files written (video kept as it is)',
+    );
+    expect(text('dry_run')).toContain('only subtitle files would be written (video kept as it is)');
+    expect(text('failed')).toContain('only subtitle files to write (video kept as it is)');
+  });
+
   it('shows the problems after the write on a Problems line', () => {
     const r = jobReport(
       {

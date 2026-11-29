@@ -395,7 +395,8 @@
   border-color: var(--line-strong);
   color: var(--muted);
 }
-.job-chip.is-replaced {
+.job-chip.is-replaced,
+.job-chip.is-sidecars {
   background: var(--st-replaced);
   border-color: var(--st-replaced);
   color: var(--st-replaced-ink);
@@ -430,11 +431,13 @@
 .job-detail-text.is-queued {
   color: var(--faint);
 }
-.job-detail-text.is-replaced {
+.job-detail-text.is-replaced,
+.job-detail-text.is-sidecars {
   color: var(--st-replaced-text);
 }
 /* Desktop rows: the chip already says "Replaced"; the sizes beside it read as plain text. */
-.job-table .job-detail-text.is-replaced {
+.job-table .job-detail-text.is-replaced,
+.job-table .job-detail-text.is-sidecars {
   color: var(--text);
 }
 .job-detail-text.is-failed {

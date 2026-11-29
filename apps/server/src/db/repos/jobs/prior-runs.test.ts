@@ -30,6 +30,7 @@ describe('prior runs', () => {
       workflowVersion: 1,
       createdAt: '2026-10-01T10:00:00.000Z',
       matched: 'source',
+      sidecarsOnly: false,
     });
     expect(findPriorRun(db, 'out', 'w1', 2)).toMatchObject({
       workflowVersion: 1,
@@ -88,6 +89,27 @@ describe('prior runs', () => {
     ).toBe(`already failed by v3 on ${at}; use Process again to run it anyway`);
   });
 
+  it('a job that only wrote subtitle files keeps its file processed, and the reason says so', () => {
+    job('subs', { workflowVersion: 2 });
+    updateJob(db, 'subs', { state: 'done' }, at(1));
+    const plan = {
+      container: { from: 'mkv', to: 'mkv' },
+      streams: [],
+      rewrite: true,
+      sidecarsOnly: true as const,
+    };
+    // The file stays as it was: its fingerprint is the job's source and its output.
+    insertJobResult(
+      db,
+      result('subs', { fingerprint: 'same', outputFingerprint: 'same', workflowVersion: 2, plan }),
+    );
+    const prior = findPriorRun(db, 'same', 'w1', 3);
+    expect(prior).toMatchObject({ outcome: 'done', workflowVersion: 2, sidecarsOnly: true });
+    expect(alreadyProcessedReason(prior as NonNullable<typeof prior>)).toBe(
+      `already done by v2 on ${now.toISOString()}; that job wrote its subtitle files next to this file and kept the file as it is; use Process again to run it anyway`,
+    );
+  });
+
   it('findProcessedResult matches the source or the written file, real jobs and counted outcomes only', () => {
     const real = (id: string, r: Partial<JobResultRow>, when: Date) => {
       job(id, { workflowVersion: r.workflowVersion ?? 1 });
@@ -127,6 +149,7 @@ describe('prior runs', () => {
       createdAt: at(1).toISOString(),
       matched: 'source',
       by: 'fingerprint',
+      sidecarsOnly: false,
     });
     // The same by content hash, source or output; a fingerprint is never a hash.
     expect(h('h1')).toMatchObject({ jobId: 'src', matched: 'source', by: 'hash' });

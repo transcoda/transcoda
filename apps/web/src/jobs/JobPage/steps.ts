@@ -29,7 +29,7 @@ import { languageNameOf } from '../plan-text.ts';
 import { approvalSentence, coreFinishSentence } from './finish-step-words.ts';
 import { withoutTitle, withoutVerdict } from './reason-text.ts';
 import { sizeGateSentence } from './size-gate-step.ts';
-import { embedSubtitles, extractSubtitles } from './subtitle-steps.ts';
+import { embedSubtitles, extractSubtitles, listAnd, sidecarsOnlyWrite } from './subtitle-steps.ts';
 import { bitDepthOf, pictureOf, videoRate } from './video-encode-text.ts';
 
 export { didText } from './reason-text.ts';
@@ -82,6 +82,8 @@ export interface StepContext {
   replacedTo: 'recycle' | 'deleted' | null;
   /** The source turned out damaged (`result.sourceDamaged`): the Damaged side's steps ran. */
   sourceDamaged?: boolean;
+  /** Only subtitle files are written (`plan.sidecarsOnly`): the write steps keep the video. */
+  sidecarsOnly?: boolean;
   /** The workflow's nodes on a Damaged side (`damagedSideOf`), top level only. */
   damagedSide?: ReadonlySet<string>;
   /** `result.nodeProblems`: the last attempt's problems and warnings, each on its node's step. */
@@ -182,12 +184,6 @@ const pastOf = (ctx: StepContext) => !ctx.dryRun && ctx.state === 'done';
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
-
-/** "A", "A and B", "A, B and C". */
-function listAnd(items: string[]): string {
-  if (items.length <= 1) return items.join('');
-  return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
-}
 
 const unique = (items: string[]) => [...new Set(items)];
 
@@ -689,6 +685,10 @@ function finishStep(
   past: boolean,
   problems: readonly NodeProblem[] = [],
 ): string {
+  if (ctx.sidecarsOnly && d.type !== null && WRITES.has(d.type)) {
+    const how = { dryRun: ctx.dryRun, final: isFinalState(ctx.state), past };
+    return sidecarsOnlyWrite(d.type, str(d.settings.outputRoot) ?? 'the output folder', how);
+  }
   const said = coreFinishSentence(d, ctx, past, problems) ?? reasonSentence(d);
   return d.took === null ? said : `${said} \u2192 ${d.took}`;
 }
@@ -792,12 +792,10 @@ function step(d: Decision, ctx: StepContext, around: Around): Step {
         sentence: sizeGateSentence(d, ctx.dryRun, measured, around.replaces),
       };
     }
-    return {
-      ...base,
-      badge: 'finish',
-      quiet: false,
-      sentence: finishStep(d, ctx, past, around.problems),
-    };
+    // Only subtitle files to write: nothing is verified before the write steps.
+    const side = ctx.sidecarsOnly === true && d.type !== null && WRITES.has(d.type);
+    const sentence = finishStep(d, ctx, past, around.problems);
+    return { ...base, badge: side ? null : 'finish', quiet: false, sentence };
   }
   if (d.reason === 'no-op') {
     return { ...base, badge: 'same', quiet: true, sentence: 'Does nothing to the file' };

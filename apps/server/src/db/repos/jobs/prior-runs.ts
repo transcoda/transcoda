@@ -10,6 +10,8 @@ export interface PriorRun {
   createdAt: string;
   /** The file was that job's source, or it is the file the job wrote. */
   matched: 'source' | 'output';
+  /** That job only wrote subtitle files next to the file and kept it as it is. */
+  sidecarsOnly?: boolean;
 }
 
 /**
@@ -21,11 +23,13 @@ export interface PriorRun {
 export function alreadyProcessedReason(prior: PriorRun): string {
   const base = `already ${prior.outcome} by v${prior.workflowVersion} on ${prior.createdAt}`;
   const what =
-    prior.matched === 'output'
-      ? '; this file is what that job wrote'
-      : prior.outcome === 'done'
-        ? '; this file is the original from before then (moved back from the recycle folder?)'
-        : '';
+    prior.outcome === 'done' && prior.sidecarsOnly === true
+      ? '; that job wrote its subtitle files next to this file and kept the file as it is'
+      : prior.matched === 'output'
+        ? '; this file is what that job wrote'
+        : prior.outcome === 'done'
+          ? '; this file is the original from before then (moved back from the recycle folder?)'
+          : '';
   return `${base}${what}; use Process again to run it anyway`;
 }
 
@@ -53,8 +57,8 @@ export function findPriorRun(
     askingVersion: workflowVersion,
   });
   if (processed) {
-    const { outcome, workflowVersion: v, createdAt, matched } = processed;
-    return { outcome, workflowVersion: v, createdAt, matched };
+    const { outcome, workflowVersion: v, createdAt, matched, sidecarsOnly } = processed;
+    return { outcome, workflowVersion: v, createdAt, matched, sidecarsOnly };
   }
   if (opts.processedOnly) return null;
   const failed = db
@@ -69,6 +73,13 @@ export function findPriorRun(
     ? { outcome: 'failed', workflowVersion, createdAt: failed.createdAt, matched: 'source' }
     : null;
 }
+
+/**
+ * SQL: 1 when the result `alias` is of a job that only wrote subtitle files and kept the video as
+ * it is (its stored plan's `sidecarsOnly`), else 0.
+ */
+export const SIDECARS_ONLY_SQL = (alias: string) =>
+  `coalesce(json_extract(${alias}.plan, '$.sidecarsOnly'), 0)`;
 
 /** Outcomes that count as "already processed" for the Already processed node (not `failed`). */
 const PROCESSED_SQL = ['done', 'nothing_to_do', 'kept_original'].map((s) => `'${s}'`).join(',');
@@ -102,6 +113,8 @@ export interface ProcessedResult {
   matched: 'source' | 'output';
   /** By what: the same file (fingerprint), or the same content (sampled hash). */
   by: 'fingerprint' | 'hash';
+  /** The job only wrote subtitle files and kept the file as it is (its plan's `sidecarsOnly`). */
+  sidecarsOnly: boolean;
 }
 
 /**
@@ -139,14 +152,14 @@ export function findProcessedResult(
   const select = (column: string, matched: string) =>
     `SELECT r.job_id AS jobId, r.workflow_id AS workflowId, r.workflow_version AS workflowVersion,
        r.outcome AS outcome, r.created_at AS createdAt, '${matched}' AS matched,
-       '${q.by}' AS by, r.rowid AS rid
+       '${q.by}' AS by, ${SIDECARS_ONLY_SQL('r')} AS sidecarsOnly, r.rowid AS rid
      FROM job_results r JOIN jobs j ON j.id = r.job_id
      WHERE r.${column} = @fp AND r.workflow_id = @workflowId ${version}
        AND r.outcome IN (${PROCESSED_SQL}) AND j.dry_run = 0 AND r.job_id <> @exclude
        ${retake}`;
   const r = db
     .prepare(
-      `SELECT jobId, workflowId, workflowVersion, outcome, createdAt, matched, by FROM (
+      `SELECT jobId, workflowId, workflowVersion, outcome, createdAt, matched, by, sidecarsOnly FROM (
          ${select(source, 'source')} UNION ALL ${select(output, 'output')}
        ) ORDER BY createdAt DESC, rid DESC LIMIT 1`,
     )
@@ -156,6 +169,6 @@ export function findProcessedResult(
       exclude: q.excludeJobId ?? '',
       ...(q.workflowVersion === null ? {} : { version: q.workflowVersion }),
       ...(q.askingVersion === undefined ? {} : { asking: q.askingVersion }),
-    }) as ProcessedResult | undefined;
-  return r ?? null;
+    }) as (Omit<ProcessedResult, 'sidecarsOnly'> & { sidecarsOnly: number }) | undefined;
+  return r ? { ...r, sidecarsOnly: r.sidecarsOnly === 1 } : null;
 }

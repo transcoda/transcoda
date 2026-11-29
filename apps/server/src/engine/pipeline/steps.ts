@@ -308,8 +308,10 @@ export async function pluginStep(
     });
   } else if (action.required) {
     w.problems.push(result.message);
-    // On a side branch (nothing written) the caller reports it as a warning.
-    core.noteNode(job, action, w.mode === 'kept' ? 'warning' : 'problem', result.message);
+    // On a side branch (nothing written, no destination) the caller reports it as a warning; a
+    // job that kept its video but wrote subtitle files next to it (`dest` set) did write.
+    const side = w.mode === 'kept' && w.dest === null;
+    core.noteNode(job, action, side ? 'warning' : 'problem', result.message);
   } else {
     core.warnNode(job, p, action, `${action.description}: ${result.message}`);
   }

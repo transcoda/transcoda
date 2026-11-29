@@ -273,11 +273,11 @@ Formats:
 
 *Library input → Extract subtitles to files → Replace original*
 
-- **When the files are written.** Nothing is written until the result is. Replace original writes the files next to the new file, and Move or copy writes them next to the copy. Move or copy never writes over a file that is already there.
+- **When the files are written.** Nothing is written until the result is. Replace original writes the files next to the new file (or next to the video, when the files are the only change), and Move or copy writes them next to the copy. Move or copy never writes over a file that is already there.
 - **If the job does not write.** When a size gate keeps the original, or the job fails, no file is written and every track stays in the video.
 - **Before the replace.** The files are copied next to the video first, so a full disk fails the job before anything changes.
 - **Dry runs.** The dry-run plan lists each file under **Subtitle files** with the track it comes from. A dry run never writes one.
-- **Files alone change the video too.** A workflow that only writes files, with every track kept, still rewrites the video (without re-encoding) and recycles the original, because the files are written by the write step. Writing only the files is planned in [#350](https://github.com/transcoda/transcoda/issues/350).
+- **When the files are the only change.** If nothing else in the workflow changes the video (every track kept, nothing re-encoded or remuxed), the video is left alone. Transcoda reads the tracks from the video, writes the files next to it, and does not rewrite, replace or recycle the video. Move or copy copies the video as it is and writes the files next to the copy. The job ends **Subtitles written**, the dry run says **Would write subtitles**, and a size gate has nothing to measure and lets the files through. The file counts as processed afterwards, so the next scan does not take it again.
 
 ## When the size gate keeps the original
 

@@ -171,11 +171,39 @@ describe('listJobs', () => {
       expiresAt: at(9).toISOString(),
       beforeBytes: 1000,
       afterBytes: 600,
+      sidecarsOnly: false,
     });
     expect(findJobListRow(db, 'other')?.approval).toBeNull();
     expect(listJobs(db, { awaitingApproval: true }).map((r) => r.id)).toEqual(['wait']);
     expect(countAwaitingApproval(db, {})).toBe(1);
     expect(countAwaitingApproval(db, { dryRun: true })).toBe(0);
+  });
+
+  it('a job that only writes subtitle files says so on its result and on its parked approval', () => {
+    const plan = {
+      container: { from: 'mkv', to: 'mkv' },
+      streams: [],
+      rewrite: true,
+      sidecarsOnly: true as const,
+    };
+    job('subs', { state: 'done' });
+    insertJobResult(db, result('subs', { plan, replacedTo: null }));
+    expect(findJobListRow(db, 'subs')?.result).toMatchObject({ sidecarsOnly: true });
+    job('plain', { state: 'done' });
+    insertJobResult(db, result('plain'));
+    expect(findJobListRow(db, 'plain')?.result).toMatchObject({ sidecarsOnly: false });
+    job('parked', { state: 'verifying' });
+    insertApproval(db, {
+      jobId: 'parked',
+      nodeId: 'ap',
+      parkedAt: at(2).toISOString(),
+      expiresAt: at(9).toISOString(),
+      beforeBytes: 1000,
+      afterBytes: 12,
+      plan,
+      outputProbe: null,
+    });
+    expect(findJobListRow(db, 'parked')?.approval).toMatchObject({ sidecarsOnly: true });
   });
 
   it('listJobs: a job whose original is restored says so until the restore is undone', () => {
