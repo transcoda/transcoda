@@ -97,12 +97,11 @@ export function Site() {
                   <code>docker compose up -d</code>
                 </li>
                 <li>Open port 8080 and create your account.</li>
-                <li>Add a library, open Save space, dry run one file.</li>
+                <li>Add a library, open the Save space example and dry run one file.</li>
               </ol>
               <p className="site-small">
-                The full compose file adds PUID/PGID, the plugin user and hardening.{' '}
                 <a href={`${REPO}#install`}>Install guide</a> ·{' '}
-                <a href={doc('docs/env.md')}>all settings</a>
+                <a href={doc('docs/env.md')}>All settings</a>
               </p>
             </div>
           </div>
@@ -114,24 +113,18 @@ export function Site() {
               <li>
                 <a href={doc('examples/workflows/README.md')}>Play everywhere</a>
                 <span>
-                  Re-encode only what your devices can’t play, add a stereo track, extract subtitles
-                  to files.
+                  Re-encodes only what your devices can’t play and adds a stereo track when needed.
                 </span>
               </li>
               <li>
                 <a href={doc('examples/workflows/README.md')}>Keep my languages</a>
-                <span>
-                  Keep the audio and subtitle languages you list, drop duplicates, set the defaults.
-                </span>
-              </li>
-              <li>
-                <a href={doc('docs/plugins.md')}>Fit in</a>
-                <span>
-                  Sonarr, Radarr, Jellyfin, Bazarr, Discord, ntfy. A REST API, an MCP server,
-                  Prometheus metrics.
-                </span>
+                <span>Keeps the languages you list, removes duplicates and sets the defaults.</span>
               </li>
             </ul>
+            <p className="site-small">
+              <a href={doc('docs/plugins.md')}>Plugins</a> for Sonarr, Radarr, Jellyfin, Bazarr,
+              Discord and ntfy, plus a REST API, an MCP server and Prometheus metrics.
+            </p>
             <h2 id="docs-title">Docs</h2>
             <ul className="site-docs" aria-labelledby="docs-title">
               {DOCS.map(([label, path]) => (

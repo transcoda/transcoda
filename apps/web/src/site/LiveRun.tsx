@@ -25,10 +25,7 @@ export function LiveRun() {
           <h1 id="site-title">
             Point <em>ffmpeg</em> at your whole library.
           </h1>
-          <p>
-            Draw the steps once. Every file is checked before anything is replaced, and a result
-            that isn’t worth it leaves the original alone.
-          </p>
+          <p>Each result is checked before it replaces the original.</p>
         </div>
         <div className="site-meter" aria-hidden="true">
           <div className="site-live">Save space · running</div>
