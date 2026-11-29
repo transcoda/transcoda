@@ -21,6 +21,8 @@ import {
   workflow,
 } from './testing.ts';
 
+const NVENC_DOWN = '[hevc_nvenc @ 0x1] [error] OpenEncodeSessionEx failed: out of memory (10)';
+
 describe('pipeline', () => {
   it('Encoding device: auto encodes on the chosen GPU (decode too), or on the CPU when set so', async () => {
     const twoGpus: Capabilities = {
@@ -162,7 +164,7 @@ describe('pipeline', () => {
       const { args, encodedOn } = await encode(hevc('auto'), true);
       expect(args).toContain('-c:0 hevc_qsv');
       expect(args).toContain('child_device=/dev/dri/renderD128');
-      expect(args).not.toContain('nvenc');
+      expect(args).not.toContain('_nvenc');
       expect(args).not.toContain('-hwaccel cuda');
       expect(args).toContain('-hwaccel qsv -hwaccel_output_format qsv -i');
       expect(encodedOn).toBe('Intel Arc A310 · 07:00.0');
@@ -473,8 +475,102 @@ describe('pipeline', () => {
       });
       expect(args).toContain('-c:0 hevc_qsv');
       expect(args).toContain('child_device=/dev/dri/renderD128');
-      expect(args).not.toContain('nvenc');
+      expect(args).not.toContain('_nvenc');
       expect(encodedOn).toBe('Intel Arc A310 · 07:00.0');
+    });
+  });
+
+  describe('NVENC with a picture change', () => {
+    const nvidia = (filters: string[]): Capabilities => ({
+      ...caps,
+      encoders: [...(caps.available ? caps.encoders : []), 'hevc_nvenc'],
+      filters: ['scale', 'bwdif', 'crop', 'cropdetect', ...filters],
+      hwaccels: ['cuda'],
+      gpus: [{ id: 'nvidia:0', vendor: 'nvidia', index: 0, name: 'RTX 3060' }],
+    });
+    const CUDA = ['hwupload', 'scale_cuda', 'bwdif_cuda', 'setsar'];
+    /** Queues a 1920x1080 source through Encode video at 720p and waits for its first ffmpeg. */
+    const started = async () => {
+      fake.sourceProbe = probeOf(
+        [
+          { type: 'video', codec: 'h264', default: true, width: 1920, height: 1080 },
+          { type: 'audio', codec: 'aac', language: 'eng', default: true },
+        ],
+        { sizeBytes: 1000 },
+      );
+      fake.outputProbe = probeOf(
+        [
+          { type: 'video', codec: 'hevc', default: true, width: 1280, height: 720 },
+          { type: 'audio', codec: 'aac', language: 'eng', default: true },
+        ],
+        { sizeBytes: 600 },
+      );
+      const wf = workflow(
+        line(
+          node('in', 'core:input-manual'),
+          node('ev', 'core:encode-video', {
+            codec: 'hevc',
+            encoder: 'auto',
+            skipIf: 'never',
+            maxResolution: '720p',
+          }),
+          node('ro', 'core:replace-original'),
+        ),
+      );
+      // Pinned: the one Encode slot names GPU 0, so a failure can retry on it.
+      setSetting(t.db, 'engine.encodeDevice', 'nvidia:0', t.clock.now());
+      const id = await queue(file(), wf);
+      await t.deps.engine.start();
+      await until('spawn', () => spawner.calls.length === 1);
+      return id;
+    };
+
+    it('keeps the frames on the GPU when ffmpeg has the CUDA filters', async () => {
+      await setup({ capabilities: nvidia(CUDA) });
+      const id = await started();
+      const args = spawner.calls[0]?.args.join(' ') ?? '';
+      expect(args).toContain(
+        '-init_hw_device cuda=cuda:0 -filter_hw_device cuda -hwaccel cuda -hwaccel_output_format cuda -hwaccel_device cuda -i',
+      );
+      expect(args).toMatch(/-c:0 hevc_nvenc .* -filter:0 hwupload,scale_cuda=w=1280:h=720:format=/);
+      expect(args).not.toContain('-pix_fmt:0');
+      await spawner.complete({ bytes: 600 });
+      expect((await settled(id)).state).toBe('done');
+    });
+
+    it('without scale_cuda in this ffmpeg: the CPU filters, as before', async () => {
+      await setup({ capabilities: nvidia(['hwupload', 'bwdif_cuda']) });
+      await started();
+      const args = spawner.calls[0]?.args.join(' ') ?? '';
+      expect(args).toContain('-hwaccel cuda -hwaccel_device 0 -i');
+      expect(args).not.toContain('-hwaccel_output_format');
+      expect(args).toContain('-filter:0 scale=w=1280:h=720');
+    });
+
+    it('a failed encode with GPU frames retries on the same GPU with the CPU filters, then software', async () => {
+      await setup({ capabilities: nvidia(CUDA) });
+      const id = await started();
+      await spawner.complete({
+        bytes: 0,
+        code: 1,
+        stderr: ['[Parsed_scale_cuda_1 @ 0x5a] [error] Unsupported input format: nv16'],
+      });
+      await until('second spawn', () => spawner.calls.length === 2);
+      const args = spawner.calls[1]?.args.join(' ') ?? '';
+      expect(args).toContain('-c:0 hevc_nvenc');
+      expect(args).toContain('-hwaccel cuda -hwaccel_device 0 -i');
+      expect(args).not.toContain('-hwaccel_output_format');
+      expect(args).toContain('-filter:0 scale=w=1280:h=720');
+      await spawner.complete({ bytes: 0, code: 1, stderr: [NVENC_DOWN] });
+      await until('software spawn', () => spawner.calls.length === 3);
+      expect(spawner.calls[2]?.args).toContain('libx265');
+      await spawner.complete({ bytes: 600 });
+      expect((await settled(id)).state).toBe('done');
+      const warnings = findJobResult(t.db, id)?.warnings ?? [];
+      expect(warnings[0]).toBe(
+        'the NVIDIA GPU encode failed (Parsed_scale_cuda_1: Unsupported input format: nv16); retried with the picture changes on the CPU',
+      );
+      expect(warnings[1]).toMatch(/encoded in software instead$/);
     });
   });
 });
