@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { WorkflowSummary } from '@transcoda/contract';
 import {
   ALREADY_PROCESSED_TYPE,
@@ -7,6 +7,13 @@ import {
   type WorkflowGraph,
 } from '@transcoda/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  listboxButton,
+  listboxOptions,
+  listboxSelected,
+  listboxValue,
+  pickListboxOption,
+} from '../../testing/listbox.ts';
 import { nodeStateFor } from '../model/issues.ts';
 import { AlreadyProcessedInspector } from './AlreadyProcessedInspector.tsx';
 import type { ApplyOptions, GraphOp } from './Canvas.tsx';
@@ -42,7 +49,10 @@ const workflows = [
   summaryOf('s-lang', 'Language cleanup', 5, 'subworkflow'),
 ];
 
-function renderNode(settings: JsonValue, opts: { selfId?: string; readOnly?: boolean } = {}) {
+function renderNode(
+  settings: JsonValue,
+  opts: { selfId?: string; readOnly?: boolean; focusField?: string } = {},
+) {
   const instance: NodeInstance = {
     id: 'ap',
     type: ALREADY_PROCESSED_TYPE,
@@ -66,6 +76,7 @@ function renderNode(settings: JsonValue, opts: { selfId?: string; readOnly?: boo
       selfId={opts.selfId ?? 'w-self'}
       readOnly={opts.readOnly ?? false}
       dispatch={dispatch}
+      focusField={opts.focusField ?? null}
     />,
   );
   const lastSettings = (): JsonValue => {
@@ -78,49 +89,68 @@ function renderNode(settings: JsonValue, opts: { selfId?: string; readOnly?: boo
   return { dispatch, lastSettings };
 }
 
-const workflowPicker = () =>
-  screen.getByRole('combobox', { name: 'Workflow' }) as HTMLSelectElement;
-const versionPicker = () => screen.getByRole('combobox', { name: 'Version' }) as HTMLSelectElement;
-const names = (select: HTMLSelectElement) =>
-  within(select)
-    .getAllByRole('option')
-    .map((o) => o.textContent);
+const workflowPicker = () => listboxButton('Workflow');
+const versionPicker = () => listboxButton('Version');
 
 describe('AlreadyProcessedInspector', () => {
   it('defaults to This workflow and Any version; offers the other workflows by name, never sub-workflows', () => {
     renderNode({});
-    expect(workflowPicker().value).toBe('');
-    expect(names(workflowPicker())).toEqual(['This workflow', 'Audio fixes', 'Save space']);
-    expect(versionPicker().value).toBe('');
+    expect(listboxValue(workflowPicker())).toBe('This workflow');
+    expect(listboxOptions(workflowPicker())).toEqual([
+      'This workflow',
+      'Audio fixes',
+      'Save space',
+    ]);
+    expect(listboxValue(versionPicker())).toBe('Any version');
     // This workflow's own versions, newest first.
-    expect(names(versionPicker())).toEqual(['Any version', 'v4', 'v3', 'v2', 'v1']);
+    expect(listboxOptions(versionPicker())).toEqual(['Any version', 'v4', 'v3', 'v2', 'v1']);
+    // The field's hint describes the picker, as it did the native select.
+    expect(workflowPicker().getAttribute('aria-describedby')).toBeTruthy();
   });
 
   it('picking a workflow stores its id and starts over at any version; its versions follow', () => {
     const { lastSettings } = renderNode({ version: 2 });
-    fireEvent.change(workflowPicker(), { target: { value: 'w-save' } });
+    pickListboxOption(workflowPicker(), 'Save space');
     expect(lastSettings()).toEqual({ workflowId: 'w-save' });
   });
 
   it('a version stores the number; Any version removes it; This workflow removes the id', () => {
     const { lastSettings } = renderNode({ workflowId: 'w-save' });
-    expect(names(versionPicker())).toEqual(['Any version', 'v3', 'v2', 'v1']);
-    fireEvent.change(versionPicker(), { target: { value: '2' } });
+    expect(listboxOptions(versionPicker())).toEqual(['Any version', 'v3', 'v2', 'v1']);
+    pickListboxOption(versionPicker(), 'v2');
     expect(lastSettings()).toEqual({ workflowId: 'w-save', version: 2 });
     cleanup();
     const again = renderNode({ workflowId: 'w-save', version: 2 });
-    expect(versionPicker().value).toBe('2');
-    fireEvent.change(versionPicker(), { target: { value: '' } });
+    expect(listboxValue(versionPicker())).toBe('v2');
+    pickListboxOption(versionPicker(), 'Any version');
     expect(again.lastSettings()).toEqual({ workflowId: 'w-save' });
-    fireEvent.change(workflowPicker(), { target: { value: '' } });
+    pickListboxOption(workflowPicker(), 'This workflow');
     expect(again.lastSettings()).toEqual({});
   });
 
   it('a workflow that no longer exists stays selected and says so', () => {
     renderNode({ workflowId: 'w-gone', version: 7 });
-    expect(workflowPicker().value).toBe('w-gone');
-    expect(names(workflowPicker())).toContain('w-gone (no longer exists)');
-    expect(versionPicker().value).toBe('7');
+    expect(listboxValue(workflowPicker())).toBe('w-gone (no longer exists)');
+    expect(listboxSelected(workflowPicker())).toBe('w-gone (no longer exists)');
+    expect(listboxValue(versionPicker())).toBe('v7');
+  });
+
+  it('the pickers work from the keyboard: arrows open the list, a typed letter jumps, Enter picks', () => {
+    const { lastSettings } = renderNode({});
+    const picker = workflowPicker();
+    picker.focus();
+    fireEvent.keyDown(picker, { key: 'ArrowDown' });
+    const list = screen.getByRole('listbox', { name: 'Workflow' });
+    expect(document.activeElement).toBe(list);
+    fireEvent.keyDown(list, { key: 's' });
+    fireEvent.keyDown(list, { key: 'Enter' });
+    expect(lastSettings()).toEqual({ workflowId: 'w-save' });
+    expect(document.activeElement).toBe(picker);
+  });
+
+  it('focuses the picker the card asks for', () => {
+    renderNode({}, { focusField: 'version' });
+    expect(document.activeElement).toBe(versionPicker());
   });
 
   it('in a sub-workflow, This workflow has no known versions: a number to type', () => {

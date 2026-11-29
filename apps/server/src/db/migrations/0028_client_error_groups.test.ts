@@ -8,15 +8,15 @@ import { migrations } from './index.ts';
 
 const T = '2026-01-01T00:00:00.000Z';
 
-describe('migration 0027', () => {
+describe('migration 0028', () => {
   let dir: string;
   let backupDir: string;
   let db: Database;
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transcoda-0027-'));
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transcoda-0028-'));
     backupDir = path.join(dir, 'backups');
     db = openDatabase(path.join(dir, 'app.sqlite'));
-    migrate(db, migrations.slice(0, 26), { backupDir });
+    migrate(db, migrations.slice(0, 27), { backupDir });
     db.prepare(
       `INSERT INTO users (id, username, password_hash, created_at) VALUES ('u1', 'admin', 'h', ?)`,
     ).run(T);
@@ -27,8 +27,8 @@ describe('migration 0027', () => {
   });
 
   it('adds an empty client_error_groups table and keeps existing rows', () => {
-    expect(migrate(db, migrations.slice(0, 27), { backupDir }).applied).toEqual([
-      '0027_client_error_groups',
+    expect(migrate(db, migrations.slice(0, 28), { backupDir }).applied).toEqual([
+      '0028_client_error_groups',
     ]);
     expect(db.prepare('SELECT username FROM users').all()).toEqual([{ username: 'admin' }]);
     expect(db.prepare('SELECT * FROM client_error_groups').all()).toEqual([]);

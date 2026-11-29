@@ -74,6 +74,7 @@ import { contentHash } from './media/content-hash.ts';
 import { PosterStore, type Thumbnail } from './media/poster-store.ts';
 import { type JobProbe, jobProbeOf } from './media/probe.ts';
 import { ApprovalDesk, logPathFor, Pipeline } from './pipeline/pipeline.ts';
+import { ApprovalRoom } from './queue/approval-room.ts';
 import { LibraryCatchUp } from './queue/catch-up.ts';
 import { MediaPass } from './queue/media-pass.ts';
 import { QueueService } from './queue/queue-service.ts';
@@ -155,6 +156,8 @@ export class EngineService {
   readonly posters: PosterStore;
   /** The results an Approval step parked, waiting for a person's answer (in memory). */
   readonly approvals = new ApprovalDesk();
+  /** The room for results waiting for approval, shared by the pipeline and the scheduler. */
+  private readonly approvalRoom: ApprovalRoom;
   /** The zone libraries' run hours are read in. */
   readonly timeZone: string;
   private readonly db: Database;
@@ -162,6 +165,7 @@ export class EngineService {
   constructor(private readonly deps: EngineDeps) {
     this.db = deps.db;
     this.timeZone = deps.timeZone ?? serverTimeZone();
+    this.approvalRoom = new ApprovalRoom(deps.db, deps.config.approvalMaxBytes, deps.log);
     this.testOutputs = new TestOutputStore({
       db: deps.db,
       fs: deps.fs,
@@ -201,6 +205,7 @@ export class EngineService {
       ...(deps.restartGate ? { restartGate: deps.restartGate } : {}),
       testOutputs: this.testOutputs,
       approvals: this.approvals,
+      approvalRoom: this.approvalRoom,
       otherGpuFor: (fit, failed) => {
         const all = slots();
         return pickSlot(all, all, fit, failed) !== undefined;
@@ -215,6 +220,7 @@ export class EngineService {
       // Asked at every grant, so a changed "Encoding device" applies to the next job.
       encodeSlots: slots,
       timeZone: this.timeZone,
+      approvalRoom: this.approvalRoom,
     });
     this.mediaPass = new MediaPass({
       db: deps.db,

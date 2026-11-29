@@ -16,6 +16,27 @@ export type PaletteItem =
   /** The card of shared values (one per workflow). */
   | { kind: 'values' };
 
+/**
+ * A narrow palette (200 px between 1024 and 1280 px, less a scrollbar where scrollbars take room)
+ * wraps a long title at a space, never after a hyphen: "Run / sub-workflow", not "Run sub- /
+ * workflow". Each hyphenated word is kept on one line; the text read out is the same.
+ */
+export function keepHyphenatedWords(title: string): ReactNode {
+  if (!title.includes('-')) return title;
+  let offset = 0;
+  return title.split(/(\s+)/).map((part) => {
+    const at = offset;
+    offset += part.length;
+    return part.includes('-') ? (
+      <span key={at} className="palette-word">
+        {part}
+      </span>
+    ) : (
+      part
+    );
+  });
+}
+
 /** The drag payload's MIME type; the canvas reads `JSON.parse(getData(...))` as a `PaletteItem`. */
 export const PALETTE_DRAG_TYPE = 'application/x-transcoda-node';
 
@@ -96,7 +117,7 @@ function PaletteButton({
     >
       <span className="palette-item-line">
         {icon}
-        <span className="palette-item-title">{title}</span>
+        <span className="palette-item-title">{keepHyphenatedWords(title)}</span>
         {plugin && <PluginMark />}
       </span>
       {reason && (

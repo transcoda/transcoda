@@ -565,6 +565,26 @@ describe('JobPage', () => {
     expect(screen.queryByText(/^At: /)).toBeNull();
   });
 
+  it('a queued job held for room to wait for approval says so under its title', async () => {
+    mocks.jobs.get.mockResolvedValue(
+      runningJobDetail({
+        state: 'queued',
+        lane: null,
+        trace: [],
+        path: [],
+        startedAt: null,
+        heldForApprovalRoom: { needBytes: 4_000_000_000 },
+      }),
+    );
+    await open();
+    expect(
+      await screen.findByText(
+        /^Waiting for room to hold its result for approval · about .+ needed$/,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText('Waiting its turn')).toBeNull();
+  });
+
   it('lights Encode video while encoding, not the Run node the engine last built', async () => {
     mocks.jobs.get.mockResolvedValue(
       runningJobDetail({ state: 'encoding', trace: ELSE_TRACE.slice(0, 9), path: ELSE_PATH }),

@@ -216,8 +216,7 @@
   text-overflow: ellipsis;
 }
 
-.tc-onnode-input,
-.tc-onnode-select {
+.tc-onnode-input {
   flex: none;
   height: 28px;
   margin-left: auto;
@@ -228,18 +227,40 @@
   color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--fs-mono);
-}
-
-.tc-onnode-input {
   width: 56px;
 }
 
-.tc-onnode-select {
+/* The on-node select (ListboxSelect, variant node): a 28 px button like the number input; its
+   list opens under it, right-aligned to the card's edge. */
+.listbox-select-node {
+  flex: none;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.listbox-select-node .listbox-select-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
   max-width: 110px;
+  height: 28px;
+  padding: 0 var(--sp-1) 0 var(--sp-2);
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  cursor: pointer;
+}
+
+.listbox-select-node .listbox-select-list {
+  right: 0;
+  left: auto;
 }
 
 .tc-onnode-input:focus-visible,
-.tc-onnode-select:focus-visible,
+.listbox-select-node .listbox-select-button:focus-visible,
 .tc-onnode-summary:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);

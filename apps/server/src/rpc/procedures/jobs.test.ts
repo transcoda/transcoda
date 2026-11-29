@@ -245,6 +245,26 @@ describe('jobs', () => {
     });
   });
 
+  it('jobs.get and jobs.list: a queued job held for approval room says how much it needs; null otherwise', async () => {
+    await fedLibrary();
+    expect((await send(t, 'POST', '/queue/pause', { headers: asSession(s, true) })).status).toBe(
+      200,
+    );
+    const file = join(root, 'a.mkv');
+    const held = (await queued({ path: file })).jobIds[0] as string;
+    const free = (await queued({ path: file, force: true })).jobIds[0] as string;
+    updateJob(t.db, held, { approvalRoomBytes: 4_000 }, t.clock.now());
+    expect(await json(await get(`/jobs/${held}`))).toMatchObject({
+      state: 'queued',
+      heldForApprovalRoom: { needBytes: 4_000 },
+    });
+    expect(await json(await get(`/jobs/${free}`))).toMatchObject({ heldForApprovalRoom: null });
+    const list = (await json(await get('/jobs'))) as {
+      jobs: { id: string; heldForApprovalRoom: unknown }[];
+    };
+    expect(list.jobs.find((j) => j.id === held)?.heldForApprovalRoom).toEqual({ needBytes: 4_000 });
+  });
+
   it('jobs.get returns trace, result, probe, the per-stream plan and the pinned graph after the fake run finishes; jobs.list rows carry libraryName, workflowName, reason, result sizes and replacedTo, plus per-state counts; jobs.stats sums saved bytes', async () => {
     vi.stubGlobal(
       'fetch',

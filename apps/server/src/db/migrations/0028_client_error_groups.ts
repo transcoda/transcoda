@@ -6,8 +6,8 @@ import type { Migration } from '../migrate.ts';
  * the times only. No message or stack is stored. Empty unless the webhook is set. Purely additive.
  */
 export const clientErrorGroups: Migration = {
-  version: 27,
-  name: '0027_client_error_groups',
+  version: 28,
+  name: '0028_client_error_groups',
   up(db) {
     db.exec(`
 CREATE TABLE client_error_groups (

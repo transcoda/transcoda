@@ -104,6 +104,7 @@ const PATCH_COLUMNS: Record<keyof JobPatch, [string, (v: unknown) => unknown]> =
   requeues: ['requeues', same],
   encodedOn: ['encoded_on', same],
   failedGpus: ['failed_gpus', toJson],
+  approvalRoomBytes: ['approval_room_bytes', same],
   progress: ['progress', toJson],
   reason: ['reason', same],
   failureCode: ['failure_code', same],
@@ -144,25 +145,49 @@ export function updateJob(db: Database, id: string, patch: JobPatch, now: Date):
 /** Runnable jobs: queued and not paused, by priority DESC then queued_at. */
 /**
  * The next queued, unpaused jobs in queue order. Jobs of a `library` run whose library is in
- * `heldLibraryIds` (its run hours are closed) are passed over; manual runs never are.
+ * `heldLibraryIds` (its run hours are closed) are passed over; manual runs never are, nor are
+ * jobs held until there is room for approval ({@link roomHeldJobs}).
  */
 export function nextQueuedJobs(
   db: Database,
   limit: number,
   heldLibraryIds: readonly string[] = [],
 ): JobRow[] {
-  const held =
-    heldLibraryIds.length === 0
-      ? ''
-      : `AND NOT (library_id IN (${placeholders(heldLibraryIds.length)})
-           AND run_id IN (SELECT id FROM runs WHERE source = 'library'))`;
   const rows = db
     .prepare(
-      `SELECT * FROM jobs WHERE state = 'queued' AND paused = 0 ${held}
+      `SELECT * FROM jobs WHERE state = 'queued' AND paused = 0 AND approval_room_bytes IS NULL
+       ${closedHoursSql(heldLibraryIds)}
        ORDER BY priority DESC, queued_at, rowid LIMIT ?`,
     )
     .all(...heldLibraryIds, limit) as DbJob[];
   return rows.map(toJob);
+}
+
+/**
+ * The queued, unpaused jobs held until their result has room to wait for approval, in queue
+ * order, with the bytes each needs. Jobs passed over for their library's run hours are left out,
+ * as in {@link nextQueuedJobs}.
+ */
+export function roomHeldJobs(
+  db: Database,
+  heldLibraryIds: readonly string[] = [],
+): { id: string; needBytes: number }[] {
+  return db
+    .prepare(
+      `SELECT id, approval_room_bytes AS needBytes FROM jobs
+       WHERE state = 'queued' AND paused = 0 AND approval_room_bytes IS NOT NULL
+       ${closedHoursSql(heldLibraryIds)}
+       ORDER BY priority DESC, queued_at, rowid`,
+    )
+    .all(...heldLibraryIds) as { id: string; needBytes: number }[];
+}
+
+/** Passes over the jobs of a `library` run whose library is in `heldLibraryIds`. */
+function closedHoursSql(heldLibraryIds: readonly string[]): string {
+  return heldLibraryIds.length === 0
+    ? ''
+    : `AND NOT (library_id IN (${placeholders(heldLibraryIds.length)})
+         AND run_id IN (SELECT id FROM runs WHERE source = 'library'))`;
 }
 
 export function jobsInStates(db: Database, states: JobState[]): JobRow[] {

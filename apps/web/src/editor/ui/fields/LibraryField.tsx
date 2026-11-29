@@ -16,13 +16,18 @@ export function LibraryField(props: FieldProps) {
   const id = typeof value === 'string' ? value : '';
   const missing = id !== '' && libraryName(libraries, id) === undefined;
   return (
-    <Field {...props} issue={issue ?? (missing ? 'This library no longer exists' : null)}>
+    <Field
+      {...props}
+      labelling="group"
+      issue={issue ?? (missing ? 'This library no longer exists' : null)}
+    >
       {(ids) => (
         <LibrarySelect
           libraries={libraries}
-          id={ids.id}
+          label={props.def.label}
+          labelledBy={ids.labelId}
           value={id}
-          className="input tc-input"
+          variant="field"
           disabled={readOnly}
           describedBy={ids.describedBy}
           invalid={ids.invalid}

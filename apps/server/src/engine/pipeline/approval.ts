@@ -8,13 +8,13 @@ import {
   deleteApproval,
   insertApproval,
   type JobRow,
-  parkedBytes,
   setApprovalResume,
 } from '../../db/repos/jobs/jobs.ts';
 import { APPROVAL_WAITING_PORT } from '../../nodes/availability.ts';
-import type { ApprovalAction } from '../../nodes/core/approval.ts';
+import type { ApprovalAction, EngineFinishAction } from '../../nodes/core/approval.ts';
 import { jobProbeOf } from '../media/probe.ts';
-import type { JobControl } from '../queue/scheduler.ts';
+import { mustWaitForRoom } from '../queue/approval-room.ts';
+import type { ExecuteOutcome, JobControl } from '../queue/scheduler.ts';
 import type { GateBranch } from '../walk/walk.ts';
 import { parkedJobOf } from './approval-resume.ts';
 import { takeRejected, takeWaiting } from './branches.ts';
@@ -24,6 +24,26 @@ import { abortPromise, type End, fail, final, type Prepared, Stop } from './type
 
 /** The job's reason while its result waits for a person. */
 export const WAITING_FOR_APPROVAL = 'waiting for approval';
+
+/** The start of a queued job's reason while it waits for room to park its result. */
+export const WAITING_FOR_APPROVAL_ROOM = 'waiting for room for approval';
+
+/**
+ * Why a job waits in the queue for room: its result of about `needBytes` (`measured`: an encode
+ * that was discarded; `expected`: an estimate before encoding) and the room free now.
+ */
+export function roomWaitReason(
+  needBytes: number,
+  freeBytes: number,
+  limitBytes: number,
+  how: 'measured' | 'expected',
+): string {
+  const need =
+    how === 'measured'
+      ? `the result took ${fmtBytes(needBytes)} and was discarded`
+      : `the result needs about ${fmtBytes(needBytes)}`;
+  return `${WAITING_FOR_APPROVAL_ROOM}: ${need}, ${fmtBytes(Math.max(0, freeBytes))} of ${fmtBytes(limitBytes)} free; it runs again once results waiting for approval are answered`;
+}
 
 const DAY_MS = 86_400_000;
 
@@ -101,8 +121,10 @@ const daysText = (n: number): string => `${n} ${n === 1 ? 'day' : 'days'}`;
  * The notify steps behind Waiting run once the lane is released, while the answer can already
  * come in, and once more as a reminder a day before the result expires (a wait of more than a
  * day; see `ApprovalDesk.remind`). The answer is acted on after the steps that are running end.
- * A result that would take the parked results past `TRANSCODA_APPROVAL_MAX_GB` is not parked:
- * the job fails and the original stays. Throws Stop on a cancel (the parked row goes; the
+ * A result that would take the parked results (and the other jobs' claims) past
+ * `TRANSCODA_APPROVAL_MAX_GB` is not parked: it is discarded and the job goes back to the queue,
+ * held until there is room (the scheduler lets it go then); one larger than the whole limit fails
+ * the job. The original stays either way. Throws Stop on a cancel (the parked row goes; the
  * pipeline removes the temp dir) or a shutdown (nothing is written: the row and the temp dir stay,
  * and the job is picked up again after the restart).
  *
@@ -120,7 +142,7 @@ export async function awaitApproval(
   afterBytes: number,
   { actionIndex, resumed }: { actionIndex: number; resumed: { expiresAt: string } | null },
 ): Promise<{ kind: 'approved'; job: JobRow } | { kind: 'end'; end: End }> {
-  const { db, config } = core.deps;
+  const { db } = core.deps;
   const desk = core.deps.approvals;
   if (!desk) throw new Error('an Approval step ran without an approval desk');
   const at = { nodeId: action.nodeId, workflowPath: action.workflowPath, source: 'core' } as const;
@@ -129,10 +151,25 @@ export async function awaitApproval(
   if (resumed !== null) {
     expiresAt = resumed.expiresAt;
   } else {
-    const limit = config.approvalMaxBytes;
-    if (parkedBytes(db) + afterBytes > limit) {
-      const why = `approval: results waiting for approval would take more than ${fmtBytes(limit)}; this one was discarded`;
+    const room = core.approvalRoom;
+    const limit = room.limitBytes;
+    if (afterBytes > limit) {
+      // No amount of waiting makes room for it.
+      const why = `approval: the result (${fmtBytes(afterBytes)}) is larger than the ${fmtBytes(limit)} results waiting for approval may take; it was discarded`;
       return { kind: 'end', end: fail(final('workflow', why)) };
+    }
+    const free = room.free(job.id);
+    if (mustWaitForRoom(afterBytes, free, limit)) {
+      // Not parked: the job goes back to the queue, held, and runs again once room frees up.
+      core.deps.log.info({ msg: 'no room to park the result', job: job.id, afterBytes, free });
+      return {
+        kind: 'end',
+        end: {
+          kind: 'requeue',
+          reason: roomWaitReason(afterBytes, free, limit, 'measured'),
+          approvalRoomBytes: afterBytes,
+        },
+      };
     }
     const now = core.deps.now();
     expiresAt = new Date(now.getTime() + action.expireAfterDays * DAY_MS).toISOString();
@@ -150,6 +187,8 @@ export async function awaitApproval(
       },
       parkedJobOf(core, job, p, actionIndex),
     );
+    // Its claim is in the parked bytes now.
+    room.settle(job.id);
     job = core.update(job, ctl, { reason: WAITING_FOR_APPROVAL });
     traceFinish(core, job, ctl, {
       ...at,
@@ -189,12 +228,13 @@ export async function awaitApproval(
     answer = await answered;
   } catch (err) {
     await steps;
-    if (ctl.stopReason() === 'cancel') deleteApproval(db, job.id);
+    if (ctl.stopReason() === 'cancel' && deleteApproval(db, job.id)) core.approvalRoom.freed();
     throw err;
   }
   // A reminder or notice still sending finishes first: the answer's steps never overlap it.
   await steps;
-  deleteApproval(db, job.id);
+  // Its room goes to the jobs held for it.
+  if (deleteApproval(db, job.id)) core.approvalRoom.freed();
   job = core.update(job, ctl, { reason: null });
   if (answer.kind === 'approved') {
     traceFinish(core, job, ctl, {
@@ -212,4 +252,58 @@ export async function awaitApproval(
       : `not approved within ${daysText(action.expireAfterDays)}`;
   const extra = await takeRejected(core, job, ctl, p, gate, action, why, afterBytes);
   return { kind: 'end', end: await core.keepOriginal(job, ctl, p, why, extra, afterBytes) };
+}
+
+/**
+ * About how large the result an Approval step parks will be, before encoding: the estimate from
+ * this workflow's recent results (else the source's size), but never more than a size gate
+ * before the Approval lets through. Null when the job reaches no Approval before a write (it never
+ * parks).
+ */
+export function expectedParkedBytes(
+  actions: readonly EngineFinishAction[],
+  beforeBytes: number,
+  estimatedBytes: number | null,
+): number | null {
+  let bound = Number.POSITIVE_INFINITY;
+  for (const a of actions) {
+    if (a.kind === 'replace' || a.kind === 'move-copy') return null;
+    // A gate that passed saved at least its share, so the result is at most the rest.
+    if (a.kind === 'size-gate') {
+      bound = Math.min(bound, Math.floor((beforeBytes * (100 - a.minSavingPercent)) / 100));
+    }
+    if (a.kind === 'approval') return Math.max(0, Math.min(bound, estimatedBytes ?? beforeBytes));
+  }
+  return null;
+}
+
+/**
+ * Before encoding: a job whose result would not have room to wait for approval goes back to the
+ * queue, held, instead of encoding a result that would be discarded (its reason says so). One that
+ * fits claims its room until it parks or leaves, so the next jobs count it. Null: go on.
+ */
+export function holdForApprovalRoom(
+  core: PipelineCore,
+  job: JobRow,
+  actions: readonly EngineFinishAction[],
+  beforeBytes: number,
+  estimatedBytes: number | null,
+): ExecuteOutcome | null {
+  // A test encode stops before the Approval: it never parks.
+  if (job.dryRun) return null;
+  const need = expectedParkedBytes(actions, beforeBytes, estimatedBytes);
+  if (need === null) return null;
+  const room = core.approvalRoom;
+  const free = room.free(job.id);
+  if (mustWaitForRoom(need, free, room.limitBytes)) {
+    core.deps.log.info({ msg: 'no room to park the result; held', job: job.id, need, free });
+    return {
+      requeue: {
+        reason: roomWaitReason(need, free, room.limitBytes, 'expected'),
+        approvalRoomBytes: need,
+      },
+    };
+  }
+  room.claim(job.id, need);
+  return null;
 }

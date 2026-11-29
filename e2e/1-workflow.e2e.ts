@@ -36,10 +36,9 @@ test('a library and a workflow built from an example, then activated', async ({ 
     .getByRole('complementary', { name: 'Node palette' })
     .getByRole('button', { name: 'Library input' })
     .click();
-  await page
-    .getByRole('complementary', { name: 'Inspector' })
-    .getByRole('combobox', { name: 'Library' })
-    .selectOption({ label: 'Movies' });
+  const inspector = page.getByRole('complementary', { name: 'Inspector' });
+  await inspector.getByRole('button', { name: /^Library/ }).click();
+  await inspector.getByRole('option', { name: 'Movies' }).click();
 
   await canvasNode(page, 'Library input')
     .locator('.react-flow__handle[title="file out"]')
