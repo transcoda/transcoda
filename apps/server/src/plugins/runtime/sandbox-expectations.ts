@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 /**
  * What each denial probe must report under the host's exact flags (verified on Node 26.13.1).
  * Plain data, not test code: the sandbox suite and `--expect-denials` (Task 11) both read it.
@@ -26,16 +28,39 @@ const BASE: Record<string, string | RegExp> = {
 };
 
 /**
+ * Two answers differ when the server runs under Rosetta (Docker Desktop's linux/amd64 emulation on
+ * Apple silicon), from below the server, not from the sandbox: Rosetta adds UV_USE_IO_URING=0 to
+ * every exec of `node` (an environment of exactly PATH and NODE_ENV still goes in, see
+ * process.test.ts), and it keeps file descriptors to the executables it translates open, so fd 4
+ * is one of those and reads. Native Linux, as in production and CI, gets the plain table.
+ */
+const UNDER_ROSETTA: Record<string, string | RegExp> = {
+  envKeys: 'NODE_ENV,PATH,UV_USE_IO_URING',
+  fd4: /^(EBADF|ENXIO|EINVAL|ERR_ACCESS_DENIED|OK)$/,
+};
+
+/** True when this process is translated by Rosetta: its runtime is mapped into the process. */
+export function runningUnderRosetta(mapsPath = '/proc/self/maps'): boolean {
+  try {
+    return readFileSync(mapsPath, 'utf8').includes('/run/rosetta/');
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The table for one way of running hosts: `isolatedUid` is the plugin user when hosts are started
  * through setpriv (they cannot signal the server: EPERM, and are that uid), null when they share
- * the server's user (`ownUid`; signalling the server works).
+ * the server's user (`ownUid`; signalling the server works). `rosetta` defaults to detecting it.
  */
 export function sandboxExpectations(opts: {
   isolatedUid: number | null;
   ownUid: number | null;
+  rosetta?: boolean;
 }): Record<string, string | RegExp> {
   return {
     ...BASE,
+    ...((opts.rosetta ?? runningUnderRosetta()) ? UNDER_ROSETTA : {}),
     signalServer: opts.isolatedUid === null ? 'OK' : 'EPERM',
     uid: String(opts.isolatedUid ?? opts.ownUid ?? 'n/a'),
   };
