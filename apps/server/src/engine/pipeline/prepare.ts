@@ -23,6 +23,7 @@ import type { CurrentNode } from '../events.ts';
 import { checkPath, skipReasonFor } from '../files/paths.ts';
 // Two functions are named replaceOriginal: the finish node (nodes/core/finish.ts) and this one.
 import { fingerprintFromStats } from '../files/replace.ts';
+import { detectCrop } from '../media/crop-detect.ts';
 import { probeFile, probeLog, probeReason } from '../media/probe.ts';
 import {
   autoStreams,
@@ -38,6 +39,7 @@ import {
   renderArgs,
   renderCommandLine,
   retarget,
+  shownSize,
 } from '../model/model.ts';
 import type { ExecuteOutcome, JobControl, SlotFit } from '../queue/scheduler.ts';
 import { confirmSourceDamage } from '../verify/verify.ts';
@@ -483,6 +485,20 @@ function coreTools(
         },
         q,
       ),
+    detectCrop: async (streamIndex) => {
+      const stream = probe.streams.find((s) => s.index === streamIndex && s.type === 'video');
+      const size = stream ? shownSize(stream) : null;
+      if (!size) return { kind: 'error', message: 'the video size is unknown' };
+      return detectCrop({
+        path: realPath,
+        ffmpegPath: core.deps.config.ffmpegPath,
+        streamIndex,
+        ...size,
+        durationSeconds: probe.durationSeconds,
+        exec: core.deps.exec ?? cropExec,
+        signal: ctl.signal,
+      });
+    },
     checkSource: async ({ decodeVideo }) => {
       const key = `${realPath}\0${fp.sizeBytes}\0${fp.mtimeMs}\0${decodeVideo ? 1 : 0}`;
       const hit = core.checkResults.get(key);
@@ -601,5 +617,7 @@ function gateMinimum(action: EngineFinishAction | undefined): number {
 
 /** Check source's pass: its own timeout is per call (by size); stderr may list many errors. */
 const checkExec: Exec = makeExec({ timeout: 4 * 3_600_000, maxBuffer: 64 * 1024 * 1024 });
+/** Crop detection's samples: a few seconds each, so a minute is a stuck read. */
+const cropExec: Exec = makeExec({ timeout: 60_000, maxBuffer: 16 * 1024 * 1024 });
 /** Check source results kept in memory (a dry run, then the real run). */
 const CHECK_RESULTS_KEPT = 200;

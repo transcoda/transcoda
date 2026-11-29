@@ -18,6 +18,7 @@ const ENCODING = [
   'channels',
   'profile',
   'pixelFormat',
+  'videoFilters',
 ] as const satisfies readonly (keyof StreamPlan)[];
 
 /** The fields that land in the output as metadata or flags (`other` when any differs). */

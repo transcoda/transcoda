@@ -50,6 +50,13 @@ describe('fieldsFor over the node catalogue', () => {
       'bitrateKbps',
       'neverIncreaseBitrate',
       'preset',
+      'maxResolution',
+      'deinterlace',
+      'crop',
+      'cropTop',
+      'cropBottom',
+      'cropLeft',
+      'cropRight',
       'skipIf',
       'targets',
     ]);

@@ -224,7 +224,21 @@ function parseStream(s: unknown): ProbeStream {
     sampleRate: positiveInt(s.sample_rate),
     bitrateKbps: kbps(s.bit_rate) ?? statisticsKbps(tags),
     frameRate: fraction(s.avg_frame_rate),
+    ...(type === 'video' && INTERLACED.has(str(s.field_order) ?? '') ? { interlaced: true } : {}),
+    ...rotationOf(s, type),
   };
+}
+
+/** ffprobe `field_order` values of interlaced video (top or bottom field first). */
+const INTERLACED = new Set(['tt', 'bb', 'tb', 'bt']);
+
+/** The display matrix's rotation, when the stream is video and it is not 0. */
+function rotationOf(s: Obj, type: ProbeStream['type']): { rotation?: number } {
+  if (type !== 'video') return {};
+  const sideData = Array.isArray(s.side_data_list) ? s.side_data_list : [];
+  const matrix = sideData.find((d) => isObj(d) && d.side_data_type === 'Display Matrix');
+  const rotation = isObj(matrix) && typeof matrix.rotation === 'number' ? matrix.rotation : 0;
+  return Number.isFinite(rotation) && rotation !== 0 ? { rotation } : {};
 }
 
 /** Maps `ffprobe -show_format -show_streams -show_chapters -of json` output to a ProbeResult. */
