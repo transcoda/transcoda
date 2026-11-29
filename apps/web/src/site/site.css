@@ -354,6 +354,15 @@ button:focus-visible {
   list-style: none;
 }
 
+/* A line under the rows, before the docs: the rows give up their gap to it. */
+.site-rows:has(+ .site-small) {
+  margin-bottom: 0;
+}
+
+.site-rows + .site-small {
+  margin: var(--sp-4) 0 var(--sp-12);
+}
+
 .site-rows li {
   display: flex;
   flex-wrap: wrap;
