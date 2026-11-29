@@ -173,16 +173,29 @@ const pad = (word: string) => word.toLowerCase().padEnd(11);
 
 /**
  * Every frame of one loop: a still start, then each job step by step (Render in ticks), each
- * ending on the finished job. With `reduced`, Render is one frame (no filling).
+ * ending on the finished job. With `reduced`, Render is one frame (no filling). The log runs on
+ * from file to file, and the loop starts with the last lines of the loop before it, so the log is
+ * full from the first frame and the wrap from the last file to the first does not empty it.
  */
 export function buildFrames(
   data: Recorded,
   demos: readonly Demo[] = DEMO,
   reduced = false,
 ): Frame[] {
+  const before = loop(data, demos, reduced, []).log;
+  return loop(data, demos, reduced, before).frames;
+}
+
+/** One loop's frames, its log starting from `seed`; `log` is the log at the loop's end. */
+function loop(
+  data: Recorded,
+  demos: readonly Demo[],
+  reduced: boolean,
+  seed: LogLine[],
+): { frames: Frame[]; log: LogLine[] } {
   const typeOf = new Map(data.graph.nodes.map((n) => [n.id, n.type]));
   const frames: Frame[] = [];
-  let log: LogLine[] = [];
+  let log: LogLine[] = seed.slice(-LOG_LINES);
   let savedGb = 0;
   const push = (f: Omit<Frame, 'log' | 'savedGb'>, line?: LogLine) => {
     if (line) log = [...log, line].slice(-LOG_LINES);
@@ -198,7 +211,6 @@ export function buildFrames(
     const demo = demos[j];
     if (!demo) continue;
     const job = illustrate(recordedJob, demo);
-    log = [];
     for (const [i, step] of job.path.entries()) {
       const reached = new Set(job.path.slice(0, i + 1).map((s) => s.nodeId));
       const type = typeOf.get(step.nodeId);
@@ -261,7 +273,7 @@ export function buildFrames(
       { text: `  ${demo.end}`, tone: demo.tone },
     );
   }
-  return frames;
+  return { frames, log };
 }
 
 export const REPLAY = recorded as unknown as Recorded;

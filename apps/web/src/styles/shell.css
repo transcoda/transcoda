@@ -40,26 +40,6 @@
   background: var(--bg);
 }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  min-height: var(--target-min);
-  color: var(--text);
-  text-decoration: none;
-  border-radius: var(--r-sm);
-}
-
-@media (hover: hover) {
-  .brand:hover {
-    color: var(--text);
-  }
-}
-
-.brand .wordmark {
-  font-size: var(--fs-h2);
-}
-
 .server-name {
   max-width: 24ch;
   overflow: hidden;
