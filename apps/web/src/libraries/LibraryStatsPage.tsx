@@ -87,7 +87,10 @@ function Breakdown({
         <table className="stats-table" aria-labelledby={`${section} ${id}`}>
           <thead>
             <tr>
-              <th scope="col">{column}</th>
+              {/* The group label above already names it; screen readers still get the column head. */}
+              <th scope="col">
+                <span className="sr-only">{column}</span>
+              </th>
               <th scope="col" className="stats-share-head">
                 Share
               </th>
