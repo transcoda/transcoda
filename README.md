@@ -79,11 +79,11 @@ More in [`examples/workflows`](examples/workflows).
 
 | | |
 | --- | --- |
-| ![Jobs page: a week of space saved, files done and video processed, then the latest jobs: one waiting for approval, a test-encode dry run, a 4K movie replaced (12.7 GB to 5.73 GB), a file that could not be read](docs/images/jobs.png) | ![A replaced 4K movie: 12.7 GB to 5.73 GB (-55%), and before and after per track: H.264 to HEVC, audio and subtitles kept](docs/images/job.png) |
+| ![Jobs page: a week of space saved, files done and video processed, then the latest jobs: one waiting for approval, a test-encode dry run, a 4K movie replaced (10.5 GB to 4.47 GB), a file that could not be read](docs/images/jobs.png) | ![A replaced 4K movie: 10.5 GB to 4.47 GB (-57%), and before and after per track: H.264 to HEVC, audio and subtitles kept](docs/images/job.png) |
 | **Jobs**: what was saved this week, and every job's outcome. | **Job**: the result, and before and after per track. |
-| ![The path a job took through its workflow, on the graph, stopped at Encode video with the tracks it got, its settings and its decision](docs/images/job-path.png) | ![A test-encode dry run on a movie: it would replace 19.5 GB with 7.98 GB (-59%), with the audio tracks it keeps](docs/images/dry-run.png) |
+| ![The path a job took through its workflow, on the graph, stopped at Encode video with the tracks it got, its settings and its decision](docs/images/job-path.png) | ![A test-encode dry run on a movie: it would replace 6.62 GB with 2.71 GB (-59%), with the audio tracks it keeps](docs/images/dry-run.png) |
 | **Path taken**: step through the graph and see why. | **Dry run**: encode and measure for real, change nothing. |
-| ![A result waiting for approval: 19.2 GB to 8.43 GB, with Approve and Reject, and before and after per track](docs/images/approval.png) | ![A movie library's statistics: 45 files, 128 GB saved, and a likely saving of 85.9 to 103 GB if Save space ran on the rest](docs/images/library-stats.png) |
+| ![A result waiting for approval: 12.1 GB to 5.31 GB, with Approve and Reject, and before and after per track](docs/images/approval.png) | ![A movie library's statistics: 45 files, 83.8 GB saved, and a likely saving of 37.7 to 47.6 GB if Save space ran on the rest](docs/images/library-stats.png) |
 | **Approval**: a person says yes before the original goes. | **Statistics**: what a library holds, and what it would still save. |
 | ![The Plugins page with the official catalog: Bazarr, Radarr, Seerr and Sonarr](docs/images/plugins.png) | |
 | **Plugins**: signed, sandboxed integrations. | |

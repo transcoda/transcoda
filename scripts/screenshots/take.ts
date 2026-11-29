@@ -3,12 +3,12 @@
 //   pnpm screenshots          # in e2e/Dockerfile's container, as CI renders (scripts/e2e-docker.sh)
 // Inside that container (or with `pnpm build && pnpm fixtures` done): `pnpm exec tsx scripts/screenshots/take.ts`.
 //
-// A throwaway server on its own port and folder (never a running one), filled with an invented
-// showcase library: a few real encodes of the tiny `pnpm fixtures` files give the jobs a genuine
-// plan and trace, then apps/server/scripts/showcase-seed.ts turns them into multi-GB 4K movies and
-// adds a week of history through the server's repositories. The server's and the browser's
-// clocks start at SHOWCASE_NOW, so dates and charts are the same on every run. Dark mode only,
-// 1440×900 at 2× scale. See docs/dev/testing.md, "README screenshots".
+// A throwaway server on its own port and folder (never a running one), filled with a showcase
+// library of public-domain titles: a few real encodes of the tiny `pnpm fixtures` files give the
+// jobs a genuine plan and trace, then apps/server/scripts/showcase-seed.ts turns them into
+// multi-GB movies and adds a week of history through the server's repositories. The server's and
+// the browser's clocks start at SHOWCASE_NOW, so dates and charts are the same on every run. Dark
+// mode only, 1440×900 at 2× scale. See docs/dev/testing.md, "README screenshots".
 import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import {
@@ -97,16 +97,16 @@ const FINAL = new Set([
 
 /** The few files that really run: each gives its kind of job a genuine plan, trace and log. */
 const REAL = {
-  replaced: { fixture: 'h264-big.mkv', title: 'The Brass Cartographer (2020)' },
-  nothingToDo: { fixture: 'compliant.mkv', title: 'Kestrel Point Rescue (2019)' },
+  replaced: { fixture: 'h264-big.mkv', title: 'Night of the Living Dead (1968)' },
+  nothingToDo: { fixture: 'compliant.mkv', title: 'Charade (1963)' },
   // Not a video at all: the probe fails with a plain reason.
-  failed: { fixture: null, title: 'The Tidewater Clockmaker (2023)' },
-  dryRun: { fixture: 'two-defaults-h264.mkv', title: 'Saltwater Parade (2021)' },
-  approval: { fixture: 'no-default-audio.mkv', title: 'Northbound Lanterns (2018)' },
+  failed: { fixture: null, title: 'Carnival of Souls (1962)' },
+  dryRun: { fixture: 'two-defaults-h264.mkv', title: 'The Last Man on Earth (1964)' },
+  approval: { fixture: 'no-default-audio.mkv', title: 'His Girl Friday (1940)' },
   // Save space with a Quality gate before the replace: its step shows the VMAF it measured.
-  qualityGate: { fixture: 'two-defaults-h264.mkv', title: 'The Velvet Signal Hour (2015)' },
+  qualityGate: { fixture: 'two-defaults-h264.mkv', title: 'The Man with the Golden Arm (1955)' },
   // Only subtitle files written: the video is left as it is.
-  subtitles: { fixture: 'no-default-sub.mkv', title: 'Kettle Island Radio (2019)' },
+  subtitles: { fixture: 'no-default-sub.mkv', title: 'Detour (1945)' },
 } as const;
 type RealKind = keyof typeof REAL;
 
@@ -183,7 +183,7 @@ async function api<T = unknown>(
   return (await res.json()) as T;
 }
 
-/** Posters of solid colour with the invented title on them: no artwork. */
+/** Posters of solid colour with the title on them: no artwork. */
 async function posters(list: { path: string; title: string; colour: string }[]) {
   const browser = await chromium.launch();
   try {

@@ -27,7 +27,7 @@ Dependencies point one way: `packages/shared` ← `packages/sdk` ← `packages/c
 - **Pull request title:** `Area: what changed`, e.g. `Engine: drop hardware encoders that cannot run here`.
   - Areas in use: Engine, Jobs, Libraries, Workflows, Editor, Plugins, Settings, Metrics, Design, UI, Docker, CI, Tests, Docs, Release, Dependencies, Structure (the source layout and its check, [structure.md](docs/dev/structure.md)).
   - No `feat:` or `fix(x):`, and no full stop ([details](CONTRIBUTING.md#pr-titles)).
-- **Names:** fixtures, docs and screenshots use invented titles and names only. Never a real show, film, person, host or address.
+- **Names:** fixtures, docs and screenshots use invented titles and names only. Never a real show, film, person, host or address. The one exception: the README screenshots and the website use public-domain films and shows ([testing.md](docs/dev/testing.md#readme-screenshots)).
 
 ## Changing a rule
 
