@@ -757,36 +757,3 @@ export function versionText(job: Job): string {
 
 /** What a queued real job's version means; it can change before the job starts. */
 export const QUEUED_VERSION_NOTE = 'runs on the version active when it starts';
-
-/**
- * The filter chips in order. `states: []` is "All" (no state filter); "Paused" is the paused flag
- * over the active states (client-side: the API filters by state only).
- */
-export const FILTERS: ReadonlyArray<{
-  label: string;
-  states: JobState[];
-  paused?: true;
-  /** Only jobs with problems (a `done` job whose finish steps went wrong). */
-  problems?: true;
-  /** Only plan-only dry runs whose size gate decides after encoding (#41). */
-  dependsOnSize?: true;
-  /** Only jobs whose result an Approval step holds for a person. */
-  awaitingApproval?: true;
-}> = [
-  { label: 'All', states: [] },
-  { label: 'Running', states: [...RUNNING_JOB_STATES] },
-  { label: 'Queued', states: ['queued'] },
-  { label: 'Replaced', states: ['done'] },
-  { label: 'Kept original', states: ['kept_original'] },
-  { label: 'Nothing to do', states: ['nothing_to_do'] },
-  { label: 'Skipped', states: ['skipped'] },
-  { label: 'Failed', states: ['failed'] },
-  // A dry run is a tag on every outcome; this chip is the outcome only a dry run has, worded as
-  // every page words it (a dry run that would do nothing counts under Nothing to do).
-  { label: 'Would replace', states: ['dry_run'] },
-  { label: 'Depends on size', states: ['dry_run'], dependsOnSize: true },
-  { label: APPROVAL_WORD, states: [], awaitingApproval: true },
-  { label: 'Canceled', states: ['cancelled'] },
-  { label: 'Needs attention', states: [], problems: true },
-  { label: 'Paused', states: ['queued', ...RUNNING_JOB_STATES], paused: true },
-];

@@ -487,6 +487,29 @@ describe('JobsPage', () => {
     ).toBe('true');
   });
 
+  it('counts the jobs that only wrote subtitle files apart from Replaced and Would replace (#366)', async () => {
+    mocks.list.mockResolvedValue({
+      jobs: ALL_JOBS,
+      counts: { ...COUNTS, dry_run: 5 },
+      problemCount: 0,
+      sidecarsOnlyCount: { done: 2, dryRun: 3 },
+    });
+    await renderPage();
+    const chips = [...document.querySelectorAll('.filter-chip')].map((c) => c.textContent);
+    expect(chips).toContain('Replaced 1,900');
+    expect(chips.indexOf('Subtitles written 2')).toBe(chips.indexOf('Replaced 1,900') + 1);
+    expect(chips).toContain('Would replace 2');
+    expect(chips.indexOf('Would write subtitles 3')).toBe(chips.indexOf('Would replace 2') + 1);
+    fireEvent.click(await screen.findByRole('button', { name: 'Subtitles written 2' }));
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenCalledWith({ limit: 200, state: ['done'], sidecarsOnly: true }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Replaced 1,900' }));
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenCalledWith({ limit: 200, state: ['done'], sidecarsOnly: false }),
+    );
+  });
+
   it('the Waiting for approval chip lists the results an Approval step holds and counts them; none hides it', async () => {
     const waiting = job({
       id: 'j-wait',

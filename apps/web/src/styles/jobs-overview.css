@@ -296,10 +296,13 @@
   font-size: var(--fs-micro);
   color: var(--muted);
 }
-/* "Files done" puts its legend on the header line, at the right, not under its chart. */
+/* "Files done" puts its legend on the header line, at the right, not under its chart. A third
+   part (subtitle files written) wraps to a tight second line, right-aligned. */
 .history-card > .history-legend {
   order: 1;
   margin-left: auto;
+  justify-content: flex-end;
+  row-gap: 0;
 }
 .history-legend i {
   display: inline-block;

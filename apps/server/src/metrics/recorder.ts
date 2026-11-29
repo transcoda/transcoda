@@ -18,12 +18,15 @@ export const JOB_DURATION_BUCKETS = [10, 30, 60, 300, 900, 1800, 3600, 7200, 144
 export interface RecorderDeps {
   now: () => Date;
   /**
-   * The job's start and finish (ISO) and its probed media duration (absent: never probed), or
-   * null for an unknown job.
+   * The job's start and finish (ISO), its probed media duration (absent: never probed) and whether
+   * it only wrote subtitle files (a `done` job that kept its video), or null for an unknown job.
    */
-  jobTimes: (
-    jobId: string,
-  ) => { startedAt: string | null; finishedAt: string | null; mediaSeconds?: number } | null;
+  jobTimes: (jobId: string) => {
+    startedAt: string | null;
+    finishedAt: string | null;
+    mediaSeconds?: number;
+    sidecarsOnly?: boolean;
+  } | null;
   /** The encode slots now, read once at construction. */
   slots: () => EncodeSlotStatus[];
 }
@@ -66,9 +69,12 @@ export class MetricsRecorder {
     const seconds = (Date.parse(times.finishedAt) - Date.parse(times.startedAt)) / 1000;
     if (!Number.isFinite(seconds) || seconds < 0) return;
     const media = times.mediaSeconds;
+    // The same outcome label as transcoda_jobs_finished: subtitle files alone are not a replace,
+    // and their media seconds would make an encode speed look faster than it is.
+    const outcome = state === 'done' && times.sidecarsOnly === true ? 'subtitles_written' : state;
     this.observe(
       lane ?? lastLane ?? 'none',
-      state,
+      outcome,
       seconds,
       media !== undefined && Number.isFinite(media) && media > 0 ? media : 0,
     );

@@ -21,6 +21,7 @@ import {
   countDependsOnSize,
   countJobsByState,
   countProblems,
+  countSidecarsOnly,
   findApproval,
   findJob,
   findJobListRow,
@@ -516,6 +517,7 @@ export class EngineService {
     problemCount: number;
     dependsOnSizeCount: number;
     awaitingApprovalCount: number;
+    sidecarsOnlyCount: { done: number; dryRun: number };
   } {
     // The list's scope (run, library) applies; its state filter and paging do not.
     const scope = {
@@ -530,6 +532,7 @@ export class EngineService {
       problemCount: countProblems(this.db, scope),
       dependsOnSizeCount: countDependsOnSize(this.db, scope),
       awaitingApprovalCount: countAwaitingApproval(this.db, scope),
+      sidecarsOnlyCount: countSidecarsOnly(this.db, scope),
     };
   }
 

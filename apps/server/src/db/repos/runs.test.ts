@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../open.ts';
 import { findJob, insertJobResult, updateJob } from './jobs/jobs.ts';
-import { at, insertTestJob, now, result, seededDb } from './jobs/testing.ts';
+import { at, insertTestJob, now, result, seededDb, sidecarsOnlyResult } from './jobs/testing.ts';
 import { insertRun, listRuns, runCounts } from './runs.ts';
 
 let db: Database;
@@ -38,9 +38,23 @@ describe('runs', () => {
       beforeBytes: 100,
       afterBytes: 60,
       dependsOnSize: 0,
+      sidecarsOnly: 0,
     });
     expect(findJob(db, 's')).toMatchObject({ reason: 'outside library root' });
     expect(findJob(db, 's')?.finishedAt).toBe(now.toISOString());
+  });
+
+  it('runCounts counts the jobs that only wrote subtitle files apart, and leaves them out of the bytes (#366)', () => {
+    job('d', { state: 'done' });
+    insertJobResult(db, result('d'));
+    job('subs', { state: 'done' });
+    insertJobResult(db, sidecarsOnlyResult('subs', { beforeBytes: 5000, afterBytes: 5000 }));
+    expect(runCounts(db, 'r1')).toMatchObject({
+      done: 2,
+      sidecarsOnly: 1,
+      beforeBytes: 100,
+      afterBytes: 60,
+    });
   });
 
   it('listRuns is newest first', () => {

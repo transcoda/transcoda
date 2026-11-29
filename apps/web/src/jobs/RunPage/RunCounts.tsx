@@ -4,7 +4,7 @@ import { Icon, type IconName } from '../../components/Icon.tsx';
 import { StatTile } from '../../components/StatTile.tsx';
 import { fmtBytes } from '../../lib/bytes.ts';
 import { DryRunBadge, PausedChip, VERDICT_ICON } from '../JobStateChip.tsx';
-import type { Verdict } from '../job-text.ts';
+import { VERDICT_WORD, type Verdict, WOULD_WRITE_SUBTITLES } from '../job-text.ts';
 
 export type OutcomeKey = (typeof RUN_OUTCOME_KEYS)[number];
 
@@ -142,17 +142,20 @@ const SUMMARY_REST: readonly [OutcomeKey, string][] = [
 /**
  * What a dry run's files would do, counted apart: "3 would replace · 2 depend on size · 1 nothing to
  * do" (#41), then every other outcome that happened ("· 1 skipped · 1 failed"), so the line adds up
- * to every file. A file whose size gate decides after encoding is not counted as "would replace".
+ * to every file. A file whose size gate decides after encoding is not counted as "would replace",
+ * nor is one that would only write subtitle files ("1 would write subtitles", only when there is one).
  */
 export function dryRunSummary(counts: RunDetail['counts']): string {
   const depends = counts.dependsOnSize ?? 0;
-  const would = counts.done + counts.dry_run - depends;
+  const subtitles = counts.sidecarsOnly ?? 0;
+  const would = counts.done + counts.dry_run - depends - subtitles;
   const rest = SUMMARY_REST.filter(([k]) => counts[k] > 0).map(
     ([k, word]) => `${num.format(counts[k])} ${word}`,
   );
   return [
     `${would} would replace`,
     `${depends} ${depends === 1 ? 'depends' : 'depend'} on size`,
+    ...(subtitles > 0 ? [`${num.format(subtitles)} would write subtitles`] : []),
     `${counts.nothing_to_do} nothing to do`,
     ...rest,
   ].join(' · ');
@@ -194,6 +197,9 @@ export function RunCounts({
 }) {
   const accounted = RUN_OUTCOME_KEYS.reduce((sum, k) => sum + counts[k], 0);
   const depends = counts.dependsOnSize ?? 0;
+  // Files that wrote (or would write) subtitle files alone: their own tile, not a replace.
+  const subtitles = counts.sidecarsOnly ?? 0;
+  const replaced = counts.done - subtitles;
   const tiles: Array<{ key: string; label: string; value: string; sub?: string; zero: boolean }> =
     [];
   if (!dryRun) {
@@ -202,17 +208,17 @@ export function RunCounts({
       key: 'saved',
       label: change >= 0 ? 'Saved' : 'Grew',
       value: fmtBytes(Math.abs(change)),
-      ...(counts.done > 0
+      ...(replaced > 0
         ? { sub: `${fmtBytes(counts.beforeBytes)} → ${fmtBytes(counts.afterBytes)}` }
         : {}),
-      zero: counts.done === 0,
+      zero: replaced === 0,
     });
   }
   const active = counts.queued + counts.in_progress > 0;
   for (const k of OUTCOME_ORDER) {
     // A dry-run job ends `dry_run`: it is the outcome "replaced" would have had, unless its size
     // gate decides after encoding (its own tile, #41).
-    const n = k === 'done' ? counts.done + counts.dry_run - depends : counts[k];
+    const n = k === 'done' ? counts.done + counts.dry_run - depends - subtitles : counts[k];
     const fixed = FIXED_TILES.includes(k) && !(planOnly && k === 'kept_original');
     const waiting = active && (k === 'queued' || k === 'in_progress');
     if (n > 0 || fixed || waiting) {
@@ -229,6 +235,14 @@ export function RunCounts({
         label: 'Depends on size',
         value: num.format(depends),
         zero: depends === 0,
+      });
+    }
+    if (k === 'done' && subtitles > 0) {
+      tiles.push({
+        key: 'subtitles',
+        label: dryRun ? WOULD_WRITE_SUBTITLES : VERDICT_WORD.sidecars,
+        value: num.format(subtitles),
+        zero: false,
       });
     }
   }

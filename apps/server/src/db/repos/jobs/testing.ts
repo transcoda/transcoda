@@ -79,6 +79,28 @@ export function insertTestJob(
   );
 }
 
+/** The plan of a job that only wrote subtitle files and kept the video as it is (#350). */
+export const SIDECARS_ONLY_PLAN = {
+  container: { from: 'mkv', to: 'mkv' },
+  streams: [],
+  rewrite: true,
+  sidecarsOnly: true as const,
+};
+
+/**
+ * A `done` result of a job that only wrote subtitle files: nothing replaced, the size kept, the
+ * extraction as its command.
+ */
+export function sidecarsOnlyResult(jobId: string, extra: Partial<JobResultRow> = {}): JobResultRow {
+  return result(jobId, {
+    plan: SIDECARS_ONLY_PLAN,
+    replacedTo: null,
+    afterBytes: 100,
+    command: 'ffmpeg -i in.mkv -map 0:s:0 out.srt',
+    ...extra,
+  });
+}
+
 /** A `done` result of job `jobId` that saved 40 of 100 bytes. */
 export function result(jobId: string, extra: Partial<JobResultRow> = {}): JobResultRow {
   return {

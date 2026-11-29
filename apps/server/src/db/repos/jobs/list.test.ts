@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../open.ts';
 import { insertRestore, markRestoreUndone } from '../restores.ts';
 import { insertApproval } from './approvals.ts';
@@ -8,12 +8,13 @@ import {
   countDependsOnSize,
   countJobsByState,
   countProblems,
+  countSidecarsOnly,
   findJobListRow,
   listJobs,
 } from './list.ts';
 import { insertJobResult } from './results.ts';
 import { jobStats } from './stats.ts';
-import { at, insertTestJob, now, result, seededDb } from './testing.ts';
+import { at, insertTestJob, now, result, seededDb, sidecarsOnlyResult } from './testing.ts';
 
 let db: Database;
 beforeEach(() => {
@@ -204,6 +205,47 @@ describe('listJobs', () => {
       outputProbe: null,
     });
     expect(findJobListRow(db, 'parked')?.approval).toMatchObject({ sidecarsOnly: true });
+  });
+
+  it('counts the jobs that only write subtitle files apart, and filters them in or out (#366)', () => {
+    job('subs', { state: 'done' });
+    insertJobResult(db, sidecarsOnlyResult('subs'));
+    job('plain', { state: 'done' });
+    insertJobResult(db, result('plain'));
+    job('subs-dry', { state: 'dry_run', dryRun: true });
+    insertJobResult(db, sidecarsOnlyResult('subs-dry', { outcome: 'dry_run' }));
+    job('dry', { state: 'dry_run', dryRun: true });
+    insertJobResult(db, result('dry', { outcome: 'dry_run' }));
+    job('queued');
+    expect(countSidecarsOnly(db, {})).toEqual({ done: 1, dryRun: 1 });
+    expect(countSidecarsOnly(db, { dryRun: false })).toEqual({ done: 1, dryRun: 0 });
+    expect(countSidecarsOnly(db, { libraryId: 'nope' })).toEqual({ done: 0, dryRun: 0 });
+    const ids = (f: Parameters<typeof listJobs>[1]) =>
+      listJobs(db, f)
+        .map((r) => r.id)
+        .sort();
+    expect(ids({ states: ['done'], sidecarsOnly: false })).toEqual(['plain']);
+    expect(ids({ states: ['done'], sidecarsOnly: true })).toEqual(['subs']);
+    expect(ids({ states: ['dry_run'], sidecarsOnly: false })).toEqual(['dry']);
+    expect(ids({ states: ['dry_run'], sidecarsOnly: true })).toEqual(['subs-dry']);
+    // Out: a job with no result yet is not one of them.
+    expect(ids({ sidecarsOnly: false })).toEqual(['dry', 'plain', 'queued']);
+  });
+
+  it('countSidecarsOnly reads only the matching results (migration 29)', () => {
+    const seen: string[] = [];
+    const prepare = db.prepare.bind(db);
+    const spy = vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
+      seen.push(sql);
+      return prepare(sql);
+    });
+    countSidecarsOnly(db, { libraryId: 'l1', dryRun: false });
+    spy.mockRestore();
+    const sql = seen.at(-1) ?? '';
+    const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all('l1', 0) as { detail: string }[];
+    expect(plan.map((p) => p.detail).join(' | ')).toMatch(
+      /^SCAN r USING INDEX job_results_sidecars_only \| SEARCH j USING INDEX sqlite_autoindex_jobs_1/,
+    );
   });
 
   it('listJobs: a job whose original is restored says so until the restore is undone', () => {
