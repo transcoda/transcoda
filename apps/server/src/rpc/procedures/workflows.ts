@@ -130,6 +130,8 @@ export const activate = os.workflows.activate
         data: { library, workflow },
       });
     }
+    // Jobs held for approval room under the old version are prepared again under the new one.
+    context.deps.engine.scheduler.releaseRoomHolds();
     return result.summary;
   });
 
@@ -143,6 +145,8 @@ export const deactivate = os.workflows.deactivate
         message: 'A sub-workflow is never active; it runs as part of a workflow',
       });
     }
+    // Its held jobs no longer wait for room: prepared again, they are skipped.
+    context.deps.engine.scheduler.releaseRoomHolds();
     return result.summary;
   });
 
@@ -160,6 +164,8 @@ export const remove = os.workflows.delete
     const result = context.deps.workflows.delete(input.id);
     if (result.kind === 'not-found') throw errors.NOT_FOUND();
     if (result.kind === 'in-use') throw errors.IN_USE({ data: { usedBy: result.usedBy } });
+    // Its held jobs no longer wait for room: prepared again, they fail (the workflow is gone).
+    context.deps.engine.scheduler.releaseRoomHolds();
     return { ok: true as const };
   });
 

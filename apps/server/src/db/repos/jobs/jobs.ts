@@ -182,6 +182,48 @@ export function roomHeldJobs(
     .all(...heldLibraryIds) as { id: string; needBytes: number }[];
 }
 
+/**
+ * What the first job held for approval room ahead of `jobId` in queue order needs, as
+ * {@link roomHeldJobs} lists them, counting only a need within `limitBytes` (a larger one never
+ * waits); null when no such job is ahead of it.
+ */
+export function roomHeldAhead(
+  db: Database,
+  jobId: string,
+  limitBytes: number,
+  heldLibraryIds: readonly string[] = [],
+): number | null {
+  const row = db
+    .prepare(
+      `SELECT approval_room_bytes AS needBytes FROM jobs
+       WHERE state = 'queued' AND paused = 0 AND approval_room_bytes IS NOT NULL
+         AND approval_room_bytes <= ?
+       ${closedHoursSql(heldLibraryIds)}
+         AND (-priority, queued_at, rowid) < (SELECT -priority, queued_at, rowid FROM jobs WHERE id = ?)
+       ORDER BY priority DESC, queued_at, rowid LIMIT 1`,
+    )
+    .get(limitBytes, ...heldLibraryIds, jobId) as { needBytes: number } | undefined;
+  return row?.needBytes ?? null;
+}
+
+/**
+ * The queued jobs held for approval room (paused or not) whose hold no longer stands for the
+ * workflow that would run them: its active version is not the one they were held under, none is
+ * active, or the workflow is gone. Prepared again, each is held again only if it still parks a
+ * result that does not fit.
+ */
+export function staleRoomHolds(db: Database): string[] {
+  const rows = db
+    .prepare(
+      `SELECT j.id FROM jobs j LEFT JOIN workflows w ON w.id = j.workflow_id
+       WHERE j.state = 'queued' AND j.approval_room_bytes IS NOT NULL
+         AND (w.id IS NULL OR w.deleted_at IS NOT NULL OR w.active_version IS NOT j.workflow_version)
+       ORDER BY j.priority DESC, j.queued_at, j.rowid`,
+    )
+    .all() as { id: string }[];
+  return rows.map((r) => r.id);
+}
+
 /** Passes over the jobs of a `library` run whose library is in `heldLibraryIds`. */
 function closedHoursSql(heldLibraryIds: readonly string[]): string {
   return heldLibraryIds.length === 0

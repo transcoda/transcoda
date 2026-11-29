@@ -531,3 +531,136 @@
   padding: var(--sp-4);
   color: var(--muted);
 }
+
+/* Stepping through the path: a bar over the canvas, and beside it (under it below 1024 px)
+   what the trace recorded for the selected node. */
+.trace-walk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-4) var(--sp-6);
+  border-bottom: 1px solid var(--line);
+}
+
+.trace-walk-bar .section-count {
+  font-family: var(--font-ui);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.trace-walk-nav {
+  display: flex;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+
+.trace-walk-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+
+.trace-walk-canvas {
+  min-width: 0;
+}
+
+.trace-stop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+  padding: var(--sp-5);
+  border-left: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.trace-stop-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--fs-h3);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.trace-stop-meta,
+.trace-stop-note {
+  margin: 0;
+  font-size: var(--fs-ui);
+  color: var(--muted);
+}
+
+.trace-stop-parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  margin: 0;
+}
+
+.trace-stop-part > dt {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.trace-stop-part > dd {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-ui);
+}
+
+.trace-stop-part p {
+  margin: 0;
+}
+
+.trace-stop-part .is-quiet,
+.trace-stop-reason {
+  color: var(--muted);
+}
+
+.trace-stop-findings {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.trace-stop-findings > div {
+  display: contents;
+}
+
+.trace-stop-findings dt {
+  color: var(--faint);
+}
+
+.trace-stop-findings dd {
+  margin: 0;
+}
+
+@media (max-width: 1023px) {
+  .trace-walk-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .trace-stop {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 639px) {
+  .trace-walk-bar {
+    padding: var(--sp-3) var(--sp-4);
+  }
+  .trace-stop {
+    padding: var(--sp-4);
+  }
+}

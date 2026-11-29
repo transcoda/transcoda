@@ -1,10 +1,12 @@
 // The room for results waiting for approval (TRANSCODA_APPROVAL_MAX_GB): a job whose result would
 // not fit waits in the queue, held, before encoding when its size can be told and after encoding
 // when it cannot, and runs again on its own once a parked result is answered. The original is
-// never touched while it waits, and the jobs behind it run meanwhile.
+// never touched while it waits, and the jobs behind it run meanwhile. The first job held keeps the
+// room it waits for from the jobs behind it, and a new version of its workflow lets it go.
 import { stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { asSession, login, send } from '../../app/testing/http.ts';
 import { findApproval } from '../../db/repos/jobs/jobs.ts';
 import { edge, mainGraph, node } from '../../workflows/testing.ts';
 import {
@@ -154,5 +156,56 @@ describe('pipeline: room for results waiting for approval', () => {
       'approval: the result (600 B) is larger than the 599 B results waiting for approval may take; it was discarded',
     );
     expect((await stat(file())).size).toBe(1000);
+  });
+
+  it('a smaller job behind a held one does not take the room it waits for: both run in order once room frees up', async () => {
+    await t.deps.engine.stop();
+    await setup({ approvalMaxBytes: 1500 });
+    const wf = withApproval();
+    const first = await parkFirst(wf);
+    // 900 free: the 1000 B job is held; the 500 B one behind it would fit, but the room is its.
+    const big = await queue(await another('b.mkv', 1000), wf);
+    await until('big held', () => row(big).approvalRoomBytes !== null);
+    const small = await queue(await another('c.mkv', 500), wf);
+    await until('small held', () => row(small).approvalRoomBytes !== null);
+    expect(row(small).reason).toBe(
+      'waiting for room for approval: the result needs about 500 B, 900 B of 1.50 kB free, kept first for a job ahead of it that needs 1.00 kB; it runs again once results waiting for approval are answered',
+    );
+    expect(spawner.calls).toHaveLength(1);
+
+    // Approved: 1500 free covers the big one (1000) and then the small one (500).
+    expect(t.deps.engine.approve(first, 'alice')).toBe('ok');
+    await until('both let go', () => row(big).approvalRoomBytes === null);
+    expect(row(small).approvalRoomBytes).toBeNull();
+    // One encode lane, either may go first; each result is its source's size and both fit.
+    await until('spawn 2', () => spawner.calls.length >= 2);
+    await spawner.complete();
+    await until('spawn 3', () => spawner.calls.length >= 3);
+    await spawner.complete();
+    await until('both parked', () => [big, small].every((id) => findApproval(t.db, id) !== null));
+  });
+
+  it('a held job is let go when its workflow gets a version without Approval, and runs to the end', async () => {
+    await t.deps.engine.stop();
+    await setup({ approvalMaxBytes: 1500 });
+    const wf = withApproval();
+    await parkFirst(wf);
+    const second = await queue(await another('b.mkv', 1000), wf);
+    await until('held', () => row(second).approvalRoomBytes !== null);
+    expect(row(second).workflowVersion).toBe(2);
+
+    // Version 3 writes without asking anyone; activating it lets the held job go at once.
+    const plain = line(node('in', 'core:input-manual'), toH264(), replaceNode());
+    expect(t.deps.workflows.save({ id: wf, baseVersion: 2, graph: plain }, 'u').version).toBe(3);
+    const s = await login(t);
+    const res = await send(t, 'POST', `/workflows/${wf}/activate`, {
+      body: { version: 3, confirm: true },
+      headers: asSession(s, true),
+    });
+    expect(res.status).toBe(200);
+    await until('spawn b', () => spawner.calls.length >= 2);
+    expect(row(second)).toMatchObject({ approvalRoomBytes: null, workflowVersion: 3 });
+    await spawner.complete({ bytes: 600 });
+    expect((await settled(second)).state).toBe('done');
   });
 });

@@ -7,6 +7,8 @@ import type { CodecMedia } from '../../lib/codecs.ts';
  * (`{ type: 'object', properties, required? }`). The server stays the validation authority: the
  * client only coerces input types and checks `minimum`/`maximum`, `enum` and `required`. Any
  * shape outside the small fixed table becomes a raw JSON field, so every node stays editable.
+ * Nested objects, lists of objects and discriminated unions hold fields of their own, read by the
+ * same table (keys relative to the setting: `port` inside `server`).
  */
 
 export type FieldSpec =
@@ -25,18 +27,36 @@ export type FieldSpec =
       step?: number;
     }
   | { kind: 'enum'; options: string[]; control: 'segmented' | 'select' }
+  /** A union of number literals (`z.union([z.literal(24), z.literal(30)])`, `z.literal([24, 30])`). */
+  | { kind: 'number-enum'; options: number[]; control: 'segmented' | 'select' }
   | { kind: 'url' }
   | { kind: 'password' }
   | { kind: 'language' }
   | { kind: 'languages' }
   | { kind: 'enum-list'; options: string[] }
   | { kind: 'string-list' }
+  /** A list of numbers, typed as chips; `min`/`max` bound each entry. */
+  | { kind: 'number-list'; integer: boolean; min?: number; max?: number }
+  /** A nested object: its properties as a group of fields. */
+  | { kind: 'group'; fields: FieldDef[] }
+  /** A list of objects: one row of fields per entry, like the path-mapping rows. */
+  | { kind: 'object-list'; fields: FieldDef[] }
+  /**
+   * A discriminated union: `discriminator` picks the variant (a choice of its `value`s), and the
+   * chosen variant's other properties are its `fields`.
+   */
+  | { kind: 'variant'; discriminator: string; variants: Variant[] }
   /** A list of ffmpeg codec ids, picked from the grouped codec table (`x-transcoda` marker). */
   | { kind: 'codec-list'; media: CodecMedia }
   | { kind: 'text'; inputMode?: 'url' }
   | { kind: 'raw' };
 
 export type FieldKind = FieldSpec['kind'];
+
+export interface Variant {
+  value: string;
+  fields: FieldDef[];
+}
 
 export interface FieldDef {
   key: string;
@@ -53,12 +73,25 @@ export interface FieldDef {
    * quality in quality mode, its target bitrate in bitrate mode. See `fieldShown`.
    */
   showWhen?: Record<string, ShowWhenValue>;
+  /** The schema allows `null` (`.nullable()`). */
+  nullable?: true;
+  /** Under the form's closed "Advanced" (`x-transcoda-advanced: true`, set with `.meta()`). */
+  advanced?: true;
+}
+
+/**
+ * Required and nullable: emptying the control, or "Set to none", stores `null` (a required key
+ * cannot be removed, and `null` is a value it accepts).
+ */
+export function nullOnClear(def: FieldDef): boolean {
+  return def.required && def.nullable === true;
 }
 
 /** A value `x-transcoda-show-when` can wait for: a string, number or boolean setting. */
 type ShowWhenValue = string | number | boolean;
 
 const SHOW_WHEN = 'x-transcoda-show-when';
+const ADVANCED = 'x-transcoda-advanced';
 
 /** A property's `x-transcoda-show-when`: setting key → value; other kinds of value are ignored. */
 function showWhenOf(schema: JsonValue): Record<string, ShowWhenValue> | undefined {
@@ -121,6 +154,20 @@ function stringArray(v: JsonValue | undefined): string[] | null {
 
 const RAW: FieldSpec = { kind: 'raw' };
 
+function numberArray(v: JsonValue | undefined): number[] | null {
+  return Array.isArray(v) && v.every((x): x is number => typeof x === 'number') ? v : null;
+}
+
+/** Number choices: a segmented control up to `SEGMENTED_MAX`, else a select. */
+function numberEnum(options: number[]): FieldSpec {
+  if (options.length === 0) return RAW;
+  return {
+    kind: 'number-enum',
+    options,
+    control: options.length <= SEGMENTED_MAX ? 'segmented' : 'select',
+  };
+}
+
 function stringSpec(s: JsonObject): FieldSpec {
   if (s.enum !== undefined) {
     const options = stringArray(s.enum);
@@ -138,6 +185,10 @@ function stringSpec(s: JsonObject): FieldSpec {
 }
 
 function numberSpec(s: JsonObject): FieldSpec {
+  if (s.enum !== undefined) {
+    const options = numberArray(s.enum);
+    return options ? numberEnum(options) : RAW;
+  }
   const min = typeof s.minimum === 'number' ? s.minimum : undefined;
   const max = typeof s.maximum === 'number' ? s.maximum : undefined;
   const integer = s.type === 'integer';
@@ -176,7 +227,22 @@ export function snapNumber(spec: { integer: boolean; step?: number }, n: number)
 
 function arraySpec(s: JsonObject): FieldSpec {
   const items = s.items;
-  if (!isObject(items) || items.type !== 'string' || hasComposition(items)) return RAW;
+  if (!isObject(items) || hasComposition(items)) return RAW;
+  if ((items.type === 'number' || items.type === 'integer') && items.enum === undefined) {
+    const item = numberSpec(items);
+    if (item.kind !== 'number') return RAW;
+    return {
+      kind: 'number-list',
+      integer: item.integer,
+      ...(item.min === undefined ? {} : { min: item.min }),
+      ...(item.max === undefined ? {} : { max: item.max }),
+    };
+  }
+  if (items.type === 'object') {
+    const fields = fieldsFor(items);
+    return fields.length > 0 ? { kind: 'object-list', fields } : RAW;
+  }
+  if (items.type !== 'string') return RAW;
   const item = stringSpec(items);
   if (item.kind === 'language') return { kind: 'languages' };
   if (item.kind === 'enum') return { kind: 'enum-list', options: item.options };
@@ -187,6 +253,15 @@ function arraySpec(s: JsonObject): FieldSpec {
 const isNullSchema = (s: JsonValue) => isObject(s) && s.type === 'null';
 const isStringConst = (s: JsonValue): s is JsonObject & { const: string } =>
   isObject(s) && s.type === 'string' && typeof s.const === 'string';
+const isNumberConst = (s: JsonValue): s is JsonObject & { const: number } =>
+  isObject(s) && (s.type === 'number' || s.type === 'integer') && typeof s.const === 'number';
+
+/** The schema accepts `null`: `type: [T, 'null']`, or an `anyOf` with a `{ type: 'null' }`. */
+function allowsNull(s: JsonValue): boolean {
+  if (!isObject(s)) return false;
+  if (Array.isArray(s.type)) return s.type.includes('null');
+  return Array.isArray(s.anyOf) && s.anyOf.some(isNullSchema);
+}
 
 /**
  * The schema with zod's wrappers taken off, so it reads like a plain property: a nullable one
@@ -207,12 +282,48 @@ function plainSchema(s: JsonObject): JsonObject {
   const members = anyOf.filter((m) => !isNullSchema(m));
   const only = members[0];
   if (members.length === 1 && isObject(only) && members.length < anyOf.length) {
-    return { ...only, ...outer };
+    // The non-null member may be a union itself (a nullable union of literals).
+    return plainSchema({ ...only, ...outer });
   }
   if (members.length > 1 && members.every(isStringConst)) {
     return { ...outer, type: 'string', enum: members.map((m) => m.const) };
   }
+  if (members.length > 1 && members.every(isNumberConst)) {
+    return { ...outer, type: 'number', enum: members.map((m) => m.const) };
+  }
   return s;
+}
+
+/**
+ * A union of objects that all hold one property as a distinct string literal (zod's
+ * `discriminatedUnion`, a `oneOf`; or a plain `z.union` of such objects, an `anyOf`): that
+ * property picks the variant. Null when the union has no such property.
+ */
+function variantSpec(s: JsonObject): FieldSpec | null {
+  const members = Array.isArray(s.oneOf) ? s.oneOf : Array.isArray(s.anyOf) ? s.anyOf : null;
+  if (!members || members.length < 2 || s.allOf !== undefined) return null;
+  const objects = members.filter(
+    (m): m is JsonObject & { properties: JsonObject } =>
+      isObject(m) && m.type === 'object' && isObject(m.properties) && !hasComposition(m),
+  );
+  const first = objects[0];
+  if (objects.length !== members.length || !first) return null;
+  for (const key of Object.keys(first.properties)) {
+    const values = objects.map((m) => {
+      const p = m.properties[key];
+      return p !== undefined && isStringConst(p) ? p.const : null;
+    });
+    if (values.some((v) => v === null) || new Set(values).size !== values.length) continue;
+    return {
+      kind: 'variant',
+      discriminator: key,
+      variants: objects.map((m, i) => ({
+        value: values[i] as string,
+        fields: fieldsFor(m).filter((f) => f.key !== key),
+      })),
+    };
+  }
+  return null;
 }
 
 function hasComposition(s: JsonObject): boolean {
@@ -249,6 +360,8 @@ export function specFor(property: JsonValue): FieldSpec {
   }
   if (!isObject(property)) return RAW;
   const plain = plainSchema(property);
+  const variant = variantSpec(plain);
+  if (variant) return variant;
   if (hasComposition(plain)) return RAW;
   switch (plain.type) {
     case 'boolean':
@@ -263,6 +376,11 @@ export function specFor(property: JsonValue): FieldSpec {
       return stringSpec(plain);
     case 'array':
       return arraySpec(plain);
+    case 'object': {
+      // A record (`z.record`) has no fixed properties: it stays raw JSON.
+      const fields = isObject(plain.properties) ? fieldsFor(plain) : [];
+      return fields.length > 0 ? { kind: 'group', fields } : RAW;
+    }
     default:
       return RAW;
   }
@@ -333,6 +451,8 @@ export function fieldsFor(settingsSchema: JsonValue): FieldDef[] {
     return {
       key,
       ...(showWhen === undefined ? {} : { showWhen }),
+      ...(allowsNull(schema) ? { nullable: true as const } : {}),
+      ...(isObject(schema) && schema[ADVANCED] === true ? { advanced: true as const } : {}),
       ...named,
       ...(hint === undefined ? {} : { hint }),
       required: required.has(key),
@@ -352,6 +472,13 @@ export function defaultSettings(settingsSchema: JsonValue): Record<string, JsonV
   for (const [key, prop] of Object.entries(settingsSchema.properties)) {
     if (isObject(prop) && prop.default !== undefined) out[key] = structuredClone(prop.default);
   }
+  return out;
+}
+
+/** The defaults of these fields (copied): a new row of a list, a newly picked variant. */
+export function defaultsOf(fields: readonly FieldDef[]): Record<string, JsonValue> {
+  const out: Record<string, JsonValue> = {};
+  for (const f of fields) if (f.default !== undefined) out[f.key] = structuredClone(f.default);
   return out;
 }
 
@@ -387,6 +514,16 @@ export function clientIssue(def: FieldDef, value: JsonValue | undefined): string
   if (spec.kind === 'enum' && typeof value === 'string' && !spec.options.includes(value)) {
     return oneOf(spec.options);
   }
+  if (spec.kind === 'number-enum' && typeof value === 'number' && !spec.options.includes(value)) {
+    return oneOf(spec.options.map(String));
+  }
+  if (spec.kind === 'number-list' && Array.isArray(value)) {
+    for (const n of value) {
+      if (typeof n !== 'number') continue;
+      if (spec.min !== undefined && n < spec.min) return `Each must be at least ${spec.min}`;
+      if (spec.max !== undefined && n > spec.max) return `Each must be at most ${spec.max}`;
+    }
+  }
   if (
     spec.kind === 'enum-list' &&
     Array.isArray(value) &&
@@ -395,6 +532,65 @@ export function clientIssue(def: FieldDef, value: JsonValue | undefined): string
     return oneOf(spec.options);
   }
   return null;
+}
+
+/** Kinds whose control shows its own inner fields, each with its own message. */
+export function holdsFields(spec: FieldSpec): boolean {
+  return spec.kind === 'group' || spec.kind === 'object-list' || spec.kind === 'variant';
+}
+
+/** The inner field a path inside a field of this spec names (`port`, `0.from`), and the rest. */
+function innerField(spec: FieldSpec, path: string[]): { def: FieldDef; rest: string[] } | null {
+  let key: string | undefined;
+  let rest: string[];
+  let fields: FieldDef[];
+  if (spec.kind === 'object-list') {
+    const [index, k, ...more] = path;
+    if (index === undefined || !/^\d+$/.test(index)) return null;
+    [key, rest, fields] = [k, more, spec.fields];
+  } else if (spec.kind === 'group' || spec.kind === 'variant') {
+    const [k, ...more] = path;
+    fields = spec.kind === 'group' ? spec.fields : spec.variants.flatMap((v) => v.fields);
+    [key, rest] = [k, more];
+  } else return null;
+  const def = fields.find((f) => f.key === key);
+  return def ? { def, rest } : null;
+}
+
+/** Whether an inner field shows the message for this path inside a field of this spec. */
+function placeable(spec: FieldSpec, path: string[]): boolean {
+  const inner = innerField(spec, path);
+  if (!inner) return false;
+  return (
+    inner.rest.length === 0 || !holdsFields(inner.def.spec) || placeable(inner.def.spec, inner.rest)
+  );
+}
+
+/**
+ * The messages one field shows, out of messages by setting path (first per path wins): its own,
+ * for the frame, and for a field with inner fields (`holdsFields`) those for paths inside it,
+ * keyed relative to it (`server.port` → `port`, `renames.1.from` → `1.from`). A path inside it
+ * that no inner field shows (a variant's discriminator, a whole row) goes to the frame, so no
+ * message is lost; a field without inner fields shows the first message of any path inside it.
+ */
+export function issuesFor(
+  def: Pick<FieldDef, 'key' | 'spec'>,
+  messages: Iterable<readonly [path: string, message: string]>,
+): { issue: string | null; inner: Map<string, string> } {
+  let own: string | null = null;
+  let stray: string | null = null;
+  const inner = new Map<string, string>();
+  const prefix = `${def.key}.`;
+  for (const [path, message] of messages) {
+    if (path === def.key) own ??= message;
+    else if (path.startsWith(prefix)) {
+      const rel = path.slice(prefix.length);
+      if (holdsFields(def.spec) && placeable(def.spec, rel.split('.'))) {
+        if (!inner.has(rel)) inner.set(rel, message);
+      } else stray ??= message;
+    }
+  }
+  return { issue: own ?? stray, inner };
 }
 
 /**
@@ -425,11 +621,12 @@ export function isAdvancedSetting(nodeType: string, key: string): boolean {
 
 /**
  * A plugin integration's settings under "Advanced": path mappings and "allow insecure TLS" (the
- * SDK's `pathMappings()` and `insecureTls()` markers), set once for an unusual setup.
+ * SDK's `pathMappings()` and `insecureTls()` markers), set once for an unusual setup, and any
+ * setting marked `x-transcoda-advanced`.
  */
 export function isAdvancedPluginSetting(def: FieldDef): boolean {
   const marker = isObject(def.schema) ? def.schema['x-transcoda'] : undefined;
-  return marker === 'path-mappings' || marker === 'insecure-tls';
+  return marker === 'path-mappings' || marker === 'insecure-tls' || def.advanced === true;
 }
 
 /**
