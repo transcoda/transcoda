@@ -349,10 +349,22 @@ describe('LibraryPage', () => {
     expect(link.className).toContain('has-damage');
   });
 
-  it('a show page has no damaged files link (it counts the whole library)', async () => {
+  it('links to the statistics from the header, unless the library has no files', async () => {
+    await renderPage();
+    expect(screen.getByRole('link', { name: 'Statistics' }).getAttribute('href')).toBe(
+      '/libraries/l1/stats',
+    );
+    cleanup();
+    mocks.libraries.get.mockResolvedValue({ ...LIBRARY, ...HEALTH, clock: CLOCK, fileCount: 0 });
+    await renderPage();
+    expect(screen.queryByRole('link', { name: 'Statistics' })).toBeNull();
+  });
+
+  it('a show page has no damaged files or statistics link (they count the whole library)', async () => {
     renderAt(`/libraries/l1/shows/${SHOW_KEY}`, page());
     await screen.findByRole('heading', { level: 1, name: 'Classic TV' });
     expect(screen.queryByRole('link', { name: /damaged files/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Statistics' })).toBeNull();
   });
 
   it('says to scan when the library has no files', async () => {

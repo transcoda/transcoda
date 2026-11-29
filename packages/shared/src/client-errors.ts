@@ -286,6 +286,7 @@ export const ROUTE_PATTERNS = [
   '/libraries',
   '/libraries/:id',
   '/libraries/:id/health',
+  '/libraries/:id/stats',
   '/libraries/:id/files/:fileId',
   '/libraries/:id/shows/:show',
   '/libraries/:id/shows/:show/seasons/:season',

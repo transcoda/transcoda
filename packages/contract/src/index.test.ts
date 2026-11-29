@@ -70,6 +70,7 @@ describe('contract', () => {
       'seasons',
       'files',
       'file',
+      'stats',
     ]);
     expect(contract.libraries.file['~orpc'].route).toMatchObject({
       method: 'GET',

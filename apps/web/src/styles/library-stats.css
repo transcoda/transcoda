@@ -1,0 +1,124 @@
+/* ---------- A library's statistics (the stats page) ---------- */
+.stats-page .page-head p {
+  max-width: 70ch;
+}
+/* The library page's way in, beside the damaged count. */
+.library-stats-link {
+  margin-left: var(--sp-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+.stats-tiles .stat-tile {
+  flex: 0 1 240px;
+}
+.stats-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+/* The breakdowns of one section side by side where they fit, one under another on a phone. */
+.stats-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+  gap: var(--sp-3);
+  align-items: start;
+}
+.stats-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-4);
+}
+.stats-empty,
+.stats-note {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-ui);
+}
+.stats-table thead th {
+  padding: 0 var(--sp-2) var(--sp-2) 0;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  color: var(--faint);
+  text-transform: uppercase;
+}
+.stats-table td,
+.stats-table tbody th {
+  padding: var(--sp-2) var(--sp-2) var(--sp-2) 0;
+  border-top: 1px solid var(--line);
+  vertical-align: middle;
+}
+.stats-table tr > :last-child {
+  padding-right: 0;
+}
+.stats-name {
+  text-align: left;
+  font-weight: 500;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.stats-table .stats-num {
+  text-align: right;
+  white-space: nowrap;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.stats-share {
+  width: 40%;
+  white-space: nowrap;
+}
+/* One measure, one neutral hue: the bar is the share of files, the number beside it says it too. */
+.stats-bar {
+  display: inline-block;
+  width: calc(100% - var(--sp-12));
+  height: 8px;
+  margin-right: var(--sp-2);
+  border-radius: var(--r-pill);
+  background: var(--raised);
+  vertical-align: middle;
+  overflow: hidden;
+}
+.stats-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--muted);
+}
+.stats-pct {
+  display: inline-block;
+  min-width: var(--sp-8);
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* "No audio track": not a value of the breakdown, so it reads quieter. */
+.stats-table .is-aside .stats-name {
+  font-weight: 400;
+  color: var(--muted);
+}
+.stats-table .is-aside .stats-bar > span {
+  background: var(--line-strong);
+}
+
+@media (max-width: 639px) {
+  .stats-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stats-group {
+    padding: var(--sp-3);
+  }
+  .stats-share {
+    width: 30%;
+  }
+}
