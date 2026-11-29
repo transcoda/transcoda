@@ -74,6 +74,11 @@ export const RunDetailSchema = RunSummarySchema.extend({
       dependsOnSize: z.object({ minSavingPercent: z.number() }).nullable(),
       /** The job itself is paused; the queue's own pause is `queue.status`. */
       paused: z.boolean(),
+      /**
+       * A `done` or `dry_run` job wrote (or would write) subtitle files alone and kept the video as
+       * it is: the part of the files `counts.sidecarsOnly` counts.
+       */
+      sidecarsOnly: z.boolean(),
     }),
   ),
 });

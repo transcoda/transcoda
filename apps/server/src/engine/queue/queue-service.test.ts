@@ -682,6 +682,29 @@ describe('QueueService runs', () => {
     });
   });
 
+  it('runSummary marks a file that wrote (or would write) subtitle files alone', async () => {
+    const a = await settled(join(root, 'Show', 'a.mkv'));
+    const b = await settled(join(root, 'Show', 'b.mkv'));
+    const plan = { container: { from: 'mkv', to: 'mkv' }, rewrite: false, streams: [] };
+    for (const dryRun of [false, true]) {
+      const r = await queued(join(root, 'Show'), { dryRun, force: true });
+      const jobA = r.jobs.find((j) => j.path === a);
+      const jobB = r.jobs.find((j) => j.path === b);
+      if (!jobA || !jobB) throw new Error('no jobs');
+      const state = dryRun ? 'dry_run' : 'done';
+      updateJob(db, jobA.id, { state }, new Date());
+      doneResult(jobA.id, fingerprintKey(await fingerprintOf(a)), {
+        outcome: state,
+        plan: { ...plan, sidecarsOnly: true },
+      });
+      updateJob(db, jobB.id, { state }, new Date());
+      doneResult(jobB.id, fingerprintKey(await fingerprintOf(b)), { outcome: state, plan });
+      const files = svc.runSummary(r.run.id)?.files ?? [];
+      expect(files.find((f) => f.jobId === jobA.id)?.sidecarsOnly).toBe(true);
+      expect(files.find((f) => f.jobId === jobB.id)?.sidecarsOnly).toBe(false);
+    }
+  });
+
   it('runSummary lists every file with state, reason and sizes; listRuns is newest first', async () => {
     const a = await settled(join(root, 'Show', 'a.mkv'));
     await writeFile(join(root, 'Show', 'b.mkv'), 'x'); // still growing
@@ -707,6 +730,7 @@ describe('QueueService runs', () => {
         planSummary: null,
         dependsOnSize: null,
         paused: false,
+        sidecarsOnly: false,
       },
       {
         jobId: expect.any(String),
@@ -722,6 +746,7 @@ describe('QueueService runs', () => {
         planSummary: null,
         dependsOnSize: null,
         paused: false,
+        sidecarsOnly: false,
       },
     ]);
     expect(detail?.counts).toMatchObject({ total: 2, done: 1, skipped: 1, beforeBytes: 1000 });
