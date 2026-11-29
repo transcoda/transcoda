@@ -1,6 +1,7 @@
 // The per-stream build model: the identity model of a probed file, identity checks, a readable
 // diff against the probe, and encoder resolution. The entry of model/: code outside imports the
-// rest of the folder (render, targets, retarget, fallback, changes) through the re-exports here.
+// rest of the folder (render, encoders, targets, retarget, fallback, changes) through the
+// re-exports here.
 import type { BuildModel, ProbeResult, StreamPlan } from '@transcoda/sdk';
 import { isPicture, type ProbeStream } from '@transcoda/shared';
 import { filterNotes } from './filters.ts';
@@ -15,6 +16,7 @@ import {
 } from './streams.ts';
 
 export { modelChanges } from './changes.ts';
+export { VIDEO_ENCODERS, yuv420Depth } from './encoders.ts';
 export { ffmpegFailure, looksLikeGpuFailure, softwareFallback } from './fallback.ts';
 export { hasFilters, type Size, shownSize } from './filters.ts';
 export {
@@ -36,8 +38,6 @@ export {
   renderCommandLine,
   renderEncoders,
   streamCodecArgs,
-  VIDEO_ENCODERS,
-  yuv420Depth,
 } from './render.ts';
 export { type AutoPick, autoStreams, retarget } from './retarget.ts';
 export {
@@ -437,9 +437,8 @@ export function normalizeDefaults(model: BuildModel, probe?: ProbeResult): Map<S
 const NEEDS_HWACCEL: Record<string, string> = { hevc_nvenc: 'cuda', h264_nvenc: 'cuda' };
 
 /**
- * What `auto` tries, best first. VA-API is not here: the render opens no VA-API device and
- * uploads no frames, so an auto pick could only fail over to software. Name `hevc_vaapi` with
- * your own device arguments in the model to use it.
+ * What `auto` tries, best first. VA-API is not here: it stays opt-in (name `hevc_vaapi`,
+ * `h264_vaapi` or `av1_vaapi`) until its render path has been checked on a real AMD GPU.
  */
 const AUTO_ENCODERS: Record<'hevc' | 'h264' | 'av1', string[]> = {
   hevc: ['hevc_nvenc', 'hevc_qsv', 'libx265'],
