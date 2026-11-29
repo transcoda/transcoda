@@ -460,6 +460,16 @@ function JobView({ id }: { id: string }) {
                     onDone={reload}
                   />
                 )}
+                {/* The workflow with this file pinned for its dry runs; gone with the workflow. */}
+                {!active && workflows?.every((w) => w.id !== job.workflowId) !== true && (
+                  <Link
+                    href={`/workflows/${encodeURIComponent(job.workflowId)}?job=${encodeURIComponent(job.id)}`}
+                    className="btn btn-sm btn-ghost"
+                  >
+                    <Icon name="pencil" size={14} />
+                    Open in editor
+                  </Link>
+                )}
                 {!active && (
                   <ProcessAgain
                     job={job}
