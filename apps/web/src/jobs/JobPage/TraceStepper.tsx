@@ -78,9 +78,13 @@ function StopDetail({ view, output }: { view: StopView; output: string | null })
         </Part>
         <Part label="Decision">
           {view.took && <p>{`Left by ${view.took}`}</p>}
-          <p className={view.reason === null ? 'is-quiet' : 'trace-stop-reason'}>
-            {view.reason ?? 'The trace has no entry for this node.'}
-          </p>
+          {view.notRun !== null ? (
+            <p className="is-quiet">{`Didn't run: ${view.notRun}`}</p>
+          ) : (
+            <p className={view.reason === null ? 'is-quiet' : 'trace-stop-reason'}>
+              {view.reason ?? 'The trace has no entry for this node.'}
+            </p>
+          )}
         </Part>
         {view.findings.length > 0 && (
           <Part label="Findings">
@@ -94,10 +98,12 @@ function StopDetail({ view, output }: { view: StopView; output: string | null })
             </dl>
           </Part>
         )}
-        <Part label="Output">
-          {output && <p>{output}</p>}
-          <p>{view.to ? `On to ${view.to.title}` : 'The file left the workflow here'}</p>
-        </Part>
+        {view.notRun === null && (
+          <Part label="Output">
+            {output && <p>{output}</p>}
+            <p>{view.to ? `On to ${view.to.title}` : 'The file left the workflow here'}</p>
+          </Part>
+        )}
       </dl>
     </>
   );

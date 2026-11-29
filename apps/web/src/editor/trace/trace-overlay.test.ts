@@ -746,6 +746,50 @@ describe("Approval's Waiting", () => {
     expect(list.filter((d) => d.untaken).map((d) => d.nodeId)).toEqual(['nr']);
   });
 
+  // #331: canceled while the Waiting steps still sent. Both are on the walk; the engine says the
+  // second never started.
+  const twoSteps = (): WorkflowGraph => {
+    const g = graph();
+    g.nodes.push(nodeOf('nw2', 'core:notify-webhook'));
+    g.edges.push(link('nw', 'nw2'));
+    return g;
+  };
+  const midSend = [
+    ...built,
+    entry(7, 'nw2', 'finish', 'file', 'notify webhook (POST)'),
+    entry(8, 'nw2', 'finish', null, 'not run: the job was canceled first'),
+    entry(9, 'ap', 'finish', null, 'canceled: the job was canceled during this step'),
+  ];
+  const midSendWalk = [...waited, step('nw2', 'file'), step('ap', 'pass'), step('ro', 'file')];
+
+  it('canceled while the Waiting steps sent: a step that never started reads as not run', () => {
+    const o = buildTraceOverlay(
+      twoSteps(),
+      { trace: midSend, steps: midSendWalk, jobState: 'cancelled', currentNode: null },
+      [],
+    );
+    expect(status(o, 'nw')).toBe('done');
+    expect(edge(o, 'ap-nw')).toMatchObject({ taken: true, untaken: false });
+    expect(o.nodes.get('nw2')).toMatchObject({ status: 'untaken', reason: null, port: null });
+    expect(edge(o, 'nw-nw2')).toMatchObject({ taken: false, untaken: true });
+    expect(status(o, 'ro')).toBe('untaken');
+    const none = new Map();
+    const list = decisions(midSend, twoSteps(), catalogFixture, none, midSendWalk, none, true);
+    // The not-run entry is no gate's decision.
+    expect(list.filter((d) => d.nodeId === 'nw2').map((d) => d.branch)).toEqual([null, null]);
+  });
+
+  it('a trace from before the not-run entries reads every Waiting step as run', () => {
+    const old = midSend.filter((e) => !e.reason.startsWith('not run:'));
+    const o = buildTraceOverlay(
+      twoSteps(),
+      { trace: old, steps: midSendWalk, jobState: 'cancelled', currentNode: null },
+      [],
+    );
+    expect(status(o, 'nw2')).toBe('done');
+    expect(edge(o, 'nw-nw2')).toMatchObject({ taken: true });
+  });
+
   it('canceled before it parked: no Waiting on the walk, so nothing reads as waited', () => {
     const early = [
       ...built.slice(0, 5),

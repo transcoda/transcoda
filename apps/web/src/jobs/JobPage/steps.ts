@@ -21,6 +21,7 @@ import {
   RENDER_DAMAGED_PORT,
   RENDER_TYPE,
   TRACE_CANCELED,
+  TRACE_NOT_RUN,
 } from '@transcoda/shared';
 import type { Decision } from '../../editor/trace/trace-overlay.ts';
 import { fmtKbps } from '../../lib/rate.ts';
@@ -29,6 +30,8 @@ import { approvalSentence, notifyOutcome } from './finish-step-words.ts';
 import { withoutTitle, withoutVerdict } from './reason-text.ts';
 import { sizeGateSentence } from './size-gate-step.ts';
 import { embedSubtitles, extractSubtitles } from './subtitle-steps.ts';
+
+export { didText } from './reason-text.ts';
 
 export type Badge =
   | 'start'
@@ -666,6 +669,8 @@ const onDamagedSide = (d: Decision, ctx: StepContext) =>
 /** Why a finish step did not run in a settled job; null when it ran (or will). */
 function notRun(d: Decision, ctx: StepContext, around: Around): string | null {
   if (d.untaken) return "the file took the size gate's other branch";
+  // The engine says the job stopped before the step started (one behind an Approval's Waiting).
+  if (d.reason.startsWith(TRACE_NOT_RUN)) return d.reason.slice(TRACE_NOT_RUN.length).trim();
   // A step behind an Approval's Waiting ran while the result waited, even if the job then ended.
   if (d.waited) return null;
   // The Damaged side of a real run whose source was fine never ran.
@@ -953,18 +958,6 @@ export function stepsSummary(list: readonly Step[]): {
     unchanged: list.filter((s) => s.badge === 'same' || s.badge === 'not-run').length,
     notes: list.reduce((n, s) => n + s.notes.length, 0),
   };
-}
-
-const DID: Record<string, string> = { replace: 'replaced', move: 'moved', copy: 'copied' };
-
-/**
- * A write step's reason as a real run that wrote words it on the flow: "replace the original (…)"
- * → "replaced the original (…)", "move the result to /out" → "moved the result to /out". The
- * steps list says the same in the past tense; a dry run says "would …" (`wouldText`).
- */
-export function didText(reason: string): string {
-  const m = /^(replace|move|copy) /.exec(reason);
-  return m?.[1] ? `${DID[m[1]]}${reason.slice(m[1].length)}` : reason;
 }
 
 /** The section's heading: what the workflow would do, did, is doing, or planned. */
