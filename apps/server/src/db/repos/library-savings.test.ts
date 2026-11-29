@@ -110,6 +110,9 @@ describe('listMeasuredResults', () => {
     measured('none', { after: null });
     measured('tracks', { reason: 'saved only 1.0%, below 20% → wrote track changes' });
     measured('failed', { outcome: 'failed' });
+    // A job that only wrote subtitle files kept its video (#366).
+    measured('subs', { after: 1000 });
+    db.prepare(`UPDATE job_results SET plan = '{"sidecarsOnly":true}' WHERE job_id = 'subs'`).run();
     expect(listMeasuredResults(db, 10)).toEqual([]);
   });
 });

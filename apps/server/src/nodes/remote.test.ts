@@ -254,6 +254,8 @@ describe('remoteNodeDefinition', () => {
     ['an oversize message', { ok: true, message: 'x'.repeat(2001) }],
     ['a non-boolean retryable', { ok: false, message: 'busy', retryable: 'yes' }],
     ['no ok', { message: 'hi' }],
+    ['a non-string output', { ok: true, message: 'm', output: 3 }],
+    ['an empty output', { ok: false, message: 'm', output: '' }],
   ])('a run answer with %s is a non-retryable RemoteHookError', async (_name, answer) => {
     const { hooks } = fake(() => ({ ok: true, result: answer as JsonValue }));
     const def = remoteNodeDefinition(meta('finish', ['finish', 'run']), source, hooks, limits);
@@ -277,6 +279,15 @@ describe('remoteNodeDefinition', () => {
       message: 'busy',
       retryable: true,
     });
+  });
+
+  it('a run answer keeps the output it names (SDK 1.6.0), ok or not', async () => {
+    let answer: JsonValue = { ok: true, message: 'listed', output: 'listed' };
+    const { hooks } = fake(() => ({ ok: true, result: answer }));
+    const def = remoteNodeDefinition(meta('finish', ['finish', 'run']), source, hooks, limits);
+    await expect(def.run?.(baseCtx(), {})).resolves.toEqual(answer);
+    answer = { ok: false, message: 'gone', output: 'missing' };
+    await expect(def.run?.(baseCtx(), {})).resolves.toEqual(answer);
   });
 
   describe('construction refuses inconsistent metadata', () => {

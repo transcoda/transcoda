@@ -1,6 +1,7 @@
 import { RUNNING_JOB_STATES } from '@transcoda/shared';
 import type { Database } from '../../open.ts';
 import { countJobsByState, problemCountSql } from './list.ts';
+import { SIDECARS_ONLY_SQL } from './prior-runs.ts';
 
 // Totals over job results: the dashboard numbers and the Jobs page history.
 
@@ -9,7 +10,18 @@ export const ACTIVE_RESTORE_SQL = (alias: string): string =>
   `SELECT 1 FROM restores x WHERE x.job_id = ${alias}.job_id AND x.undone_at IS NULL`;
 
 /**
- * Dashboard numbers: `files` (done results), `savedBytes` (before − after of those, unless restored) over results
+ * SQL: the result `alias` replaced its file: `done`, and not a job that only wrote subtitle files
+ * next to the video and kept it as it is (#366). The plan is read only for `done` rows.
+ */
+const REPLACED_SQL = (alias: string): string =>
+  `(${alias}.outcome = 'done' AND ${SIDECARS_ONLY_SQL(alias)} = 0)`;
+
+/** SQL: the result `alias` is a `done` job that only wrote subtitle files. */
+const SUBTITLES_WRITTEN_SQL = (alias: string): string =>
+  `(${alias}.outcome = 'done' AND ${SIDECARS_ONLY_SQL(alias)} = 1)`;
+
+/**
+ * Dashboard numbers: `files` (replaced files), `savedBytes` (before − after of those, unless restored) over results
  * created at or after `since`; `problems`: results with problems created at or after `since`; `failed`: jobs in state `failed` that finished at or after `since`
  * (a job the sweep failed has no result row); `queued` and `running` are current.
  */
@@ -27,12 +39,12 @@ export function jobStats(
   const r = db
     .prepare(
       `SELECT
-         COALESCE(SUM(outcome = 'done'), 0) AS files,
-         COALESCE(SUM(CASE WHEN outcome = 'done' AND NOT EXISTS (${ACTIVE_RESTORE_SQL('job_results')})
+         COALESCE(SUM(${REPLACED_SQL('r')}), 0) AS files,
+         COALESCE(SUM(CASE WHEN ${REPLACED_SQL('r')} AND NOT EXISTS (${ACTIVE_RESTORE_SQL('r')})
            THEN COALESCE(before_bytes, 0) - COALESCE(after_bytes, 0) ELSE 0 END), 0) AS savedBytes,
          (SELECT COUNT(*) FROM jobs WHERE state = 'failed' AND finished_at >= ?) AS failed,
          COALESCE(SUM(${problemCountSql('problems_json')} > 0), 0) AS problems
-       FROM job_results WHERE created_at >= ?`,
+       FROM job_results r WHERE created_at >= ?`,
     )
     .get(since, since) as { files: number; savedBytes: number; failed: number; problems: number };
   const counts = countJobsByState(db, {});
@@ -47,11 +59,13 @@ export function jobStats(
 export interface DayTotals {
   /** Before − after over `done` results, never below 0. */
   savedBytes: number;
-  /** `done` results. */
+  /** `done` results, but not the jobs that only wrote subtitle files. */
   replaced: number;
   /** `kept_original` results. */
   kept: number;
-  /** Source duration of `done` and `kept_original` results (the encoder's work). */
+  /** `done` results of jobs that only wrote subtitle files and kept the video as it is. */
+  subtitlesWritten: number;
+  /** Source duration of replaced and `kept_original` results (the encoder's work). */
   seconds: number;
 }
 
@@ -62,11 +76,12 @@ export interface DayTotals {
 export function jobHistory(db: Database, bounds: string[]): DayTotals[] {
   const stmt = db.prepare(
     `SELECT
-       COALESCE(SUM(CASE WHEN r.outcome = 'done' AND NOT EXISTS (${ACTIVE_RESTORE_SQL('r')})
+       COALESCE(SUM(CASE WHEN ${REPLACED_SQL('r')} AND NOT EXISTS (${ACTIVE_RESTORE_SQL('r')})
          THEN COALESCE(r.before_bytes, 0) - COALESCE(r.after_bytes, 0) ELSE 0 END), 0) AS savedBytes,
-       COALESCE(SUM(r.outcome = 'done'), 0) AS replaced,
+       COALESCE(SUM(${REPLACED_SQL('r')}), 0) AS replaced,
        COALESCE(SUM(r.outcome = 'kept_original'), 0) AS kept,
-       COALESCE(SUM(CASE WHEN r.outcome IN ('done', 'kept_original')
+       COALESCE(SUM(${SUBTITLES_WRITTEN_SQL('r')}), 0) AS subtitlesWritten,
+       COALESCE(SUM(CASE WHEN ${REPLACED_SQL('r')} OR r.outcome = 'kept_original'
          THEN COALESCE(json_extract(j.probe, '$.durationSeconds'), 0) ELSE 0 END), 0) AS seconds
      FROM job_results r LEFT JOIN jobs j ON j.id = r.job_id
      WHERE r.created_at >= ? AND r.created_at < ?`,
@@ -78,13 +93,17 @@ export function jobHistory(db: Database, bounds: string[]): DayTotals[] {
       savedBytes: Math.max(0, r.savedBytes),
       replaced: r.replaced,
       kept: r.kept,
+      subtitlesWritten: r.subtitlesWritten,
       seconds: r.seconds,
     });
   }
   return days;
 }
 
-/** Saved bytes and replaced files over every `done` result, and when the first result was made. */
+/**
+ * Saved bytes and replaced files over every `done` result (not the jobs that only wrote subtitle
+ * files), and when the first result was made.
+ */
 export function allTimeSaved(db: Database): {
   savedBytes: number;
   files: number;
@@ -93,11 +112,11 @@ export function allTimeSaved(db: Database): {
   return db
     .prepare(
       `SELECT
-         COALESCE(SUM(CASE WHEN outcome = 'done' AND NOT EXISTS (${ACTIVE_RESTORE_SQL('job_results')})
+         COALESCE(SUM(CASE WHEN ${REPLACED_SQL('r')} AND NOT EXISTS (${ACTIVE_RESTORE_SQL('r')})
            THEN COALESCE(before_bytes, 0) - COALESCE(after_bytes, 0) ELSE 0 END), 0) AS savedBytes,
-         COALESCE(SUM(outcome = 'done'), 0) AS files,
+         COALESCE(SUM(${REPLACED_SQL('r')}), 0) AS files,
          MIN(created_at) AS since
-       FROM job_results`,
+       FROM job_results r`,
     )
     .get() as { savedBytes: number; files: number; since: string | null };
 }

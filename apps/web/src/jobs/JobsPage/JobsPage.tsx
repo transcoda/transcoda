@@ -2,7 +2,6 @@
 // whole-queue controls (pause, cancel all); below 640 px the phone layout of screen 08. One header
 // row (title, lanes line, queue actions), today's tiles, four half-height history cards, then the
 // list: the list stays above the fold.
-import type { JobState } from '@transcoda/shared';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { api } from '../../api/client.ts';
@@ -18,9 +17,9 @@ import { TitleSub } from '../JobCells.tsx';
 import { JobProgress } from '../JobProgress.tsx';
 import { JobStateChip, VERDICT_ICON } from '../JobStateChip.tsx';
 import { isActive, JobActions, JobTable, TitleLink } from '../JobTable.tsx';
+import { FILTERS, filterCount, type JobFilter } from '../job-filters.ts';
 import {
   detailLine,
-  FILTERS,
   percentOf,
   phoneLine,
   phoneRunningLine,
@@ -107,6 +106,7 @@ export function JobsPage() {
     problems: filter?.problems === true,
     dependsOnSize: filter?.dependsOnSize === true,
     awaitingApproval: filter?.awaitingApproval === true,
+    sidecarsOnly: filter?.sidecarsOnly ?? null,
     dryRun,
   });
   const stats = useTodayStats();
@@ -136,16 +136,7 @@ export function JobsPage() {
     const job = list.jobs.find((j) => j.id === id);
     return job ? jobTitle(job) : null;
   };
-  const countOf = (f: (typeof FILTERS)[number]): number | null => {
-    if (f.paused) return list.pausedCount;
-    if (f.problems) return list.problemCount;
-    if (f.dependsOnSize) return list.dependsOnSizeCount;
-    if (f.awaitingApproval) return list.awaitingApprovalCount;
-    const c = list.counts;
-    if (!c) return null;
-    const keys = (f.states.length > 0 ? f.states : Object.keys(c)) as JobState[];
-    return keys.reduce((sum, s) => sum + (c[s] ?? 0), 0);
-  };
+  const countOf = (f: JobFilter): number | null => filterCount(f, list);
   const failedFilter = FILTERS.find((f) => f.label === 'Failed');
   // The same all-time count the Failed filter shows, not today's tile.
   const failedCount = (failedFilter ? countOf(failedFilter) : null) ?? 0;

@@ -286,6 +286,25 @@ describe('plugin definition', () => {
     expect(() => definePlugin(plugin({ nodes: [runOnAction] }))).toThrow(/not a finish node/);
   });
 
+  it('definePlugin takes a finish node with named file outputs and refuses a data output on one', () => {
+    const branching = node('example:scan', {
+      kind: 'finish',
+      finishPhase: 'library-manager',
+      outputs: [
+        { id: 'listed', label: 'Listed', type: 'file' },
+        { id: 'missing', label: 'Not listed', type: 'file' },
+      ],
+    });
+    expect(definePlugin(plugin({ nodes: [branching] })).nodes).toEqual([branching]);
+    expect(nodeMetadata(branching).outputs.map((o) => o.id)).toEqual(['listed', 'missing']);
+    const dataOut = node('example:d', {
+      kind: 'finish',
+      finishPhase: 'notify',
+      outputs: [{ id: 'v', label: 'V', type: 'data:text' }],
+    });
+    expect(() => definePlugin(plugin({ nodes: [dataOut] }))).toThrow(/may only have file outputs/);
+  });
+
   it('defineIntegration checks allowedOrigins entries', () => {
     const base = { ...integration, settings: z.object({ url: url() }) };
     expect(() => defineIntegration({ ...base, allowedOrigins: ['$settings.nope'] })).toThrow();
@@ -525,6 +544,23 @@ describe('testing helpers', () => {
     };
     expect(await runFinishRun(n, ctx, {})).toEqual({ ok: true, message: 'done' });
     expect(seen).toEqual(['/a.mp4', 5]);
+    // A node with outputs names the one it took.
+    const scan = node('example:scan', {
+      kind: 'finish',
+      finishPhase: 'library-manager',
+      outputs: [
+        { id: 'listed', label: 'Listed', type: 'file' },
+        { id: 'missing', label: 'Not listed', type: 'file' },
+      ],
+      async run() {
+        return { ok: true, message: 'not in the library', output: 'missing' };
+      },
+    });
+    expect(await runFinishRun(scan, ctx, {})).toEqual({
+      ok: true,
+      message: 'not in the library',
+      output: 'missing',
+    });
     await expect(runFinishRun(n, ctx, { timeout: 'x' })).rejects.toThrow();
     await expect(runDecide(n, { ...ctx, now: 0 }, {})).rejects.toThrow('has no decide hook');
   });

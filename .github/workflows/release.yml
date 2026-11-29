@@ -1,6 +1,7 @@
 name: Release
 
-# Push a tag v<version> on main (or a release/* branch for a patch) after the release pull request is merged (docs/releasing.md).
+# Push a tag v<version> on main after the release pull request is merged, or on a patch cut from an
+# older release tag (docs/releasing.md).
 # This checks the tag against the version in apps/server/package.json and creates the GitHub
 # Release with that version's CHANGELOG.md section as a draft. docker.yml builds and pushes the
 # image, attaches its provenance and SBOM to the draft, adds the image digest to its notes and then
@@ -37,9 +38,19 @@ jobs:
           if [ "$version" != "$pkg" ]; then
             echo "::error::tag $TAG does not match apps/server/package.json version $pkg"; exit 1
           fi
-          # On main, or on a release/* branch for a patch cut from an older release.
-          if ! git branch -r --contains "$GITHUB_SHA" | grep -qE '^ *origin/(main|release/.+)$'; then
-            echo "::error::tag $TAG is not on main or a release/* branch"; exit 1
+          # On main, or a patch cut from an older release (docs/releasing.md): v<x>.<y>.<z> with
+          # z >= 1 whose newest earlier v<x>.<y>.* release tag is an ancestor, so it is a patch of
+          # that line and keeps its earlier fixes. docker.yml's source job makes the same check.
+          if ! git branch -r --contains "$GITHUB_SHA" | grep -qE '^ *origin/main$'; then
+            if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.[1-9][0-9]*$ ]]; then
+              echo "::error::tag $TAG is not on main, and only a patch (v<x>.<y>.<z>, z >= 1) may be cut elsewhere"; exit 1
+            fi
+            line="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+            prev="$({ echo "$TAG"; git tag --list "$line.*"; } | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -uV | grep -B1 -xF "$TAG" | head -n 1)"
+            if [ "$prev" = "$TAG" ] || ! git merge-base --is-ancestor "$prev" "$GITHUB_SHA"; then
+              echo "::error::tag $TAG is not on main and does not build on the newest earlier $line.* release (${prev/#$TAG/none})"; exit 1
+            fi
+            echo "a patch of $line, on top of $prev"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Release notes from CHANGELOG.md
