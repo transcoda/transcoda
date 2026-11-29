@@ -193,6 +193,26 @@ export interface StreamPlan {
    * 2.0 English)`): the plan's note for the dropped stream. Read only while `keep` is false.
    */
   dropReason?: string | undefined;
+  /**
+   * Picture changes for a video stream in convert mode (since 1.6.0); ignored in copy mode. See
+   * {@link VideoFilters}. Absent: the picture is encoded as the source has it.
+   */
+  videoFilters?: VideoFilters | undefined;
+}
+
+/**
+ * Picture changes a video encode applies before the encoder, in this order: deinterlace, crop,
+ * scale (since 1.6.0). Sizes are whole pixels in the picture as it is shown (after ffmpeg turns a
+ * rotated source upright), and even: 4:2:0 video has one color sample per 2×2 pixels. The render
+ * refuses anything else.
+ */
+export interface VideoFilters {
+  /** Deinterlace every frame (bwdif on the CPU, the GPU's own deinterlacer on Intel QSV). */
+  deinterlace?: boolean | undefined;
+  /** The part of the picture kept: its size and its top-left corner. */
+  crop?: { width: number; height: number; x: number; y: number } | undefined;
+  /** The output size, after the crop. */
+  scale?: { width: number; height: number } | undefined;
 }
 
 /** A file read next to the source: a subtitle sidecar. Streams from it carry `StreamPlan.input`. */

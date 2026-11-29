@@ -161,6 +161,28 @@ describe('parseProbe on hand-written streams', () => {
     expect(probe.streams.map((s) => s.hdr)).toEqual(['hlg', 'dolby-vision']);
   });
 
+  it('marks interlaced video (field_order) and a turned picture (display matrix rotation)', () => {
+    const probe = parseProbe(
+      doc([
+        { index: 0, codec_type: 'video', codec_name: 'mpeg2video', field_order: 'tt' },
+        { index: 1, codec_type: 'video', codec_name: 'h264', field_order: 'progressive' },
+        {
+          index: 2,
+          codec_type: 'video',
+          codec_name: 'hevc',
+          side_data_list: [{ side_data_type: 'Display Matrix', rotation: -90 }],
+        },
+        { index: 3, codec_type: 'audio', codec_name: 'aac', field_order: 'tt' },
+      ]),
+    );
+    expect(probe.streams.map((s) => [s.interlaced, s.rotation])).toEqual([
+      [true, undefined],
+      [undefined, undefined],
+      [undefined, -90],
+      [undefined, undefined],
+    ]);
+  });
+
   it('prefers bits_per_raw_sample for bit depth', () => {
     const probe = parseProbe(
       doc([

@@ -1,6 +1,9 @@
 // What the engine lends a core node: the tools on `ctx.core` and the shapes of their answers.
 // Declared here, where the nodes use them; the engine implements them (engine/pipeline-prepare.ts).
 import type { JsonValue } from '@transcoda/shared';
+import type { CropDetectResult } from '../engine/media/crop-detect.ts';
+
+export type { CropDetectResult } from '../engine/media/crop-detect.ts';
 
 /**
  * What Check source's pass found. `damaged`: a source decoder reported an error the source
@@ -38,4 +41,9 @@ export interface CoreTools {
    * (engine/already-processed.ts).
    */
   alreadyProcessed(q: AlreadyProcessedQuery): Promise<AlreadyProcessedAnswer>;
+  /**
+   * Encode video's "Crop black bars: auto": cropdetect on samples of the video stream with this
+   * probe index (engine/media/crop-detect.ts). A dry run runs it too, so its plan names the crop.
+   */
+  detectCrop(streamIndex: number): Promise<CropDetectResult>;
 }

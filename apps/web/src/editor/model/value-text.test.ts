@@ -8,6 +8,15 @@ describe('humanise', () => {
     expect(humanise('reencode')).toBe('Re-encode');
     expect(humanise('stereo')).toBe('Stereo');
     expect(humanise('already-target-codec')).toBe('Already target codec');
+    // Encode video's picture settings.
+    expect(['source', '1080p', 'off', 'auto', 'always', 'fixed'].map(humanise)).toEqual([
+      'Source',
+      '1080p',
+      'Off',
+      'Auto',
+      'Always',
+      'Fixed',
+    ]);
     // A plugin's own single-word ids stay as stored.
     expect(humanise('POST')).toBe('POST');
   });
