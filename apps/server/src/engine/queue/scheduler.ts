@@ -33,7 +33,13 @@ import type {
   JobExecutor,
   StopReason,
 } from './job-executor.ts';
-import { closedLibraries, serverTimeZone } from './run-hours.ts';
+import {
+  closedLibraries,
+  defaultWakeTimers,
+  MAX_WAKE_MS,
+  serverTimeZone,
+  type WakeTimers,
+} from './run-hours.ts';
 import { pickSlot, type SlotFit } from './slots.ts';
 
 export type {
@@ -63,24 +69,6 @@ export interface SchedulerOptions {
   approvalRoom?: ApprovalRoom;
 }
 
-export interface WakeTimers {
-  set(fn: () => void, ms: number): unknown;
-  clear(handle: unknown): void;
-}
-
-const defaultTimers: WakeTimers = {
-  set(fn, ms) {
-    const t = setTimeout(fn, ms);
-    t.unref();
-    return t;
-  },
-  clear(handle) {
-    clearTimeout(handle as NodeJS.Timeout);
-  },
-};
-
-/** The longest the scheduler sleeps before looking at run hours again (a clock change is caught). */
-export const MAX_WAKE_MS = 3_600_000;
 type Phase = 'preparing' | 'ready' | 'running';
 /** A job the scheduler holds in memory, from `probing` until its executor settles. */
 class ActiveJob implements JobControl {
@@ -190,9 +178,10 @@ export class Scheduler {
     this.encodeSlots = opts.encodeSlots ?? (() => [SINGLE_ENCODE_SLOT]);
     this.log = opts.log;
     this.timeZone = opts.timeZone ?? serverTimeZone();
-    this.timers = opts.timers ?? defaultTimers;
+    this.timers = opts.timers ?? defaultWakeTimers;
     this.approvalRoom = opts.approvalRoom ?? null;
     opts.approvalRoom?.onFreed(() => this.releaseRoomHolds());
+    opts.approvalRoom?.passOver(() => [...this.closed.keys()]);
   }
 
   /** Reads the persisted queue pause and starts taking jobs. */
@@ -206,14 +195,15 @@ export class Scheduler {
       SETTING_DEFAULTS.queuePaused,
     );
     this.tick();
-    this.releaseRoomHolds(); // results answered while it was down, or a higher limit
+    this.releaseRoomHolds(); // results answered or workflows changed while it was down, a new limit
   }
 
-  /** Lets held jobs the room covers now go back to the queue ({@link ApprovalRoom.release}). */
+  /** Lets held jobs go back to the queue ({@link ApprovalRoom.releaseStale}, then `release`). */
   releaseRoomHolds(): void {
-    if (!this.approvalRoom || !this.started || this.stopping) return;
-    const free = (id: string) => this.update(id, { approvalRoomBytes: null }) !== null;
-    if (this.approvalRoom.release([...this.closed.keys()], free) > 0) this.tick();
+    const room = this.approvalRoom;
+    if (!room || !this.started || this.stopping) return;
+    const letGo = (id: string) => this.update(id, { approvalRoomBytes: null }) !== null;
+    if (room.releaseStale(letGo) + room.release(letGo) > 0) this.tick();
   }
 
   /**
@@ -242,7 +232,10 @@ export class Scheduler {
    */
   tick(): void {
     if (!this.started || this.stopping || this.queuePaused) return;
+    const was = [...this.closed.keys()].join();
     this.closed = closedLibraries(this.db, this.now(), this.timeZone);
+    // The first held job may be another now: it keeps room from the jobs behind it.
+    if ([...this.closed.keys()].join() !== was) this.releaseRoomHolds();
     this.armWake();
     this.grantLanes();
     const all = [...this.active.values()];
@@ -297,6 +290,7 @@ export class Scheduler {
     const row = findJob(this.db, id);
     if (row?.state !== 'queued') return 'not-active';
     if (!row.paused) this.update(id, { paused: true });
+    if (row.approvalRoomBytes !== null) this.releaseRoomHolds(); // it keeps no room while paused
     return 'ok';
   }
 
@@ -348,6 +342,7 @@ export class Scheduler {
     const row = findJob(this.db, id);
     if (row?.state !== 'queued') return 'not-active';
     this.markCancelled(id);
+    if (row.approvalRoomBytes !== null) this.releaseRoomHolds(); // the room it waited for
     return 'ok';
   }
 

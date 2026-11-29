@@ -30,19 +30,23 @@ export const WAITING_FOR_APPROVAL_ROOM = 'waiting for room for approval';
 
 /**
  * Why a job waits in the queue for room: its result of about `needBytes` (`measured`: an encode
- * that was discarded; `expected`: an estimate before encoding) and the room free now.
+ * that was discarded; `expected`: an estimate before encoding) and the room free now. `keptBytes`:
+ * what a held job ahead of it needs, kept for that job first.
  */
 export function roomWaitReason(
   needBytes: number,
   freeBytes: number,
   limitBytes: number,
   how: 'measured' | 'expected',
+  keptBytes = 0,
 ): string {
   const need =
     how === 'measured'
       ? `the result took ${fmtBytes(needBytes)} and was discarded`
       : `the result needs about ${fmtBytes(needBytes)}`;
-  return `${WAITING_FOR_APPROVAL_ROOM}: ${need}, ${fmtBytes(Math.max(0, freeBytes))} of ${fmtBytes(limitBytes)} free; it runs again once results waiting for approval are answered`;
+  const kept =
+    keptBytes > 0 ? `, kept first for a job ahead of it that needs ${fmtBytes(keptBytes)}` : '';
+  return `${WAITING_FOR_APPROVAL_ROOM}: ${need}, ${fmtBytes(Math.max(0, freeBytes))} of ${fmtBytes(limitBytes)} free${kept}; it runs again once results waiting for approval are answered`;
 }
 
 const DAY_MS = 86_400_000;
@@ -158,6 +162,8 @@ export async function awaitApproval(
       const why = `approval: the result (${fmtBytes(afterBytes)}) is larger than the ${fmtBytes(limit)} results waiting for approval may take; it was discarded`;
       return { kind: 'end', end: fail(final('workflow', why)) };
     }
+    // The room as it is, without what a held job waits for: the job was let encode on its claim,
+    // and its result is not thrown away for a job held after it started.
     const free = room.free(job.id);
     if (mustWaitForRoom(afterBytes, free, limit)) {
       // Not parked: the job goes back to the queue, held, and runs again once room frees up.
@@ -279,8 +285,9 @@ export function expectedParkedBytes(
 
 /**
  * Before encoding: a job whose result would not have room to wait for approval goes back to the
- * queue, held, instead of encoding a result that would be discarded (its reason says so). One that
- * fits claims its room until it parks or leaves, so the next jobs count it. Null: go on.
+ * queue, held, instead of encoding a result that would be discarded (its reason says so). The room
+ * it sees leaves out what the first held job ahead of it needs (`ApprovalRoom.freeFor`). One
+ * that fits claims its room until it parks or leaves, so the next jobs count it. Null: go on.
  */
 export function holdForApprovalRoom(
   core: PipelineCore,
@@ -294,12 +301,14 @@ export function holdForApprovalRoom(
   const need = expectedParkedBytes(actions, beforeBytes, estimatedBytes);
   if (need === null) return null;
   const room = core.approvalRoom;
-  const free = room.free(job.id);
+  // Less the room the first held job ahead of it waits for: the rule the scheduler releases by.
+  const free = room.freeFor(job.id);
   if (mustWaitForRoom(need, free, room.limitBytes)) {
     core.deps.log.info({ msg: 'no room to park the result; held', job: job.id, need, free });
+    const raw = room.free(job.id);
     return {
       requeue: {
-        reason: roomWaitReason(need, free, room.limitBytes, 'expected'),
+        reason: roomWaitReason(need, raw, room.limitBytes, 'expected', raw - free),
         approvalRoomBytes: need,
       },
     };

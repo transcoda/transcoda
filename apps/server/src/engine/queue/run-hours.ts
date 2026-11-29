@@ -7,6 +7,27 @@ import { listLibraries } from '../../db/repos/libraries.ts';
 /** The server's own time zone (the container's `TZ`, else UTC): run hours are read in it. */
 export const serverTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+/** The scheduler's wake-up timer for run hours. */
+export interface WakeTimers {
+  set(fn: () => void, ms: number): unknown;
+  clear(handle: unknown): void;
+}
+
+/** setTimeout, unref'd: a wake-up never keeps the process alive. */
+export const defaultWakeTimers: WakeTimers = {
+  set(fn, ms) {
+    const t = setTimeout(fn, ms);
+    t.unref();
+    return t;
+  },
+  clear(handle) {
+    clearTimeout(handle as NodeJS.Timeout);
+  },
+};
+
+/** The longest the scheduler sleeps before looking at run hours again (a clock change is caught). */
+export const MAX_WAKE_MS = 3_600_000;
+
 /**
  * The live libraries whose run hours are closed at `now`, each with the time its window opens
  * next (null: no hours chosen, it never opens). A library without run hours is never here.
