@@ -291,6 +291,22 @@ describe('TokensSection', () => {
     expect(mocks.create).toHaveBeenCalledWith({ name: 'n', scopes: ['read', 'jobs:create'] });
   });
 
+  it('offers the jobs:approve scope with its hint and sends it with read', async () => {
+    mocks.create.mockResolvedValue({ ...row, token: 'tcd_x' });
+    render(<TokensSection />);
+    await screen.findByText('ci-bot');
+    expect(screen.getByText(/approve, reject results/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'approver' } });
+    fireEvent.click(screen.getByLabelText('jobs:approve'));
+    fireEvent.click(screen.getByLabelText('read'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalled());
+    expect(mocks.create).toHaveBeenCalledWith({
+      name: 'approver',
+      scopes: ['read', 'jobs:approve'],
+    });
+  });
+
   it('offers the metrics scope with its hint and sends it alone', async () => {
     mocks.create.mockResolvedValue({ ...row, token: 'tcd_x' });
     render(<TokensSection />);

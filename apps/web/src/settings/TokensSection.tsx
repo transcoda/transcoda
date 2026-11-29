@@ -17,6 +17,7 @@ const SCOPE_HINTS: Record<TokenScope, string> = {
   plan: 'dry runs only',
   'jobs:create': 'queue files',
   'jobs:manage': 'cancel, retry',
+  'jobs:approve': 'approve, reject results',
   'workflows:write': 'can change what runs on files',
   metrics: 'counts for Prometheus, Home Assistant',
 };
