@@ -1,0 +1,30 @@
+/* ---------- Logo: the wordmark, and the brand link (mark and wordmark) ---------- */
+
+/* Shared by the app (the top bar and the sign-in screen, through index.css) and the website
+   (site/main.tsx), so the two draw the same logo. The mark's colours are brand constants in
+   components/Logo.tsx, not tokens. */
+
+.wordmark {
+  font-weight: var(--fw-wordmark);
+  letter-spacing: -0.04em;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--target-min);
+  color: var(--text);
+  text-decoration: none;
+  border-radius: var(--r-sm);
+}
+
+@media (hover: hover) {
+  .brand:hover {
+    color: var(--text);
+  }
+}
+
+.brand .wordmark {
+  font-size: var(--fs-h2);
+}

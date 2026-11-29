@@ -118,10 +118,18 @@ describe('buildFrames', () => {
     const still = frames[stillFrame(frames)];
     expect(still?.progress).toBe(60);
     expect(still?.source.currentNode?.nodeId).toBe('render');
-    expect(still?.log[0]?.text).toMatch(
+    expect(still?.log.at(-1)?.text).toMatch(
       /His Girl Friday \(1940\)\.mkv {2}H\.264 · 1080p · 3\.20 GB$/,
     );
     expect(still?.savedGb).toBe(12.5);
+  });
+
+  it('keeps the log full: six lines from the first frame, running on across files and loops', () => {
+    for (const set of [frames, buildFrames(REPLAY, DEMO, true)]) {
+      for (const f of set) expect(f.log).toHaveLength(6);
+      // The loop opens on the log the last frame ends with, so the wrap changes no line.
+      expect(set[0]?.log).toEqual(set.at(-1)?.log);
+    }
   });
 
   it('draws the graph without the Start here note, which the headline stands in for', () => {

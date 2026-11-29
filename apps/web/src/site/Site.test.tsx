@@ -17,12 +17,20 @@ describe('Site', () => {
   it('opens on the headline, with Save space drawn by the job page canvas', async () => {
     await show();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'Point ffmpeg at your whole library.',
+      'Run ffmpeg on your whole library.',
     );
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     // The first frame: nothing has run yet, every step is waiting.
     expect(screen.getByTestId('tc-node-render')).toBeTruthy();
     expect(screen.getByTestId('tc-node-gate')).toBeTruthy();
+  });
+
+  it('heads the page with the app’s mark and wordmark, linked to the repository', async () => {
+    await show();
+    const banner = screen.getByRole('banner');
+    const logo = within(banner).getByRole('link', { name: 'transcoda' });
+    expect(logo.getAttribute('href')).toBe('https://github.com/transcoda/transcoda');
+    expect(logo.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
   });
 
   it('copies the compose file and says so', async () => {

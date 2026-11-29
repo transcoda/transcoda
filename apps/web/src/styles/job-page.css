@@ -70,6 +70,14 @@
   color: var(--accent-text);
 }
 
+/* The card is rounded but lets its rows overflow, so a last row with a background (the current
+   one) squared off the card's bottom corners and painted over the running ring there: the ring
+   looked cut off along the bottom. The last row takes the card's bottom corners. */
+.tc-node-row.tc-trace-row:last-child {
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
+
 .tc-trace-row.is-failed {
   color: var(--danger-text);
 }
@@ -176,6 +184,12 @@
 
 .tc-node .tc-node-fill .tc-trace-open {
   visibility: hidden;
+}
+
+/* The fill copy's current row is on the lime, not on --raised: with the raised ground kept, its
+   on-accent words ("Encoding · 60%") sat dark on dark in the dark theme. */
+.tc-node .tc-node-fill .tc-trace-row.is-current {
+  background: transparent;
 }
 
 .tc-port-out.is-taken {

@@ -10,7 +10,7 @@ async function open(page: Page, colorScheme: 'light' | 'dark') {
   await page.emulateMedia({ colorScheme });
   await page.goto(`${SITE}/?still`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    'Point ffmpeg at your whole library.',
+    'Run ffmpeg on your whole library.',
   );
   // Render is running at 60 % (on a phone the cards are icon tiles, without the activity line).
   await expect(page.getByTestId('tc-node-render')).toHaveClass(/is-running/);

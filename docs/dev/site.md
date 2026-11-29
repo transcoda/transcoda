@@ -13,7 +13,7 @@ The page talks to no server. `?still` in the address holds one frame (the last f
 
 ## What it is made of
 
-- `src/site/main.tsx`: the entry. It loads only the stylesheets the canvas needs, in the app's cascade order, then `src/site/site.css`. The site's stylesheet sits outside `styles/`, so the app's design guard tests do not read it; it uses the same tokens.
+- `src/site/main.tsx`: the entry. It loads only the stylesheets the canvas needs and `styles/logo.css` (the `.wordmark` and `.brand` rules the app's top bar uses too, for the header's `Mark` and `Wordmark`), in the app's cascade order, then `src/site/site.css`. The site's stylesheet sits outside `styles/`, so the app's design guard tests do not read it; it uses the same tokens.
 - `src/site/nodes.json`: the core node catalogue, a production copy of the web test fixture. `apps/server/src/nodes/web-fixture.test.ts` fails when it drifts from the server; regenerate it with `pnpm --filter @transcoda/server dump-nodes --site`.
 - `src/site/replay.json`: the recorded run. `src/site/replay.ts` turns it into frames, one walk step at a time with Render's progress, the way the job page sees a running job. Its `DEMO` table holds what the site says about each file. The sizes are illustrative: `illustrate` swaps only display values (picture height, bitrate, the size gate's percentage) in the trace and keeps its structure.
 - The structure check puts `site/` in its own layer above the app: it may import any area, nothing imports it ([structure.md](structure.md#layers)).
