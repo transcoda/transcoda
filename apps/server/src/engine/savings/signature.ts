@@ -6,7 +6,7 @@ import { VIDEO_ENCODERS, yuv420Depth } from '../model/model.ts';
 /** A video encode's encoder and the settings that shape its size, in the order rendered. */
 export interface EncodeSignature {
   encoder: string;
-  /** `crf 24`, `preset medium`, `10-bit`, `scale 1920x1080`, `deinterlace`. */
+  /** `crf 24`, `preset medium`, `10-bit`, `scale 1920x1080`, `deinterlace`; never a bitrate cap. */
   settings: string[];
 }
 
@@ -15,6 +15,19 @@ export interface EncodeSignature {
  * a hardware encoder runs on, and the stream's tags.
  */
 const NOT_SETTINGS: ReadonlySet<string> = new Set(['c', 'gpu', 'disposition']);
+
+/**
+ * The flags of a bitrate cap: `-maxrate`, its `-bufsize`, and the bitrate an encoder sets beside a
+ * quality (a hardware target under the cap, NVENC's zero, libaom's constrained-quality ceiling).
+ * Encode video caps a quality only for Never increase bitrate, at each file's own source bitrate,
+ * so the cap follows from the source rather than shaping the kind, as a crop does; with it in, no
+ * two files would ever be of one kind. A target bitrate without a quality (`-b` alone, Encode
+ * video's bitrate mode) is a setting.
+ */
+const CAP_FLAGS: ReadonlySet<string> = new Set(['maxrate', 'bufsize', 'b']);
+
+/** The constant-quality flags of the encoders `VIDEO_ENCODERS` lists. */
+const QUALITY_FLAGS = ['crf', 'cq', 'qp', 'global_quality'];
 
 /** `key=value` pairs of a filter's options (`w=1920:h=1080`). */
 function optionsOf(text: string): Map<string, string> {
@@ -62,8 +75,8 @@ function filterSettings(chain: string): string[] {
 
 /**
  * The signature of the first video encode in `args` (ffmpeg arguments, as rendered): the stream
- * whose `-c:N` names a video encoder, and every `-<flag>:N` of that output stream. Null when the
- * arguments encode no video (a remux, a copy).
+ * whose `-c:N` names a video encoder, and every `-<flag>:N` of that output stream but a bitrate
+ * cap (`CAP_FLAGS`). Null when the arguments encode no video (a remux, a copy).
  */
 export function signatureOf(args: readonly string[]): EncodeSignature | null {
   let index: string | null = null;
@@ -77,6 +90,7 @@ export function signatureOf(args: readonly string[]): EncodeSignature | null {
     }
   }
   if (index === null) return null;
+  const capped = ['maxrate', ...QUALITY_FLAGS].some((f) => args.includes(`-${f}:${index}`));
   const settings: string[] = [];
   for (let i = 0; i < args.length - 1; i++) {
     const m = /^-([A-Za-z_][\w-]*):(\d+)$/.exec(args[i] as string);
@@ -84,7 +98,7 @@ export function signatureOf(args: readonly string[]): EncodeSignature | null {
     const name = m[1] as string;
     const value = args[i + 1] as string;
     i++;
-    if (NOT_SETTINGS.has(name)) continue;
+    if (NOT_SETTINGS.has(name) || (capped && CAP_FLAGS.has(name))) continue;
     if (name === 'filter') settings.push(...filterSettings(value));
     else if (name === 'pix_fmt') settings.push(formatSetting(value));
     else settings.push(`${name} ${value}`);

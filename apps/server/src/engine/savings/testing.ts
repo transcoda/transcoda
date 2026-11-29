@@ -15,8 +15,13 @@ import type { EstimateInput, SavingsDeps } from './savings.ts';
 
 export const CAPS = capsOf(['libx265', 'libx264', 'aac']);
 
-/** in → Encode video (HEVC with libx265 at `quality`, sources already HEVC skipped) → replace. */
-export function encodeGraph(extra: { quality?: number; gate?: number } = {}): WorkflowGraph {
+/**
+ * in → Encode video (HEVC with libx265 at `quality`, sources already HEVC skipped, capped at the
+ * source's bitrate with `neverIncreaseBitrate`) → replace.
+ */
+export function encodeGraph(
+  extra: { quality?: number; gate?: number; neverIncreaseBitrate?: boolean } = {},
+): WorkflowGraph {
   return chain(
     'workflow',
     node('in', 'core:input-manual'),
@@ -24,6 +29,7 @@ export function encodeGraph(extra: { quality?: number; gate?: number } = {}): Wo
       codec: 'hevc',
       encoder: 'libx265',
       quality: extra.quality ?? 24,
+      ...(extra.neverIncreaseBitrate ? { neverIncreaseBitrate: true } : {}),
     }),
     ...(extra.gate === undefined
       ? []
