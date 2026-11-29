@@ -3,13 +3,16 @@
 // model/: code outside imports it through model.ts.
 //
 // Where the filters run, per path (docs/dev/engine.md, "Video filters"):
-// - software, VA-API, and NVENC or QSV without GPU frames: on the CPU (bwdif, crop, scale). NVENC
-//   then decodes on the GPU but its frames come back to system memory (no -hwaccel_output_format),
-//   so the CPU filters see them as they see a software decode.
+// - software, and NVENC or QSV without GPU frames: on the CPU (bwdif, crop, scale). NVENC then
+//   decodes on the GPU but its frames come back to system memory (no -hwaccel_output_format), so
+//   the CPU filters see them as they see a software decode.
 // - NVENC with GPU frames (render's cudaFrames): on the NVIDIA GPU (bwdif_cuda, crop, scale_cuda),
 //   with scale_cuda converting the pixel format, so the frames never leave the GPU.
 // - QSV with GPU frames (render's qsvFrames): on the Intel GPU, in the vpp_qsv filter that already
 //   converts the pixel format, so the frames never leave the GPU.
+// - VA-API with GPU frames (render's vaapiFrames): on the GPU (deinterlace_vaapi, crop,
+//   scale_vaapi), with scale_vaapi converting the pixel format. Without GPU frames, the CPU
+//   chain, then format and hwupload: a VA-API encoder takes only VA-API surfaces.
 import type { VideoFilters } from '@transcoda/sdk';
 import type { ProbeStream } from '@transcoda/shared';
 
@@ -99,8 +102,11 @@ export function qsvFilter(f: VideoFilters | undefined, format: 'nv12' | 'p010'):
   return `vpp_qsv=${opts.join(':')}`;
 }
 
-/** The CUDA path's output formats: NVENC takes 4:2:0 GPU frames as nv12 (8-bit) or p010 (10-bit). */
-export type CudaFormat = 'nv12' | 'p010';
+/**
+ * The GPU paths' output formats: NVENC and VA-API take 4:2:0 GPU frames as nv12 (8-bit) or p010
+ * (10-bit).
+ */
+export type GpuFormat = 'nv12' | 'p010';
 
 /** The ffmpeg filters `cudaFilter` uses for `f`: what this ffmpeg must have for the GPU path. */
 export function cudaFiltersNeeded(f: VideoFilters | undefined): string[] {
@@ -115,36 +121,87 @@ export function cudaFiltersNeeded(f: VideoFilters | undefined): string[] {
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
 /**
+ * The crop of frames on a GPU: `crop` on GPU frames only marks the rectangle (the frame's crop
+ * fields) and leaves the frame size alone, and the GPU scaler after it reads just that rectangle.
+ * The scaler works out the output's sample aspect ratio from the uncropped size, so `setsar` first
+ * multiplies it by (crop width × source height) / (crop height × source width): the result is the
+ * ratio the CPU's crop and scale give. An unknown ratio (0:1) is taken as square, which is how
+ * players show it. Empty without a crop.
+ */
+function gpuCrop(f: VideoFilters | undefined, source: Size): string[] {
+  if (!f?.crop) return [];
+  const c = f.crop;
+  const num = c.width * source.height;
+  const den = c.height * source.width;
+  const d = gcd(num, den);
+  return [
+    `crop=w=${c.width}:h=${c.height}:x=${c.x}:y=${c.y}`,
+    ...(num !== den ? [`setsar=r=sar*${num / d}/${den / d}:max=65535`] : []),
+  ];
+}
+
+/** The output size the GPU scaler names: the scale, else the crop (see gpuCrop), else none. */
+function gpuSize(f: VideoFilters | undefined): string {
+  const size = f?.scale ?? f?.crop;
+  return size ? `w=${size.width}:h=${size.height}:` : '';
+}
+
+/**
  * The filter chain for NVENC frames on the GPU (`-hwaccel_output_format cuda`), the counterpart of
  * cpuFilterChain plus the pixel format conversion:
  * - `hwupload` (on the `-filter_hw_device`) passes CUDA frames through and uploads frames the
  *   decoder made in system memory (a codec or profile the GPU cannot decode), so one chain fits
  *   both.
  * - `bwdif_cuda`, the same deinterlacer as the CPU's, with the same options.
- * - `crop` on GPU frames only marks the rectangle (the frame's crop fields) and leaves the frame
- *   size alone; `scale_cuda` reads just that rectangle, so it always names the output size.
- *   scale_cuda works out the output's sample aspect ratio from the uncropped size, so `setsar`
- *   first multiplies it by (crop width × source height) / (crop height × source width): the
- *   result is the ratio the CPU's crop and scale give. An unknown ratio (0:1) is taken as square,
- *   which is how players show it.
+ * - `crop` and `setsar` (see gpuCrop), then `scale_cuda`, which always names the output size.
  * - `scale_cuda` scales and converts to `format` (nv12 or p010) for NVENC.
  * `source` is the decoded frame size (the GPU path never runs for a rotated source: ffmpeg does
  * not turn GPU frames upright).
  */
-export function cudaFilter(f: VideoFilters | undefined, format: CudaFormat, source: Size): string {
+export function cudaFilter(f: VideoFilters | undefined, format: GpuFormat, source: Size): string {
   const chain = ['hwupload'];
   if (f?.deinterlace === true) chain.push('bwdif_cuda=mode=send_frame:parity=auto:deint=all');
-  const size = f?.scale ?? f?.crop;
-  if (f?.crop) {
-    const c = f.crop;
-    const num = c.width * source.height;
-    const den = c.height * source.width;
-    const d = gcd(num, den);
-    chain.push(`crop=w=${c.width}:h=${c.height}:x=${c.x}:y=${c.y}`);
-    if (num !== den) chain.push(`setsar=r=sar*${num / d}/${den / d}:max=65535`);
-  }
-  chain.push(`scale_cuda=${size ? `w=${size.width}:h=${size.height}:` : ''}format=${format}`);
+  chain.push(...gpuCrop(f, source), `scale_cuda=${gpuSize(f)}format=${format}`);
   return chain.join(',');
+}
+
+/** The ffmpeg filters `vaapiFilter` uses for `f`: what this ffmpeg must have for the GPU path. */
+export function vaapiFiltersNeeded(f: VideoFilters | undefined): string[] {
+  return [
+    'hwupload',
+    ...(f?.deinterlace === true ? ['deinterlace_vaapi'] : []),
+    ...(f?.crop ? ['crop', 'setsar'] : []),
+    'scale_vaapi',
+  ];
+}
+
+/**
+ * The filter chain for VA-API frames on the GPU (`-hwaccel_output_format vaapi`), built like
+ * cudaFilter:
+ * - `hwupload` passes VA-API surfaces through and uploads frames the decoder made in system memory
+ *   (a codec the GPU cannot decode).
+ * - `deinterlace_vaapi=rate=frame`: one frame out per frame in, as bwdif's send_frame, with the
+ *   best method the driver has.
+ * - `crop` and `setsar` (see gpuCrop): the VA-API scaler reads the frame's crop fields too.
+ * - `scale_vaapi` scales and converts to `format` (nv12 or p010); it always runs, since it is
+ *   also the format conversion.
+ */
+export function vaapiFilter(f: VideoFilters | undefined, format: GpuFormat, source: Size): string {
+  const chain = ['hwupload'];
+  if (f?.deinterlace === true) chain.push('deinterlace_vaapi=rate=frame');
+  chain.push(...gpuCrop(f, source), `scale_vaapi=${gpuSize(f)}format=${format}`);
+  return chain.join(',');
+}
+
+/**
+ * The chain for a VA-API encode whose frames are in system memory (decoded on the CPU): the CPU
+ * filters, then the encoder's surface format (when known) and the upload to the VA-API device.
+ */
+export function vaapiUploadChain(f: VideoFilters | undefined, format: GpuFormat | null): string {
+  const cpu = cpuFilterChain(f);
+  return [...(cpu === null ? [] : [cpu]), ...(format ? [`format=${format}`] : []), 'hwupload'].join(
+    ',',
+  );
 }
 
 /** The picture's size as it is shown: width and height swapped for a quarter turn. */
