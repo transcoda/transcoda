@@ -1,9 +1,12 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ testMapping: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  testMapping: vi.fn(),
+  libraries: { list: vi.fn(), create: vi.fn() },
+}));
 vi.mock('../../api/client.ts', () => ({
-  api: { plugins: { testMapping: mocks.testMapping } },
+  api: { plugins: { testMapping: mocks.testMapping }, libraries: mocks.libraries },
   isDefinedError: (e: unknown) => typeof e === 'object' && e !== null && 'defined' in e,
   safe: async (p: Promise<unknown>) => {
     try {
@@ -16,6 +19,7 @@ vi.mock('../../api/client.ts', () => ({
 
 import type { FieldDef } from '../../editor/model/schema-fields.ts';
 import { stylesCss } from '../../styles/testing/css-source.ts';
+import { renderAt } from '../../testing/render.tsx';
 import { mappingsHint, PathMappingsField } from './PathMappingsField.tsx';
 
 afterEach(cleanup);
@@ -30,7 +34,8 @@ const def = {
 
 function renderField(value = [{ remote: '/shows', local: '/data/shows' }]) {
   const onChange = vi.fn();
-  render(
+  renderAt(
+    '/plugins',
     <PathMappingsField
       plugin="jellyfin"
       service="Jellyfin"
@@ -88,6 +93,54 @@ describe('PathMappingsField (#46)', () => {
     expect(onChange).toHaveBeenLastCalledWith([{ remote: '/shows', local: '/media/shows' }]);
   });
 
+  it('a local folder outside every library offers to create one, then tests the mapping again (#247)', async () => {
+    mocks.libraries.list.mockResolvedValue({ libraries: [], clock: null, notices: [] });
+    mocks.libraries.create.mockResolvedValue({ id: 3, name: 'Shows', path: '/data/shows' });
+    mocks.testMapping.mockReset().mockResolvedValueOnce({
+      ok: false,
+      message: '/data/shows is not inside any library',
+      notInLibrary: '/data/shows',
+    });
+    mocks.testMapping.mockResolvedValueOnce({
+      ok: true,
+      message: '/data/shows is inside the library /data/shows',
+    });
+    renderField();
+    const block = within(screen.getByRole('group', { name: 'Mapping 1' }));
+    fireEvent.click(block.getByRole('button', { name: 'Test mapping 1' }));
+    const create = await block.findByRole('button', {
+      name: 'Create a library for /data/shows',
+    });
+    // The offer sits after the answer, outside the announced status.
+    expect(block.getByRole('status').contains(create)).toBe(false);
+
+    fireEvent.click(create);
+    const dialog = within(await screen.findByRole('dialog', { name: 'New library' }));
+    expect((dialog.getByLabelText(/^Path/) as HTMLInputElement).value).toBe('/data/shows');
+    fireEvent.change(dialog.getByLabelText(/^Name/), { target: { value: 'Shows' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Create library' }));
+
+    await waitFor(() => expect(mocks.testMapping).toHaveBeenCalledTimes(2));
+    expect(mocks.testMapping).toHaveBeenLastCalledWith({
+      name: 'jellyfin',
+      mapping: { remote: '/shows', local: '/data/shows' },
+    });
+    expect((await block.findByRole('status')).className).toContain('is-ok');
+    expect(block.queryByRole('button', { name: /Create a library/ })).toBeNull();
+  });
+
+  it('a failure that a library cannot fix offers nothing', async () => {
+    mocks.testMapping.mockReset().mockResolvedValue({
+      ok: false,
+      message: '/data/shows does not exist',
+    });
+    renderField();
+    const block = within(screen.getByRole('group', { name: 'Mapping 1' }));
+    fireEvent.click(block.getByRole('button', { name: 'Test mapping 1' }));
+    await block.findByRole('status');
+    expect(block.queryByRole('button', { name: /Create a library/ })).toBeNull();
+  });
+
   it('with no mappings it says paths are used as they are', () => {
     renderField([]);
     expect(screen.getByText('No mappings: paths are used as they are.')).toBeTruthy();
@@ -106,5 +159,8 @@ describe('PathMappingsField (#46)', () => {
     expect(rule('.plugin-mapping-fields .input')).toMatch(/width:\s*100%/);
     expect(rule('.plugin-mapping')).toMatch(/min-width:\s*0/);
     expect(rule('.plugin-test-line')).toMatch(/overflow-wrap:\s*anywhere/);
+    // A long path in "Create a library for …" wraps instead of running past the card.
+    expect(rule('.btn.plugin-create-library')).toMatch(/white-space:\s*normal/);
+    expect(rule('.btn.plugin-create-library')).toMatch(/max-width:\s*100%/);
   });
 });
