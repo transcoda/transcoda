@@ -497,6 +497,18 @@ export function activityLine(job: Job): string | undefined {
 }
 
 /**
+ * A queued job held until its result has room to wait for approval (the server's limit for
+ * results waiting for approval): it runs again on its own once some are approved, rejected or
+ * expire.
+ */
+function approvalRoomWait(room: NonNullable<Job['heldForApprovalRoom']>): string {
+  return `${APPROVAL_ROOM_WAIT} · about ${fmtBytes(room.needBytes)} needed`;
+}
+
+/** The start of the line for a job held for room to wait for approval. */
+const APPROVAL_ROOM_WAIT = 'Waiting for room to hold its result for approval';
+
+/**
  * When a job its library's run hours hold back can start: "starts at 22:00" today, "starts Sat
  * 09:00" on a later day (the server's wall clock), or that no hours are chosen.
  */
@@ -532,7 +544,8 @@ export function queuedWait(
 /**
  * The line under the progress bar (screen 07's detail column). `queuePaused`: the whole queue is
  * paused, so a queued job is not waiting for a lane but for the queue. A job its library's run
- * hours hold back says when it can start (`now` for tests).
+ * hours hold back says when it can start (`now` for tests); one held for room to wait for approval
+ * says how much it needs.
  */
 export function detailLine(job: Job, opts: { queuePaused?: boolean; now?: Date } = {}): string {
   const hold = job.heldByRunHours;
@@ -563,10 +576,13 @@ export function detailLine(job: Job, opts: { queuePaused?: boolean; now?: Date }
     case 'probing':
     case 'deciding':
       return RUNNING_DETAIL[job.state];
-    case 'queued':
+    case 'queued': {
+      const room = job.heldForApprovalRoom;
       return (
-        queuedWait(job, opts.queuePaused ?? false) ?? (held ? sentence(held) : 'Waiting its turn')
+        queuedWait(job, opts.queuePaused ?? false) ??
+        (room ? approvalRoomWait(room) : held ? sentence(held) : 'Waiting its turn')
       );
+    }
     case 'done': {
       const first = job.problems[0];
       if (first !== undefined) return `done · needs attention: ${first}`;

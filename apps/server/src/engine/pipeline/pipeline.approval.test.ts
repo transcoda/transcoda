@@ -1,6 +1,6 @@
 // The Approval step: a rendered and verified result parked until a person approves or rejects
-// it, the expiry, the storage limit, a cancel, and a restart while it waits (the job is picked up
-// again from what its row kept).
+// it, the expiry, a cancel, and a restart while it waits (the job is picked up again from what
+// its row kept). The room for parked results: pipeline.approval-room.test.ts.
 import { rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,7 +25,6 @@ import {
   replaceNode,
   row,
   settled,
-  setup,
   spawner,
   t,
   toH264,
@@ -153,24 +152,6 @@ describe('pipeline: approval', () => {
     expect((await stat(file())).size).toBe(1000);
     expect(await listAll(transcodeDir)).toEqual([]);
     expect(traceOf(id, 'ap').at(-1)).toEqual(['else', 'Approval: not approved within 1 day']);
-  });
-
-  it('a result that would go past the storage limit is not parked: the job fails, the original stays', async () => {
-    await t.deps.engine.stop();
-    await setup({ approvalMaxBytes: 599 });
-    const wf = workflow(line(node('in', 'core:input-manual'), toH264(), approval(), replaceNode()));
-    const id = await queue(file(), wf);
-    await t.deps.engine.start();
-    await until('spawn', () => spawner.calls.length >= 1);
-    await spawner.complete({ bytes: 600 });
-    const job = await settled(id);
-    expect(job).toMatchObject({ state: 'failed', failureCode: 'workflow' });
-    expect(job.reason).toBe(
-      'approval: results waiting for approval would take more than 599 B; this one was discarded',
-    );
-    expect(findApproval(t.db, id)).toBeNull();
-    expect((await stat(file())).size).toBe(1000);
-    expect(await listAll(transcodeDir)).toEqual([]);
   });
 
   it('a cancel while it waits discards the result and keeps the original', async () => {

@@ -50,6 +50,10 @@ export function toJob(r: JobListRow & { heldByRunHours: RunHoursHold | null }): 
     planSummary: r.planSummary,
     dependsOnSize: r.dependsOnSize,
     heldByRunHours: r.heldByRunHours,
+    heldForApprovalRoom:
+      r.state === 'queued' && r.approvalRoomBytes !== null
+        ? { needBytes: r.approvalRoomBytes }
+        : null,
     approval: r.approval,
   };
 }

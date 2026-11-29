@@ -44,8 +44,18 @@ export interface JobExecutor {
 export type StopReason = 'cancel' | 'shutdown';
 /** Back to the queue (`queued`, not paused, no lane/progress/finish time) with this patch. */
 export interface ExecuteOutcome {
-  /** `failedGpus`: the GPUs the job's encode failed on, skipped when it is placed again. */
-  requeue: { reason: string; attempt?: number; requeues?: number; failedGpus?: string[] };
+  /**
+   * `failedGpus`: the GPUs the job's encode failed on, skipped when it is placed again.
+   * `approvalRoomBytes`: the job waits, held, until its result of about this size has room to wait
+   * for approval (engine/queue/approval-room.ts).
+   */
+  requeue: {
+    reason: string;
+    attempt?: number;
+    requeues?: number;
+    failedGpus?: string[];
+    approvalRoomBytes?: number;
+  };
 }
 
 export interface JobControl {

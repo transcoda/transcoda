@@ -1,5 +1,6 @@
 import { JOB_STATES } from '@transcoda/shared';
 import { describe, expect, it } from 'vitest';
+import { fmtBytes } from '../lib/bytes.ts';
 import { fmtDate } from '../lib/time.ts';
 import { fx, job } from '../testing/fixtures/jobs.ts';
 import {
@@ -152,6 +153,19 @@ describe('jobText', () => {
     expect(detailLine(held('2026-10-22T20:00:00Z'), { now, queuePaused: true })).toBe(
       'Queue paused',
     );
+  });
+
+  it('detailLine says a queued job waits for room to hold its result for approval', () => {
+    const held = { ...fx.queued, heldForApprovalRoom: { needBytes: 12_400_000_000 } };
+    expect(detailLine(held)).toBe(
+      `Waiting for room to hold its result for approval · about ${fmtBytes(12_400_000_000)} needed`,
+    );
+    // Its own pause, or the queue's, is said first (nothing starts either way).
+    expect(detailLine({ ...held, paused: true })).toBe('Paused');
+    expect(detailLine(held, { queuePaused: true })).toBe('Queue paused');
+    // Held for room and for run hours: room is what it waits for first.
+    const both = { ...held, heldByRunHours: { opensAt: null, timeZone: 'Europe/Berlin' } };
+    expect(detailLine(both)).toMatch(/^Waiting for room to hold its result for approval/);
   });
 
   it('a replaced job with replacedTo "deleted" never says recycle folder', () => {

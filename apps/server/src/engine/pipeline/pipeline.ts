@@ -211,6 +211,8 @@ export class Pipeline implements JobExecutor {
       });
     } finally {
       if (ctl.stopReason() !== 'shutdown') this.core.prepared.delete(job.id);
+      // Whatever it claimed for approval is free again (a job that parked dropped it already).
+      this.core.approvalRoom.settle(job.id);
     }
   }
 
@@ -220,6 +222,7 @@ export class Pipeline implements JobExecutor {
     this.core.prepared.delete(job.id);
     this.core.gpuWarnings.delete(job.id);
     this.core.nodeProblems.delete(job.id);
+    this.core.approvalRoom.settle(job.id);
     await this.core.removeTemp(job.id);
     if (p)
       this.core.recordResult(job, p.fp, { ...resultOf(p), outcome: 'cancelled', logPath: null });
@@ -236,12 +239,13 @@ export class Pipeline implements JobExecutor {
     if (end.kind === 'settled') return null;
     await this.core.removeTemp(job.id);
     if (end.kind === 'requeue') {
-      const { reason, requeues, failedGpus } = end;
+      const { reason, requeues, failedGpus, approvalRoomBytes } = end;
       return {
         requeue: {
           reason,
           ...(requeues !== undefined ? { requeues } : {}),
           ...(failedGpus !== undefined ? { failedGpus } : {}),
+          ...(approvalRoomBytes !== undefined ? { approvalRoomBytes } : {}),
         },
       };
     }

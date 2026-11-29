@@ -25,6 +25,7 @@ import {
 import type { Logger } from '../../platform/logger.ts';
 import type { RunnerProcess } from '../encode/process.ts';
 import { type CurrentNode, type EngineEvents, jobChangedEvent } from '../events.ts';
+import type { ApprovalRoom } from './approval-room.ts';
 import type {
   CancelResult,
   ExecuteOutcome,
@@ -58,6 +59,8 @@ export interface SchedulerOptions {
   timeZone?: string;
   /** The wake-up timer for run hours (default setTimeout, unref'd). */
   timers?: WakeTimers;
+  /** Room for results waiting for approval: held jobs go when it frees up (absent: never). */
+  approvalRoom?: ApprovalRoom;
 }
 
 export interface WakeTimers {
@@ -176,6 +179,7 @@ export class Scheduler {
   private wake: { handle: unknown; at: number } | null = null;
   /** Libraries whose run hours are closed, as of the last tick. */
   private closed = new Map<string, Date | null>();
+  private readonly approvalRoom: ApprovalRoom | null;
 
   constructor(opts: SchedulerOptions) {
     this.db = opts.db;
@@ -187,6 +191,8 @@ export class Scheduler {
     this.log = opts.log;
     this.timeZone = opts.timeZone ?? serverTimeZone();
     this.timers = opts.timers ?? defaultTimers;
+    this.approvalRoom = opts.approvalRoom ?? null;
+    opts.approvalRoom?.onFreed(() => this.releaseRoomHolds());
   }
 
   /** Reads the persisted queue pause and starts taking jobs. */
@@ -200,6 +206,14 @@ export class Scheduler {
       SETTING_DEFAULTS.queuePaused,
     );
     this.tick();
+    this.releaseRoomHolds(); // results answered while it was down, or a higher limit
+  }
+
+  /** Lets held jobs the room covers now go back to the queue ({@link ApprovalRoom.release}). */
+  releaseRoomHolds(): void {
+    if (!this.approvalRoom || !this.started || this.stopping) return;
+    const free = (id: string) => this.update(id, { approvalRoomBytes: null }) !== null;
+    if (this.approvalRoom.release([...this.closed.keys()], free) > 0) this.tick();
   }
 
   /**
@@ -299,6 +313,7 @@ export class Scheduler {
     const row = findJob(this.db, id);
     if (row?.state !== 'queued' || !row.paused) return 'not-paused';
     this.update(id, { paused: false });
+    this.releaseRoomHolds(); // a held job was passed over while paused
     this.tick();
     return 'ok';
   }
@@ -557,8 +572,10 @@ export class Scheduler {
       ...(requeue.attempt !== undefined ? { attempt: requeue.attempt } : {}),
       ...(requeue.requeues !== undefined ? { requeues: requeue.requeues } : {}),
       ...(requeue.failedGpus !== undefined ? { failedGpus: requeue.failedGpus } : {}),
+      approvalRoomBytes: requeue.approvalRoomBytes ?? null,
     });
     if (queued) this.events.publish({ type: 'run.changed', runId: queued.runId });
+    if (queued && requeue.approvalRoomBytes !== undefined) this.releaseRoomHolds();
   }
 
   /** Jobs of `lane` not paused by the user, in any phase. */
