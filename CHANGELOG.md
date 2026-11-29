@@ -2,6 +2,12 @@
 
 All notable changes to Transcoda, newest first. Generated from the notes in `.changes/` when a release is cut.
 
+## 0.10.1 — 2026-11-29
+
+### Fixed
+
+- On a job's workflow drawing, the step that is running no longer has its outline cut off along the bottom, and the progress text on an encoding step is readable in dark mode.
+
 ## 0.10.0 — 2026-11-29
 
 #### A Quality gate that checks the result still looks like the source
