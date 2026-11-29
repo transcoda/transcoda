@@ -1,12 +1,14 @@
 name: Verify image
 
 # Weekly, checks that the published release image still verifies the way SECURITY.md tells users
-# to check it: `latest`, the newest release's version tag and its <major>.<minor> tag each carry a
+# to check it: `latest`, the highest release's version tag and its <major>.<minor> tag each carry a
 # signed build provenance and SBOM from this repository's docker.yml, built from that release's
 # tag (refs/tags/v<version>), and all three tags name the same image. A failure means a tag points
 # at an image that was not built by the release workflow from the release tag: find out why before
-# anyone pulls it. Read-only: it changes nothing. A failing run on main opens a main-red issue
-# (main-red.yml).
+# anyone pulls it. The highest release is the published one with the highest plain v<x>.<y>.<z>
+# tag (scripts/release-latest.ts), not whichever GitHub shows as Latest: a patch of an older line
+# must not become the one checked, and GitHub's Latest badge must name the same release. Read-only:
+# it changes nothing. A failing run on main opens a main-red issue (main-red.yml).
 on:
   schedule:
     - cron: '37 6 * * 2'
@@ -28,19 +30,30 @@ jobs:
       attestations: read
       packages: read
     steps:
-      - name: latest and the newest release verify against docker.yml and the release tag
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: latest and the highest release verify against docker.yml and the release tag
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           image=ghcr.io/transcoda/transcoda
-          tag="$(gh release view --json tagName --jq .tagName)"
-          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::the latest release's tag $tag is not v<major>.<minor>.<patch>"; exit 1
-          fi
+          # Published releases only: a draft has no image tags yet.
+          tag="$(gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' \
+            | node scripts/release-latest.ts --highest)"
           version="${tag#v}"
           failed=0
+          marked="$(gh release view --json tagName --jq .tagName)"
+          if [ "$marked" != "$tag" ]; then
+            echo "::error::GitHub marks $marked as the latest release, but the highest release is $tag"
+            failed=1
+          fi
           digests=()
           for ref in "$version" "${version%.*}" latest; do
             digest="$(docker buildx imagetools inspect "$image:$ref" --format '{{json .Manifest}}' | jq -r .digest)"
