@@ -12,6 +12,7 @@ import {
   fieldsFor,
   isAdvancedSetting,
   isLibraryField,
+  issuesFor,
 } from '../model/schema-fields.ts';
 import { FieldExtrasContext } from './fields/Field.tsx';
 import { LibraryField } from './fields/LibraryField.tsx';
@@ -35,7 +36,7 @@ const WHOLE: FieldDef = {
   schema: null,
 };
 
-/** "languages.1" → "languages": the server reports nested paths; the form has top-level fields. */
+/** "languages.1" → "languages": a nested path's setting, for a field without inner fields. */
 const topLevel = (path: string) => path.split('.')[0] ?? path;
 
 const FOCUSABLE = 'input, select, textarea, button, [tabindex]:not([tabindex="-1"])';
@@ -80,9 +81,11 @@ export interface Sharing {
  * whole value with the server's message (anti-goal 6, Review Focus 1). `issues` are the node's
  * `INVALID_SETTINGS` by `settingPath` (`''` for a path-less one); a field shows the client's check
  * (`clientIssue`: required, bounds, enum) first, else the server's first message (the inspector
- * passes only messages for the value the server validated). `onChange` gets the merged settings
- * and the key. Rarely changed settings (`isAdvancedSetting`) follow under a closed "Advanced",
- * which opens for a message inside it or a field asked to be focused.
+ * passes only messages for the value the server validated); a nested object, list of objects or
+ * variant shows each message under its inner field (`issuesFor`). `onChange` gets the merged
+ * settings and the key. Rarely changed settings (`isAdvancedSetting`, or marked
+ * `x-transcoda-advanced`) follow under a closed "Advanced", which opens for a message inside it or
+ * a field asked to be focused.
  */
 export function NodeForm({
   def,
@@ -167,14 +170,10 @@ export function NodeForm({
   }
 
   const keys = new Set(fields.map((f) => f.key));
-  const issueFor = (key: string): string | null => {
-    const exact = issues.get(key)?.[0];
-    if (exact) return exact.message;
-    for (const [path, list] of issues) {
-      if (path !== key && topLevel(path) === key && list[0]) return list[0].message;
-    }
-    return null;
-  };
+  // The first server message per setting path; a field with inner fields places them inside.
+  const messages = [...issues].flatMap(([path, list]) =>
+    list[0] ? [[path, list[0].message] as const] : [],
+  );
   // Server messages no field shows (a path-less one, or a key the schema does not have).
   const unplaced = [...issues]
     .filter(([path]) => !keys.has(topLevel(path)))
@@ -192,23 +191,26 @@ export function NodeForm({
   const shown = fields.flatMap((field) => {
     const shared = followed(field.key);
     const value = shared ? shared.value : settings[field.key];
-    const issue = clientIssue(field, value) ?? issueFor(field.key);
-    if (issue === null && !fieldShown(field, settings, fields)) return [];
-    return [{ field, value, issue, shared, advanced: isAdvancedSetting(def.type, field.key) }];
+    const placed = issuesFor(field, messages);
+    const issue = clientIssue(field, value) ?? placed.issue;
+    const flagged = issue !== null || placed.inner.size > 0;
+    if (!flagged && !fieldShown(field, settings, fields)) return [];
+    const advanced = isAdvancedSetting(def.type, field.key) || field.advanced === true;
+    return [{ field, value, issue, inner: placed.inner, flagged, shared, advanced }];
   });
   const advanced = shown.filter((f) => f.advanced);
   const changed = advanced.filter((f) => differsFromDefault(f.field, f.value)).length;
   // Advanced opens for a message inside it, or for a field the inspector is asked to focus there
   // (set while rendering, so the focus effect below finds the field).
   const mustOpen =
-    advanced.some((f) => f.issue !== null) ||
+    advanced.some((f) => f.flagged) ||
     (focusPath !== null && advanced.some((f) => f.field.key === topLevel(focusPath)));
   if (mustOpen && !wasMustOpen) {
     setWasMustOpen(true);
     setAdvancedOpen(true);
   } else if (!mustOpen && wasMustOpen) setWasMustOpen(false);
 
-  const control = ({ field, value, issue, shared }: (typeof shown)[number]) => {
+  const control = ({ field, value, issue, inner, shared }: (typeof shown)[number]) => {
     const Control = isLibraryField(def, field) ? LibraryField : SettingField;
     return (
       <Control
@@ -216,6 +218,7 @@ export function NodeForm({
         def={field}
         value={value}
         issue={issue}
+        issues={inner}
         readOnly={readOnly}
         onChange={(v) => {
           if (!shared || !sharing) change(field.key, v);

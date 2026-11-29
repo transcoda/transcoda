@@ -1,89 +1,43 @@
-import type { KeyboardEvent } from 'react';
-import { ListboxSelect } from '../../../components/ListboxSelect.tsx';
 import { humanise } from '../../model/value-text.ts';
+import { ChoiceControl } from './ChoiceControl.tsx';
 import { Field, type FieldProps } from './Field.tsx';
 
-const NEXT: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
-
 /**
- * An enum: a segmented radio group (≤ 5 options; arrow keys move the choice, one tab stop) or a
- * select (`ListboxSelect`, the app's one dropdown). An unset value shows the schema default, which
- * the server applies; without a default it selects nothing and the select shows "—".
+ * An enum, or a choice of numbers: a segmented radio group (≤ 5 options) or a select
+ * (`ChoiceControl`). An unset value shows the schema default, which the server applies; without
+ * a default it selects nothing and the select shows "—".
  */
 export function EnumField(props: FieldProps) {
   const { def, value, onChange, readOnly, autoFocus } = props;
-  if (def.spec.kind !== 'enum') return null;
-  const { options, control } = def.spec;
-  const current = typeof value === 'string' && options.includes(value) ? value : undefined;
-  const fallback =
-    typeof def.default === 'string' && options.includes(def.default) ? def.default : undefined;
+  const { spec } = def;
+  if (spec.kind !== 'enum' && spec.kind !== 'number-enum') return null;
+  // Options travel as text; a number choice is stored as the number.
+  const options =
+    spec.kind === 'enum'
+      ? spec.options.map((o) => ({ value: o, label: humanise(o) }))
+      : spec.options.map((o) => ({ value: String(o), label: String(o) }));
+  const known = (v: unknown): string | undefined =>
+    (spec.kind === 'enum' ? typeof v === 'string' : typeof v === 'number') &&
+    options.some((o) => o.value === String(v))
+      ? String(v)
+      : undefined;
   // Only an unset value falls back to the default: an invalid stored one selects nothing, so it
   // reads as the error it is (and a later edit does not quietly keep it behind the default).
-  const shown = current ?? (value === undefined ? fallback : undefined);
+  const shown = known(value) ?? (value === undefined ? known(def.default) : undefined);
 
-  if (control === 'select') {
-    return (
-      <Field {...props} labelling="group">
-        {(ids) => (
-          <ListboxSelect
-            label={def.label}
-            labelledBy={ids.labelId}
-            variant="field"
-            value={shown ?? ''}
-            placeholder="—"
-            options={options.map((o) => ({ value: o, label: humanise(o) }))}
-            disabled={readOnly}
-            describedBy={ids.describedBy}
-            invalid={ids.invalid}
-            autoFocus={autoFocus}
-            onChange={onChange}
-          />
-        )}
-      </Field>
-    );
-  }
-
-  function onKeyDown(e: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const step = NEXT[e.key];
-    if (step === undefined || readOnly) return;
-    e.preventDefault();
-    const next = (index + step + options.length) % options.length;
-    const option = options[next];
-    if (option === undefined) return;
-    onChange(option);
-    const group = e.currentTarget.parentElement;
-    group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
-  }
-
-  const tabStop = shown ?? options[0];
   return (
     <Field {...props} labelling="group">
       {(ids) => (
-        <div
-          role="radiogroup"
-          className="tc-segmented"
-          aria-labelledby={ids.labelId}
-          aria-describedby={ids.describedBy}
-          aria-invalid={ids.invalid || undefined}
-        >
-          {options.map((o, i) => (
-            // biome-ignore lint/a11y/useSemanticElements: a segmented control of buttons with a roving tab stop and arrow keys.
-            <button
-              key={o}
-              type="button"
-              role="radio"
-              aria-checked={o === shown}
-              tabIndex={o === tabStop ? 0 : -1}
-              disabled={readOnly}
-              // biome-ignore lint/a11y/noAutofocus: the inspector focuses a field on request only
-              autoFocus={autoFocus && o === tabStop}
-              onClick={() => onChange(o)}
-              onKeyDown={(e) => onKeyDown(e, i)}
-            >
-              {humanise(o)}
-            </button>
-          ))}
-        </div>
+        <ChoiceControl
+          ids={ids}
+          label={def.label}
+          options={options}
+          control={spec.control}
+          value={shown}
+          readOnly={readOnly}
+          autoFocus={autoFocus}
+          onChange={(v) => onChange(spec.kind === 'enum' ? v : Number(v))}
+        />
       )}
     </Field>
   );

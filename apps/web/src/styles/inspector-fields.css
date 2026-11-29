@@ -352,6 +352,62 @@
   resize: vertical;
 }
 
+/* A nested object's fields (and a variant's): under the label, set off by a rule on the left. */
+.tc-subfields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+  margin: 0;
+  padding: var(--sp-1) 0 var(--sp-1) var(--sp-4);
+  border: 0;
+  border-left: 2px solid var(--line);
+}
+
+/* A list of objects: one bordered block per entry, as the path-mapping rows. */
+.tc-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.tc-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+.tc-row-title {
+  padding: 0 var(--sp-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  color: var(--faint);
+}
+
+.tc-row-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.tc-rows-add {
+  align-self: flex-start;
+}
+
+.tc-field.has-issue > .tc-subfields,
+.tc-field.has-issue > .tc-rows > .tc-row {
+  border-color: var(--st-needs-setting);
+}
+
 .lang-picker {
   display: flex;
   flex-direction: column;

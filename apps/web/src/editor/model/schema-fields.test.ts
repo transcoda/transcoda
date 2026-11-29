@@ -251,7 +251,8 @@ describe('specFor', () => {
       { anyOf: [{ type: 'string' }, { type: 'number' }] },
       { oneOf: [{ type: 'string' }] },
       { $ref: '#/$defs/x' },
-      // Nullable scalars and literal unions have controls (schema-fields.shapes.test.ts).
+      // Nullable scalars, literal unions, nested objects, lists of numbers or objects and
+      // discriminated unions have controls (schema-fields.shapes.test.ts).
       { type: ['string', 'number'] },
       { type: ['string', 'number', 'null'] },
       { anyOf: [{ type: 'object' }, { type: 'null' }] },
@@ -261,8 +262,17 @@ describe('specFor', () => {
           { type: 'number', const: 1 },
         ],
       },
-      { type: 'array', items: { type: 'number' } },
+      { type: 'array', items: { type: 'number', enum: [1, 2] } },
+      { type: 'array', items: { type: 'object' } },
       { type: 'array' },
+      // A union of objects without a shared literal property.
+      {
+        oneOf: [
+          { type: 'object', properties: { a: { type: 'string' } } },
+          { type: 'object', properties: { b: { type: 'string' } } },
+        ],
+      },
+      { type: 'number', enum: [1, 'a'] },
       { type: 'string', enum: ['a', 1] },
       { type: 'null' },
       {},
