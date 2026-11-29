@@ -270,6 +270,7 @@ export const get = os.jobs.get
         problems: result.problems,
         nodeProblems: result.nodeProblems ?? [],
         sourceDamaged: result.sourceDamaged,
+        sidecarsOnly: result.plan?.sidecarsOnly === true,
       },
       probe: detail.probe,
       outputProbe: detail.outputProbe,

@@ -50,7 +50,9 @@ export function ApprovalPanel({ job, onChanged }: { job: ApprovalJob; onChanged(
         </h2>
       </div>
       <p className="approval-sizes mono">
-        {`${fmtBytes(a.beforeBytes)} → ${fmtBytes(a.afterBytes)}, ${fmtSaving(a.beforeBytes, a.afterBytes)}`}
+        {job.plan?.sidecarsOnly
+          ? `Subtitle files (${fmtBytes(a.afterBytes)}); the video is kept as it is`
+          : `${fmtBytes(a.beforeBytes)} → ${fmtBytes(a.afterBytes)}, ${fmtSaving(a.beforeBytes, a.afterBytes)}`}
       </p>
       {job.plan && <p className="approval-plan">{`Plan: ${planSummary(job.plan)}`}</p>}
       <p className="approval-note">

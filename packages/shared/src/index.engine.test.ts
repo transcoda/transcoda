@@ -289,6 +289,26 @@ describe('planSummary', () => {
     ).toBe(true);
   });
 
+  it('says the video stays as it is when the subtitle files are the only change', () => {
+    const written = {
+      file: 'a.en.srt',
+      language: 'eng',
+      forced: false,
+      sdh: false,
+      codec: 'subrip',
+      action: 'extract' as const,
+      note: 'from subtitle #2',
+    };
+    const only = {
+      ...plan(true, [stream(0, 'video', 'keep'), stream(1, 'subtitle', 'keep')]),
+      sidecars: [written],
+      sidecarsOnly: true as const,
+    };
+    expect(planSummary(only)).toBe('write 1 subtitle file; keep the video as it is');
+    expect(JobPlanSchema.safeParse(only).success).toBe(true);
+    expect(JobPlanSchema.safeParse({ ...only, sidecarsOnly: false }).success).toBe(false);
+  });
+
   it('a stored plan without sidecars still parses', () => {
     const parsed = JobPlanSchema.safeParse(plan(false, [stream(0, 'video', 'keep')]));
     expect(parsed.success).toBe(true);

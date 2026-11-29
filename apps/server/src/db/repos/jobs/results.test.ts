@@ -64,4 +64,21 @@ describe('results', () => {
     );
     expect(recentRatios(db, 'w1', 20)).toEqual([0.6]);
   });
+
+  it('recentRatios leaves out a job that only wrote subtitle files (its video was kept)', () => {
+    job('enc');
+    job('subs');
+    insertJobResult(db, result('enc', { createdAt: at(1).toISOString() }));
+    const plan = {
+      container: { from: 'mkv', to: 'mkv' },
+      streams: [],
+      rewrite: true,
+      sidecarsOnly: true as const,
+    };
+    insertJobResult(
+      db,
+      result('subs', { afterBytes: 100, plan, replacedTo: null, createdAt: at(2).toISOString() }),
+    );
+    expect(recentRatios(db, 'w1', 20)).toEqual([0.6]);
+  });
 });

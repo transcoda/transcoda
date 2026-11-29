@@ -150,12 +150,16 @@ export function findJobResult(db: Database, jobId: string): JobResultRow | null 
   return r ? toResult(r) : null;
 }
 
-/** after/before of the newest `done` results of a workflow (any version), newest first. */
+/**
+ * after/before of the newest `done` results of a workflow (any version), newest first. A job that
+ * only wrote subtitle files kept its video as it was, so it says nothing about an encode's size.
+ */
 export function recentRatios(db: Database, workflowId: string, limit: number): number[] {
   const rows = db
     .prepare(
       `SELECT CAST(after_bytes AS REAL) / before_bytes AS ratio FROM job_results
        WHERE workflow_id = ? AND outcome = 'done' AND before_bytes > 0 AND after_bytes IS NOT NULL
+         AND coalesce(json_extract(plan, '$.sidecarsOnly'), 0) = 0
        ORDER BY created_at DESC, rowid DESC LIMIT ?`,
     )
     .all(workflowId, limit) as { ratio: number }[];

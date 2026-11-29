@@ -92,6 +92,22 @@ function linesOf(job: ResultJob): Lines {
     const cause = failureCause(job.reason);
     return { headline: cause.headline, text: cause.text, meta: [] };
   }
+  // Only subtitle files were (or would be) written: the video keeps its size, so there are no sizes
+  // to compare; the card says what was written and that the video stayed as it is.
+  if (result?.sidecarsOnly && (verdict === 'sidecars' || verdict === 'attention')) {
+    return {
+      headline: job.reason ? sentence(job.reason) : 'The video was kept as it is',
+      text: null,
+      meta: [],
+    };
+  }
+  if (result?.sidecarsOnly && verdict === 'dry') {
+    return {
+      headline: stateWord(job),
+      text: 'The subtitle files would be written next to the video, and the video kept as it is.',
+      meta: [],
+    };
+  }
   const writes = verdict === 'replaced' || verdict === 'attention' || verdict === 'dry';
   // A test encode that saved too little, whose size gate would write the track changes alone: the
   // encode's size is not what a run writes, so the card leads with what would happen.

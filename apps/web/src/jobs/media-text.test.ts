@@ -86,6 +86,12 @@ describe('resultLines', () => {
       note: 'Track changes only',
     });
   });
+  it('is null when only subtitle files were written: the video kept its size', () => {
+    const r = finished(1000, 1000).result;
+    expect(
+      resultLines(finished(1000, 1000, { result: { ...r, replacedTo: null, sidecarsOnly: true } })),
+    ).toBeNull();
+  });
   it('prints growth', () => {
     expect(resultLines(finished(20_200_000, 21_149_000))).toMatchObject({
       change: 'grew 4.7% · 949 kB',

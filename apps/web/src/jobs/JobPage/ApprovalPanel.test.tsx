@@ -59,6 +59,32 @@ describe('ApprovalPanel', () => {
     expect(container.querySelector('.approval')).toBeNull();
   });
 
+  it('only subtitle files waiting: their size, and that the video is kept', () => {
+    show({
+      ...waiting,
+      plan: {
+        container: { from: 'mkv', to: 'mkv' },
+        streams: [],
+        rewrite: true,
+        sidecarsOnly: true,
+        sidecars: [
+          {
+            file: 'a.en.srt',
+            language: 'eng',
+            forced: false,
+            sdh: false,
+            codec: 'subrip',
+            action: 'extract',
+            note: 'from subtitle #2',
+          },
+        ],
+      },
+      approval: { ...(waiting.approval as NonNullable<ApprovalJob['approval']>), afterBytes: 2400 },
+    });
+    expect(screen.getByText('Subtitle files (2.40 kB); the video is kept as it is')).toBeTruthy();
+    expect(screen.getByText('Plan: write 1 subtitle file; keep the video as it is')).toBeTruthy();
+  });
+
   it('Approve answers at once and refreshes the page', async () => {
     const onChanged = show(waiting);
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));

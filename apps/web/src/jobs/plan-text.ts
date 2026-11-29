@@ -112,7 +112,8 @@ export function sidecarSummary(plan: JobPlan): string | null {
   return parts.join(', ');
 }
 
-export function wouldDo(plan: JobPlan): 'Rewrite once' | 'Nothing' {
+export function wouldDo(plan: JobPlan): 'Rewrite once' | 'Write subtitle files' | 'Nothing' {
+  if (plan.sidecarsOnly) return 'Write subtitle files';
   return plan.rewrite ? 'Rewrite once' : 'Nothing';
 }
 
