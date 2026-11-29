@@ -16,9 +16,9 @@ permissions:
 
 jobs:
   # Only main and release tags publish an image: a run by hand from any other branch skips every
-  # job. A tag must point at a commit on main, or on a release/* branch for a patch cut from an
-  # older release (the rule release.yml applies to the same tags); otherwise the run fails here,
-  # before anything is built or pushed.
+  # job. A tag must point at a commit on main, or be a patch cut from an older release (the rule
+  # release.yml applies to the same tags); otherwise the run fails here, before anything is built
+  # or pushed.
   source:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -30,15 +30,27 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: The commit is on main (a tag on main or a release/* branch)
+      - name: The commit is on main (a tag on main, or a patch of an older release)
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
           set -eu
-          case "$GITHUB_REF" in
-            refs/heads/main) allowed='origin/main' ;;
-            *) allowed='origin/(main|release/.+)' ;;
-          esac
-          if ! git branch -r --contains "$GITHUB_SHA" | grep -qE "^ *${allowed}\$"; then
-            echo "::error::$GITHUB_REF ($GITHUB_SHA) is not on main or a release/* branch"; exit 1
+          if git branch -r --contains "$GITHUB_SHA" | grep -qE '^ *origin/main$'; then exit 0; fi
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            echo "::error::$GITHUB_SHA is not on main"; exit 1
+          fi
+          # The same check as release.yml: a patch v<x>.<y>.<z> (z >= 1) whose newest earlier
+          # v<x>.<y>.* release tag is an ancestor (docs/releasing.md). Keep the two in sync.
+          if ! git branch -r --contains "$GITHUB_SHA" | grep -qE '^ *origin/main$'; then
+            if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.[1-9][0-9]*$ ]]; then
+              echo "::error::tag $TAG is not on main, and only a patch (v<x>.<y>.<z>, z >= 1) may be cut elsewhere"; exit 1
+            fi
+            line="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+            prev="$({ echo "$TAG"; git tag --list "$line.*"; } | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -uV | grep -B1 -xF "$TAG" | head -n 1)"
+            if [ "$prev" = "$TAG" ] || ! git merge-base --is-ancestor "$prev" "$GITHUB_SHA"; then
+              echo "::error::tag $TAG is not on main and does not build on the newest earlier $line.* release (${prev/#$TAG/none})"; exit 1
+            fi
+            echo "a patch of $line, on top of $prev"
           fi
 
   image:
