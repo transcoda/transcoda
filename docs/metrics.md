@@ -124,9 +124,20 @@ min_over_time(transcoda_queue_paused[1h]) == 1
 
 ## Errors in the web UI
 
-When the web UI hits an error (a script error, a page that fails to draw, an API call that fails unexpectedly), the page sends it to the Transcoda server it came from, and only there: nothing goes to any other host, and there is no analytics. The server writes each report to its log as a `client_error` line and counts it in `transcoda_client_errors_total`, so a Prometheus alert on `increase(transcoda_client_errors_total[1h]) > 0` tells you the UI is failing for someone.
+When the web UI hits an error (a script error, a page that fails to draw, an API call that fails unexpectedly), the page sends it to the Transcoda server it came from, and only there: nothing goes to any other host, and there is no analytics. (The server can forward the reports to a GlitchTip or Sentry of your own, [below](#forwarding-to-glitchtip-or-sentry), only if you set it up.) The server writes each report to its log as a `client_error` line and counts it in `transcoda_client_errors_total`, so a Prometheus alert on `increase(transcoda_client_errors_total[1h]) > 0` tells you the UI is failing for someone.
 
 A report holds the page's route pattern (`/jobs/:id`, never the address you opened), the Transcoda version, the kind of error, its message and stack with file paths, quoted text, addresses, hosts and ids taken out, and how often it happened. It never holds a file path, a library, show or movie title, or who was signed in. Reports come only from a signed-in session; at most 60 lines a minute are logged, and the count includes the rest.
+
+### Forwarding to GlitchTip or Sentry
+
+If you run [GlitchTip](https://glitchtip.com) or a self-hosted [Sentry](https://develop.sentry.dev/self-hosted/), the server can send each report there too, for grouping, history and alerts. It is off unless you turn it on, and there is no default or hosted tracker: nothing leaves your server unless you point it at one.
+
+1. In GlitchTip or Sentry, create a project (the platform does not matter; *JavaScript* or *Other* both work) and copy its DSN, which looks like `https://<key>@tracker.example.net/3`.
+2. Set `TRANSCODA_ERROR_TRACKER_DSN` to it ([environment variables](env.md#server)) and restart Transcoda. The log says `client_error reports are forwarded to the error tracker` with the tracker's host.
+
+What is sent is exactly the `client_error` line, after the same scrubbing: the route pattern (as the event's transaction and a `route` tag), the kind (a `kind` tag), the Transcoda version (as the release `transcoda@<version>`), the error's class name, message and stack (resolved to `src/…` files where the source maps allow) and the count. Nothing else: no user, no IP address, no address you opened, no browser details and no server name. The browser never talks to the tracker; the Transcoda server does, from inside your network.
+
+It is bounded like the log: only the 60 reports a minute that are logged are forwarded. Each one is sent once, with a 5-second timeout, and never retried. The first failure (tracker down, a wrong key, a timeout) is logged as a warning, and further ones are not until a report gets through again. When the tracker answers `429 Too Many Requests`, nothing is sent until its `Retry-After` has passed.
 
 ## Status summary (Home Assistant)
 

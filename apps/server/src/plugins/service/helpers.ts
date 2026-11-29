@@ -33,11 +33,18 @@ export function startFailure(reason: ExitReason): string {
     : `plugin crashed on start: ${describeExit(reason)}`;
 }
 
+/**
+ * The answer of a library check. `notInLibrary` is set only when `local` is a readable directory
+ * outside every library root: the one failure a new library for that folder fixes.
+ */
+export interface LibraryCheck {
+  ok: boolean;
+  message: string;
+  notInLibrary?: string;
+}
+
 /** Whether `local` is a directory inside a library root (also run on a test's root folders). */
-export function libraryCheck(
-  local: string,
-  libraryRoots: () => string[],
-): { ok: boolean; message: string } {
+export function libraryCheck(local: string, libraryRoots: () => string[]): LibraryCheck {
   let real: string;
   try {
     real = realpathSync(local);
@@ -62,5 +69,5 @@ export function libraryCheck(
       return { ok: true, message: `${local} is inside the library ${root}` };
     }
   }
-  return { ok: false, message: `${local} is not inside any library` };
+  return { ok: false, message: `${local} is not inside any library`, notInLibrary: local };
 }

@@ -4,8 +4,11 @@ import { api, safe } from '../../api/client.ts';
 import { describeError } from '../../api/errors.ts';
 import { Icon } from '../../components/Icon.tsx';
 import type { FieldDef } from '../../editor/model/schema-fields.ts';
+import { CreateLibraryButton } from './CreateLibraryButton.tsx';
 
 type Mapping = { remote: string; local: string };
+/** A mapping's test answer; `notInLibrary`: its local folder exists outside every library. */
+type MappingResult = { ok: boolean; message: string; notInLibrary?: string | undefined };
 
 function mappingsOf(value: JsonValue | undefined): Mapping[] {
   if (!Array.isArray(value)) return [];
@@ -33,7 +36,8 @@ export function mappingsHint(service: string): string {
  * Path mappings of a plugin integration: the path as the other service sees it (remote) and as
  * Transcoda sees it (local). Each mapping is a block of its own: a labelled, full-width input per
  * side, then its buttons, then the "Test mapping" answer (whether the local side is a directory
- * inside a library root), so nothing runs past the card on a phone.
+ * inside a library root), so nothing runs past the card on a phone. A local folder outside every
+ * library offers "Create a library for …", and the mapping is tested again once it exists.
  */
 export function PathMappingsField({
   plugin,
@@ -53,7 +57,7 @@ export function PathMappingsField({
 }) {
   const id = useId();
   const rows = mappingsOf(value);
-  const [results, setResults] = useState<Record<number, { ok: boolean; message: string }>>({});
+  const [results, setResults] = useState<Record<number, MappingResult>>({});
   const [testing, setTesting] = useState<number | null>(null);
 
   const write = (next: Mapping[]) => {
@@ -153,6 +157,11 @@ export function PathMappingsField({
               >
                 <Icon name={result.ok ? 'check' : 'cross'} size={16} round />
                 <span className="plugin-test-line">{result.message}</span>
+              </div>
+            ) : null}
+            {result?.notInLibrary ? (
+              <div className="plugin-create-libraries">
+                <CreateLibraryButton path={result.notInLibrary} onCreated={() => void test(i)} />
               </div>
             ) : null}
           </fieldset>

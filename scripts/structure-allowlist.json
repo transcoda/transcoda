@@ -24,7 +24,6 @@
     "apps/server/src/engine/walk/walk.ts": 994,
     "apps/server/src/workflows/service.ts": 1123,
     "apps/web/src/jobs/JobPage/steps.ts": 1021,
-    "apps/web/src/libraries/LibrariesPage.tsx": 863,
     "apps/web/src/styles/plugins.css": 835
   },
   "docPaths": ["docs/dev/plugins-host.md: scripts/host-check.mjs"]
