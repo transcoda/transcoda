@@ -86,7 +86,7 @@ function promiseInSdkDoc(): string {
 describe('fixed copy', () => {
   it('pins the install warning', () => {
     expect(CUSTOM_CATALOG_WARNING).toBe(
-      'Plugins are code that runs inside Transcoda. Only install from sources you trust. The sandbox stops file writes and new processes, not the network; an unsigned catalog is only as trustworthy as whoever controls its URL.',
+      'Plugins are code that runs inside Transcoda. Only install from sources you trust. The sandbox limits what a plugin can do, but it is not a wall; an unsigned catalog is only as trustworthy as whoever controls its URL.',
     );
   });
 
@@ -101,7 +101,7 @@ describe('fixed copy', () => {
       /^Plugins are code that runs inside Transcoda\. Treat installing one/,
     );
     expect(paragraphs[1]).toBe(
-      "This is accident protection, not a wall. A malicious plugin could still use the network freely (Transcoda offers a controlled HTTP client, but cannot block raw sockets: the network is outside Node's permission model) or exhaust memory the heap limit does not count. In the Docker image every plugin process runs as a separate unprivileged user, shared by all plugins, so it cannot signal Transcoda's own process or read `/config` (plugins can still signal each other); outside the image, when the container is started with `--user`, or with `TRANSCODA_PLUGIN_ISOLATION=off`, plugins share Transcoda's user and can do both. The official catalog only lists builds made by our CI from the public source, signed with a key this version of Transcoda knows; the signature and checksum are verified before every start, and a blocklist we publish stops known-bad builds within an hour. Custom catalogs are unsigned unless you pin their key, and show a warning for this reason. Install only what you would run on the server yourself.",
+      "This is accident protection, not a wall. A plugin reaches the network only through Transcoda's controlled HTTP client, which connects only to the servers its settings allow: Node's permission model refuses sockets and DNS lookups of its own, so only a flaw in that model would get past it. A malicious plugin could still exhaust memory the heap limit does not count. In the Docker image every plugin process runs as a separate unprivileged user, shared by all plugins, so it cannot signal Transcoda's own process or read `/config` (plugins can still signal each other); outside the image, when the container is started with `--user`, or with `TRANSCODA_PLUGIN_ISOLATION=off`, plugins share Transcoda's user and can do both. The official catalog only lists builds made by our CI from the public source, signed with a key this version of Transcoda knows; the signature and checksum are verified before every start, and a blocklist we publish stops known-bad builds within an hour. Custom catalogs are unsigned unless you pin their key, and show a warning for this reason. Install only what you would run on the server yourself.",
     );
   });
 });
@@ -270,7 +270,7 @@ describe('network hosts', () => {
 
   it('says what the list promises and what it does not', () => {
     expect(NETWORK_NOTE).toBe(
-      "Transcoda's HTTP client lets this plugin reach only what is listed here. It can't stop a plugin that opens its own connections.",
+      "Transcoda's HTTP client lets this plugin reach only what is listed here, and the sandbox refuses connections the plugin opens on its own.",
     );
     expect(NETWORK_NONE).toBe('Nothing: it makes no network requests through Transcoda');
     expect(NETWORK_UNLISTED).toBe('Not listed: this build predates host lists.');
