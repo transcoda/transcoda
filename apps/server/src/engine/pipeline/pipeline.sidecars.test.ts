@@ -401,14 +401,17 @@ describe('pipeline: subtitle files written next to the video', () => {
       await t.deps.engine.start();
       await until('parked', () => findApproval(t.db, id) !== null);
       await t.deps.engine.stop();
-      // As an older version parked it: no flag in the plan, and an encode of 8 bytes as output.
+      // As an older version parked it: no flag in the plan.
       const resume = findApprovalResume(t.db, id) as {
         plan: Record<string, unknown>;
         outputPath: string;
       };
       delete resume.plan.sidecarsOnly;
       setApprovalResume(t.db, id, resume as unknown as JsonValue);
-      await writeFile(resume.outputPath, 'encoded!');
+      // It parked its encode (the extracted file waits beside it, as it did): the parked size
+      // is the encode's, which the extracted file's size does not match.
+      await writeFile(resume.outputPath, 'the encoded video');
+      t.db.prepare('UPDATE job_approvals SET after_bytes = ? WHERE job_id = ?').run(17, id);
       const app = createTestApp({
         db: t.db,
         config: { configDir, transcodeDir, ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe' },
@@ -421,7 +424,7 @@ describe('pipeline: subtitle files written next to the video', () => {
         await until('waiting again', () => app.deps.engine.approvals.has(id));
         expect(app.deps.engine.approve(id, 'alice')).toBe('ok');
         expect(await settled(id)).toMatchObject({ state: 'done' });
-        expect(await readFile(file(), 'utf8')).toBe('encoded!');
+        expect(await readFile(file(), 'utf8')).toBe('the encoded video');
       } finally {
         await app.deps.engine.stop();
       }
