@@ -41,6 +41,9 @@ export interface TraceSource {
 
 const FAILED = 'failed:';
 
+/** The port an Approval leaves by to the steps behind its Waiting. */
+const APPROVAL_WAITING_PORT = 'waiting';
+
 function samePath(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
@@ -154,18 +157,23 @@ function currentAt(source: TraceSource, path: readonly string[]): string | null 
     : (at.workflowPath[path.length] ?? null);
 }
 
-/** Taken edges at `path` (edge id → leaving port) from the walk. */
+/**
+ * Taken edges at `path` from the walk: `edges[k]` are the edges taken out of the level's k-th step
+ * (a node can be on the walk twice: an Approval goes by Waiting, then by its answer).
+ */
 function takenAt(
   graph: WorkflowGraph,
   steps: WalkStep[],
   path: readonly string[],
-): { edges: Set<string>; leave: Map<string, string | null>; onPath: Set<string> } {
-  const edges = new Set<string>();
+): { edges: Set<string>[]; leave: Map<string, string | null>; onPath: Set<string> } {
+  const edgesOf: Set<string>[] = [];
   const leave = new Map<string, string | null>();
   const onPath = new Set<string>();
   const level = steps.flatMap((s, i) => (samePath(s.workflowPath, path) ? [i] : []));
   for (const [k, i] of level.entries()) {
     const step = steps[i] as WalkStep;
+    const edges = new Set<string>();
+    edgesOf.push(edges);
     onPath.add(step.nodeId);
     const j = level[k + 1];
     // A sub-workflow in between: its last step (the End) is the Run node leaving by that port.
@@ -186,7 +194,7 @@ function takenAt(
       }
     }
   }
-  return { edges, leave, onPath };
+  return { edges: edgesOf, leave, onPath };
 }
 
 /** The nodes behind the else of a gate on the walk that has no decision entry, off the walk. */
@@ -241,7 +249,7 @@ export function buildTraceOverlay(
 ): TraceOverlay {
   const final = isFinalState(source.jobState);
   const entries = entriesAt(source.trace, path);
-  const { edges: taken, leave, onPath } = takenAt(graph, source.steps, path);
+  const { edges: takenBy, leave, onPath } = takenAt(graph, source.steps, path);
   const current = currentAt(source, path);
 
   // A gate the job never reached (it failed or stopped earlier): no branch was taken, so what
@@ -276,26 +284,30 @@ export function buildTraceOverlay(
 
   // A job that failed or was canceled while a node of this level was at work (an encode killed
   // partway): the walk's later steps were only planned, so they read not taken, and so do the
-  // edges out of the stopped node and after it.
-  const stopped = new Set<string>();
+  // edges out of the stopped node and after it. A node on the walk twice (an Approval canceled
+  // while it waited: `…, Approval (waiting), <Waiting steps>, Approval (pass), …`) stopped at its
+  // last step: what ran before that, such as the steps behind Waiting, stays taken.
+  let stopAt = takenBy.length;
   if (source.jobState === 'failed' || source.jobState === 'cancelled') {
     const level = source.steps
       .filter((st) => samePath(st.workflowPath, path))
       .map((st) => st.nodeId);
-    const at = level.findIndex((id) => {
+    const first = level.find((id) => {
       const st = nodes.get(id)?.status;
       return st === 'failed' || st === 'cancelled';
     });
-    if (at >= 0) {
-      for (const id of level.slice(at)) stopped.add(id);
-      for (const id of level.slice(at + 1)) {
+    if (first !== undefined) {
+      stopAt = level.lastIndexOf(first);
+      const ran = new Set(level.slice(0, stopAt));
+      for (const id of level.slice(stopAt + 1)) {
         const t = nodes.get(id);
-        if (t && t.status === 'done') {
+        if (t && t.status === 'done' && !ran.has(id)) {
           nodes.set(id, { ...t, status: 'untaken', reason: null, port: null, findings: {} });
         }
       }
     }
   }
+  const taken = new Set(takenBy.slice(0, stopAt).flatMap((edges) => [...edges]));
 
   const edges: TraceOverlay['edges'] = new Map();
   for (const e of graph.edges) {
@@ -309,7 +321,7 @@ export function buildTraceOverlay(
       });
       continue;
     }
-    const isTaken = taken.has(e.id) && !stopped.has(e.from.node);
+    const isTaken = taken.has(e.id);
     const from = nodes.get(e.from.node)?.status;
     const leftOther = from === 'done' || from === 'failed' || from === 'cancelled' || final;
     const open = undecided.has(e.to.node);
@@ -352,6 +364,11 @@ export interface Decision {
    * is settled; the list dims it.
    */
   untaken: boolean;
+  /**
+   * A step behind an Approval's Waiting on the walk: it ran while the result waited, whatever
+   * came of the job after (a cancel while it waited included).
+   */
+  waited: boolean;
 }
 
 /**
@@ -382,6 +399,7 @@ export function decisions(
   const evaluated = new Set([...decided.values()].map((e) => e.attempt));
   const onWalk = new Set((steps ?? []).map((s) => `${pathKey(s.workflowPath)}#${s.nodeId}`));
   const answered = superseded(trace);
+  const behindWaiting = waitedSteps(steps ?? []);
   for (const e of inWalkOrder(trace, steps)) {
     if (answered.has(e)) continue;
     const g = e.workflowPath.length === 0 ? graph : children.get(pathKey(e.workflowPath));
@@ -423,12 +441,29 @@ export function decisions(
         onWalk.size > 0 &&
         e.phase === 'finish' &&
         !onWalk.has(`${pathKey(e.workflowPath)}#${e.nodeId}`),
+      waited: behindWaiting.has(`${pathKey(e.workflowPath)}#${e.nodeId}`),
       within:
         e.workflowPath.length > 0
           ? runTitle(e.workflowPath, graph, children, catalog, names)
           : null,
     });
   }
+  return out;
+}
+
+/**
+ * The steps behind an Approval's Waiting (`<path>#<node>`): on the walk after the Approval left by
+ * `waiting`, up to its next step at that level. The engine puts them on the walk once they run.
+ */
+function waitedSteps(steps: readonly WalkStep[]): Set<string> {
+  const out = new Set<string>();
+  steps.forEach((s, i) => {
+    if (s.port !== APPROVAL_WAITING_PORT) return;
+    for (const next of steps.slice(i + 1)) {
+      if (next.nodeId === s.nodeId && samePath(next.workflowPath, s.workflowPath)) break;
+      out.add(`${pathKey(next.workflowPath)}#${next.nodeId}`);
+    }
+  });
   return out;
 }
 

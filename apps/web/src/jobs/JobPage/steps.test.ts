@@ -27,6 +27,7 @@ const d = (over: Partial<Decision> & Pick<Decision, 'key' | 'nodeId' | 'title'>)
   plugin: false,
   port: 'file',
   untaken: false,
+  waited: false,
   branch: null,
   ...over,
 });
