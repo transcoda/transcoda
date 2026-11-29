@@ -22,6 +22,8 @@ const decision = (findings: Decision['findings']): Decision => ({
   port: 'file',
   untaken: false,
   waited: false,
+  took: null,
+  skippedBy: null,
   branch: null,
 });
 

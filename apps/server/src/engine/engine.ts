@@ -492,7 +492,12 @@ export class EngineService {
       // As the job ran it: a version stored by an older server shows its migrated edges.
       graph: stored?.ok ? migratePinned(stored.row.graph, this.deps.registry).graph : null,
       plan: result?.plan ?? parked?.plan ?? null,
-      path: row.walkPath ?? [],
+      // The engine's own `when` (a step behind a plugin finish step's outputs) stays inside.
+      path: (row.walkPath ?? []).map(({ workflowPath, nodeId, port }) => ({
+        workflowPath,
+        nodeId,
+        port,
+      })),
       testOutput: this.testOutputs.find(id),
       testOutputNote: this.testOutputs.note(id),
       ...this.recycleFacts(id),

@@ -26,7 +26,7 @@ import {
 import type { Decision } from '../../editor/trace/trace-overlay.ts';
 import { fmtKbps } from '../../lib/rate.ts';
 import { languageNameOf } from '../plan-text.ts';
-import { approvalSentence, notifyOutcome } from './finish-step-words.ts';
+import { approvalSentence, coreFinishSentence } from './finish-step-words.ts';
 import { withoutTitle, withoutVerdict } from './reason-text.ts';
 import { sizeGateSentence } from './size-gate-step.ts';
 import { embedSubtitles, extractSubtitles, listAnd, sidecarsOnlyWrite } from './subtitle-steps.ts';
@@ -641,6 +641,10 @@ const onDamagedSide = (d: Decision, ctx: StepContext) =>
 /** Why a finish step did not run in a settled job; null when it ran (or will). */
 function notRun(d: Decision, ctx: StepContext, around: Around): string | null {
   if (d.untaken) return "the file took the size gate's other branch";
+  if (d.skippedBy !== null) {
+    const { title, output } = d.skippedBy;
+    return output ? `${title} took \u201c${output}\u201d` : `${title} took none of its outputs`;
+  }
   // The engine says the job stopped before the step started (one behind an Approval's Waiting).
   if (d.reason.startsWith(TRACE_NOT_RUN)) return d.reason.slice(TRACE_NOT_RUN.length).trim();
   // A step behind an Approval's Waiting ran while the result waited, even if the job then ended.
@@ -674,67 +678,19 @@ function notRun(d: Decision, ctx: StepContext, around: Around): string | null {
   return null;
 }
 
+/** A finish step's sentence: core's own words, else the engine's (a plugin's, with the output it took). */
 function finishStep(
   d: Decision,
   ctx: StepContext,
   past: boolean,
   problems: readonly NodeProblem[] = [],
 ): string {
-  const s = d.settings;
   if (ctx.sidecarsOnly && d.type !== null && WRITES.has(d.type)) {
     const how = { dryRun: ctx.dryRun, final: isFinalState(ctx.state), past };
-    return sidecarsOnlyWrite(d.type, str(s.outputRoot) ?? 'the output folder', how);
+    return sidecarsOnlyWrite(d.type, str(d.settings.outputRoot) ?? 'the output folder', how);
   }
-  switch (d.type) {
-    case 'core:replace-original': {
-      const folder = str(s.recycleFolder);
-      const where = folder ? `the folder ${folder}` : "this library's recycle folder";
-      if (ctx.dependsOnSize) {
-        return `Would replace the original and move it to ${where} if the size gate passes; otherwise keeps it`;
-      }
-      // A real job still running has not written yet: it says when, not where the original goes.
-      if (!ctx.dryRun && !isFinalState(ctx.state))
-        return 'Replaces the original once the result is verified';
-      // A dry run wrote nothing: its write steps say what a real run would do, as its flow does.
-      if (ctx.dryRun) return `Would replace the original and move it to ${where}`;
-      if (!past) return `Replaces the original, which moves to ${where}`;
-      return ctx.replacedTo === 'recycle'
-        ? `Replaced the original, which is now in ${where}`
-        : 'Replaced the original';
-    }
-    case 'core:move-copy': {
-      const mode = str(s.mode) === 'move' ? 'move' : 'copy';
-      const root = str(s.outputRoot) ?? 'the output folder';
-      if (ctx.dependsOnSize) {
-        return `Would ${mode} the result to ${root} if the size gate passes; otherwise keeps the original`;
-      }
-      const verb = ctx.dryRun
-        ? `Would ${mode}`
-        : past
-          ? mode === 'move'
-            ? 'Moved'
-            : 'Copied'
-          : mode === 'move'
-            ? 'Moves'
-            : 'Copies';
-      return `${verb} the result to ${root}`;
-    }
-    case 'core:notify-webhook': {
-      const method = str(s.method) ?? 'POST';
-      // A real run whose request failed says so, as its warning does (the engine words it
-      // "notify <url> failed: <why>" or "notify <url> answered <status>").
-      const sent = past && !ctx.dryRun ? notifyOutcome(problems) : null;
-      if (sent?.failed !== undefined) {
-        return `Didn't send the ${method} request to the webhook: ${sent.failed}`;
-      }
-      if (sent?.status !== undefined) {
-        return `Sent a ${method} request to the webhook, but it answered ${sent.status}`;
-      }
-      return `${ctx.dryRun ? 'Would send' : past ? 'Sent' : 'Sends'} a ${method} request to the webhook`;
-    }
-    default:
-      return reasonSentence(d);
-  }
+  const said = coreFinishSentence(d, ctx, past, problems) ?? reasonSentence(d);
+  return d.took === null ? said : `${said} \u2192 ${d.took}`;
 }
 
 function step(d: Decision, ctx: StepContext, around: Around): Step {
