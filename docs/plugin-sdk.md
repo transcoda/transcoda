@@ -190,6 +190,10 @@ Hooks are best effort and never change a job: `afterReplace` runs after the writ
 
 A data node with one `data:*` output returns that port's value as `value`. With several outputs, `value` must be an object whose keys are the output ids, for example `{ language, title, ids }`: each port gets `value[id]`. A missing key gives `'unknown'` on that port; a `value` that is not an object gives `'unknown'` on every port, and the trace reason gets the suffix ` (expected an object keyed by output id)`.
 
+## What a build hook may change
+
+A plugin build hook may change the model's `container`, `targets` and `streams` (within the limits below). Every other field must come back as the hook got it. In particular a plugin cannot change ffmpeg's global or input options (`globalArgs`, `inputArgs`): those act on the whole ffmpeg run, not just on the output file, so only core nodes set them. The walk fails a node that changes them with `plugin build hooks cannot change ffmpeg's global or input options`, and one that changes or adds any other field with `plugin build hooks can change only the container, the targets and the streams`. Either way nothing is rendered and the original stays as it is.
+
 ## Extra input files in the build model
 
 `BuildModel.extraInputs` lists files ffmpeg reads besides the source (today: subtitle sidecars that core's `core:embed-sidecar-subtitles` found next to the video). A `StreamPlan` with `input ≥ 1` comes from `extraInputs[input - 1]`; its `sourceIndex` is `-input`. A plugin build hook may read both (to look at what was added, or to change such a stream's language or flags), but must not add, remove or change an extra input, or add or re-point a stream's `input`: the walk fails the node with `plugin build hooks cannot change input files` and renders nothing. Both fields are optional, so plugins built against an earlier 1.x SDK stay compatible.
