@@ -62,13 +62,21 @@ export function triggerHeaders(headers: Headers, auth: TriggerAuth | null): Reco
 export interface TriggerFileResult {
   path: string;
   note: string;
-  /** The job's state (`queued`, `already_processed`, `skipped`, …), or `rejected` with no job. */
+  /**
+   * The job's state (`queued`, `already_processed`, `skipped`, …); `rejected` with no job; or
+   * `duplicate` with no job when its `dedupKey` was delivered less than 5 minutes ago.
+   */
   state: string;
   jobId: string | null;
   reason: string | null;
 }
 
 const rejected = (reason: string) => ({ state: 'rejected', jobId: null, reason });
+const DUPLICATE = {
+  state: 'duplicate',
+  jobId: null,
+  reason: 'delivered with the same dedupKey less than 5 minutes ago',
+};
 
 function describe(
   r: Exclude<QueueResult, { kind: 'queued' }>,
@@ -162,10 +170,12 @@ export async function triggerResponse(c: Context, deps: AppDeps): Promise<Respon
 
   const files: TriggerFileResult[] = [];
   for (const f of answer.files) {
-    files.push({ path: f.path, note: f.note, ...(await queueFile(deps, f.path, found.user.id)) });
+    const result = f.duplicate ? DUPLICATE : await queueFile(deps, f.path, found.user.id);
+    files.push({ path: f.path, note: f.note, ...result });
   }
   const refused = files.filter((f) => f.state === 'rejected').length;
-  // Counts only: paths and the body stay out of the log (docs/dev/server-api.md, "Logging").
-  deps.log.info({ msg: 'trigger', ...where, files: files.length, refused });
+  const duplicates = files.filter((f) => f.state === 'duplicate').length;
+  // Counts only: paths, keys and the body stay out of the log (docs/dev/server-api.md, "Logging").
+  deps.log.info({ msg: 'trigger', ...where, files: files.length, refused, duplicates });
   return c.json({ kind: 'files', files });
 }
