@@ -11,6 +11,7 @@ import {
   type GateBranch,
   type SourceDamagedAt,
 } from '../walk/walk.ts';
+import { BranchRun } from './branch-outputs.ts';
 import type { PipelineCore } from './core.ts';
 import { notify, pluginStep } from './steps.ts';
 import {
@@ -171,6 +172,8 @@ async function runNoWriteSteps(
     problems: [],
   };
   let lastRank = -1;
+  /** The outputs the plugin steps with outputs took; a step behind another one is passed over. */
+  const branches = new BranchRun();
   // The first Waiting run put every step on the walk: the ones a stop comes before say so. A node
   // with several actions that started one of them ran, and each node is said once.
   const notRun = (from: number) => {
@@ -185,6 +188,7 @@ async function runNoWriteSteps(
     traceNotRun(core, job, ctl, skipped);
   };
   for (const [i, action] of actions.entries()) {
+    if (!branches.runs(action)) continue;
     // A result that waits sends nothing more once the job is stopped: nothing is decided yet.
     if (side.approval && ctl.signal.aborted) {
       out.push(stoppedBefore(ctl));
@@ -212,6 +216,7 @@ async function runNoWriteSteps(
           out.push(
             `${action.description}: skipped, its phase ${action.phase} is earlier than a phase that already ran`,
           );
+          branches.took(core, job, ctl, owner ?? null, action, null);
           continue;
         }
         lastRank = finishPhaseRank(action.phase);
@@ -221,6 +226,7 @@ async function runNoWriteSteps(
           notRun(i + 1);
           break;
         }
+        branches.took(core, job, ctl, owner ?? null, action, done.port);
       } else {
         out.push(`skipped a ${action.kind} step: nothing can be written behind ${side.where}`);
       }

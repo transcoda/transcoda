@@ -5,8 +5,14 @@ FROM mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791c
 
 # Node (the node_image build context), corepack (the corepack build context: docker/corepack's
 # lockfile, as docker/Dockerfile installs it) and jellyfin-ffmpeg at the version docker/Dockerfile
-# pins; the script passes them.
+# pins; the script passes them. Also the ffmpeg that only scores VMAF (the ffmpeg_vmaf build
+# context: docker/ffmpeg-vmaf), with docker/Dockerfile's pins.
 ARG JELLYFIN_FFMPEG_VERSION
+ARG TARGETARCH
+ARG FFMPEG_VMAF_BRANCH
+ARG FFMPEG_VMAF_AMD64
+ARG FFMPEG_VMAF_ARM64
+COPY --from=ffmpeg_vmaf install.sh /tmp/install-ffmpeg-vmaf.sh
 COPY --from=node_image /usr/local/bin/node /usr/local/bin/node
 COPY --from=node_image /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 COPY --from=corepack package.json package-lock.json /opt/corepack/
@@ -17,7 +23,7 @@ RUN set -eux; \
     ln -sf /opt/corepack/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack; \
     corepack enable; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates curl gnupg rsync; \
+    apt-get install -y --no-install-recommends ca-certificates curl gnupg rsync xz-utils; \
     # Jellyfin's repository key, trusted only when it is the one key with the pinned fingerprint
     # ("Jellyfin Team <team@jellyfin.org>"); keep it the same in docker/Dockerfile and e2e/Dockerfile.
     curl -fsSL https://repo.jellyfin.org/jellyfin_team.gpg.key -o /tmp/jellyfin.asc; \
@@ -31,8 +37,11 @@ RUN set -eux; \
       > /etc/apt/sources.list.d/jellyfin.list; \
     apt-get update; \
     apt-get install -y --no-install-recommends "jellyfin-ffmpeg8=${JELLYFIN_FFMPEG_VERSION%-*}-$codename"; \
-    rm -rf /var/lib/apt/lists/*
+    sh /tmp/install-ffmpeg-vmaf.sh /usr/lib/transcoda/ffmpeg-vmaf "$TARGETARCH" \
+      "$FFMPEG_VMAF_AMD64" "$FFMPEG_VMAF_ARM64" "$FFMPEG_VMAF_BRANCH"; \
+    rm -rf /var/lib/apt/lists/* /tmp/install-ffmpeg-vmaf.sh
 ENV PATH="/usr/lib/jellyfin-ffmpeg:${PATH}" \
+    TRANSCODA_VMAF_FFMPEG_PATH=/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg \
     TRANSCODA_E2E_CONTAINER=1 \
     TRANSCODA_FIXTURE_FONT=/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf
 # Runs as the calling user (the script passes -u): the copy, the store and corepack's cache are open.

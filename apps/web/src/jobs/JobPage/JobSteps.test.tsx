@@ -31,6 +31,8 @@ const d = (over: Partial<Decision> & Pick<Decision, 'key' | 'nodeId' | 'title'>)
   port: 'file',
   untaken: false,
   waited: false,
+  took: null,
+  skippedBy: null,
   branch: null,
   ...over,
 });

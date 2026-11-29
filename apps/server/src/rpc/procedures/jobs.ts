@@ -227,19 +227,33 @@ export const queueFilesPreview = os.jobs.queueFilesPreview
   });
 
 export const list = os.jobs.list.use(requireScope('read')).handler(({ context, input }) => {
-  const { jobs, counts, problemCount, dependsOnSizeCount, awaitingApprovalCount } =
-    context.deps.engine.listJobs({
-      limit: input.limit,
-      ...(input.runId !== undefined ? { runId: input.runId } : {}),
-      ...(input.libraryId !== undefined ? { libraryId: input.libraryId } : {}),
-      ...(input.state !== undefined ? { states: [input.state].flat() } : {}),
-      ...(input.before !== undefined ? { before: input.before } : {}),
-      ...(input.problems === true ? { problems: true as const } : {}),
-      ...(input.dependsOnSize === true ? { dependsOnSize: true as const } : {}),
-      ...(input.awaitingApproval === true ? { awaitingApproval: true as const } : {}),
-      ...(input.dryRun !== undefined ? { dryRun: input.dryRun } : {}),
-    });
-  return { jobs: jobs.map(toJob), counts, problemCount, dependsOnSizeCount, awaitingApprovalCount };
+  const {
+    jobs,
+    counts,
+    problemCount,
+    dependsOnSizeCount,
+    awaitingApprovalCount,
+    sidecarsOnlyCount,
+  } = context.deps.engine.listJobs({
+    limit: input.limit,
+    ...(input.runId !== undefined ? { runId: input.runId } : {}),
+    ...(input.libraryId !== undefined ? { libraryId: input.libraryId } : {}),
+    ...(input.state !== undefined ? { states: [input.state].flat() } : {}),
+    ...(input.before !== undefined ? { before: input.before } : {}),
+    ...(input.problems === true ? { problems: true as const } : {}),
+    ...(input.dependsOnSize === true ? { dependsOnSize: true as const } : {}),
+    ...(input.awaitingApproval === true ? { awaitingApproval: true as const } : {}),
+    ...(input.dryRun !== undefined ? { dryRun: input.dryRun } : {}),
+    ...(input.sidecarsOnly !== undefined ? { sidecarsOnly: input.sidecarsOnly } : {}),
+  });
+  return {
+    jobs: jobs.map(toJob),
+    counts,
+    problemCount,
+    dependsOnSizeCount,
+    awaitingApprovalCount,
+    sidecarsOnlyCount,
+  };
 });
 
 export const stats = os.jobs.stats

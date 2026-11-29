@@ -42,6 +42,9 @@ const handTexts = (file: string) => `hand text ${file}\n`;
 const fakeDockerfile = [
   'ARG NODE_IMAGE=node:26.13-bookworm-slim',
   'ARG JELLYFIN_FFMPEG_VERSION=8.1.3-1-bookworm',
+  'ARG FFMPEG_VMAF_BRANCH=8.1',
+  `ARG FFMPEG_VMAF_AMD64=autobuild-2026-10-31-12-59@sha256:${'a'.repeat(64)}`,
+  `ARG FFMPEG_VMAF_ARM64=autobuild-2026-10-31-12-59@sha256:${'b'.repeat(64)}`,
 ].join('\n');
 
 const fixtureEntries = (): Entry[] => [
@@ -168,8 +171,16 @@ it('imageEntries reads both ARGs from the real Dockerfile', () => {
   expect(ffmpeg?.licence).toBe('GPL-3.0-or-later');
   expect(ffmpeg?.text ?? '').toMatch(/github\.com\/jellyfin\/jellyfin-ffmpeg at tag v\d[\w.-]*\./);
   expect(ffmpeg?.text ?? '').toMatch(/hand text GPL-3\.0\.txt/);
+  const vmaf = entries.find((e) => e.name === 'FFmpeg for VMAF scoring');
+  const vmafTag = realDockerfile.match(/^ARG FFMPEG_VMAF_AMD64=(autobuild-[\d-]+)@/m)?.[1];
+  expect(vmafTag).toBeTruthy();
+  expect(vmaf?.version).toBe(`8.1 ${vmafTag}`);
+  expect(vmaf?.licence).toBe('GPL-3.0-or-later');
+  expect(vmaf?.text ?? '').toContain(`BtbN/FFmpeg-Builds/releases/tag/${vmafTag}`);
+  expect(vmaf?.text ?? '').toMatch(/complete corresponding\nsource/);
   expect(entries.map((e) => [e.name, e.origin])).toEqual([
     ['jellyfin-ffmpeg', 'image'],
+    ['FFmpeg for VMAF scoring', 'image'],
     ['Node.js', 'image'],
     [
       `Debian ${realDockerfile.match(/^ARG NODE_IMAGE=node:[\d.]+-([a-z]+)/m)?.[1]} base packages`,
@@ -186,6 +197,19 @@ it('imageEntries fails loudly when an ARG is renamed', () => {
   expect(() =>
     imageEntries(realDockerfile.replace('ARG NODE_IMAGE', 'ARG BASE_IMAGE'), handTexts),
   ).toThrow(/ARG NODE_IMAGE not found/);
+});
+
+it('imageEntries refuses VMAF ffmpeg pins that are malformed or name two releases', () => {
+  const pin = (tag: string) => `${tag}@sha256:${'c'.repeat(64)}`;
+  const withArm = (value: string) =>
+    fakeDockerfile.replace(/^ARG FFMPEG_VMAF_ARM64=.*$/m, `ARG FFMPEG_VMAF_ARM64=${value}`);
+  expect(() => imageEntries(withArm(pin('autobuild-2026-09-30-13-08')), handTexts)).toThrow(
+    /name two releases/,
+  );
+  expect(() => imageEntries(withArm('autobuild-2026-10-31-12-59'), handTexts)).toThrow(
+    /is not <tag>@sha256:<hex>/,
+  );
+  expect(() => imageEntries(withArm(pin('autobuild-2026-10-31-12-59')), handTexts)).not.toThrow();
 });
 
 it('problems names a package without text and a licence outside the list; image entries are exempt', () => {

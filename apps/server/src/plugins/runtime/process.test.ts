@@ -88,6 +88,18 @@ describe('PluginProcess.start', () => {
     expect(Object.keys(opts?.env ?? {}).sort()).toEqual([...HOST_ENV_KEYS].sort());
   });
 
+  it('never passes another variable of the server environment to the host', async () => {
+    vi.stubEnv('TRANSCODA_TEST_STRAY', 'secret');
+    vi.stubEnv('UV_USE_IO_URING', '0');
+    try {
+      const { proc, children } = setup();
+      await proc.start(init);
+      expect(Object.keys(children[0]?.opts.env ?? {}).sort()).toEqual([...HOST_ENV_KEYS].sort());
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('passes the isolation (null by default) through to fork', async () => {
     const plain = setup();
     await plain.proc.start(init);

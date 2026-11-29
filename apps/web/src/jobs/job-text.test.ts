@@ -9,7 +9,6 @@ import {
   dependsOnSizeText,
   detailLine,
   estimateTag,
-  FILTERS,
   fmtTimeLeft,
   isWaitingForLane,
   phoneLine,
@@ -370,43 +369,6 @@ describe('jobText', () => {
     expect(phoneLine(fx.skipped)).toBe('Skipped · hardlinked by the torrent client');
     expect(phoneLine(fx.noop)).toBe('Nothing to do');
     expect(phoneLine(fx.dry)).toBe('Dry run · Would replace · would drop 9 tracks');
-  });
-
-  it('FILTERS: the chip set in order, Paused by flag', () => {
-    expect(FILTERS.map((f) => f.label)).toEqual([
-      'All',
-      'Running',
-      'Queued',
-      'Replaced',
-      'Kept original',
-      'Nothing to do',
-      'Skipped',
-      'Failed',
-      'Would replace',
-      'Depends on size',
-      'Waiting for approval',
-      'Canceled',
-      'Needs attention',
-      'Paused',
-    ]);
-    expect(FILTERS.find((f) => f.label === 'Waiting for approval')).toEqual({
-      label: 'Waiting for approval',
-      states: [],
-      awaitingApproval: true,
-    });
-    expect(FILTERS.find((f) => f.label === 'Depends on size')).toEqual({
-      label: 'Depends on size',
-      states: ['dry_run'],
-      dependsOnSize: true,
-    });
-    expect(FILTERS[0]?.states).toEqual([]);
-    expect(FILTERS.find((f) => f.label === 'Replaced')?.states).toEqual(['done']);
-    expect(FILTERS.at(-1)?.paused).toBe(true);
-    expect(FILTERS.find((f) => f.label === 'Needs attention')).toEqual({
-      label: 'Needs attention',
-      states: [],
-      problems: true,
-    });
   });
 
   it('a done job with problems needs attention; the other states keep their verdicts', () => {

@@ -24,20 +24,20 @@ export type HealthOutput = z.infer<typeof HealthOutputSchema>;
 
 /**
  * A GPU found at startup; `id` is how the encoding-device setting names it (`nvidia:<index>`,
- * `intel:<pci address>`).
+ * `intel:<pci address>`, `amd:<pci address>`).
  */
 export const GpuSchema = z.object({
   id: z.string(),
-  vendor: z.enum(['nvidia', 'intel']),
+  vendor: z.enum(['nvidia', 'intel', 'amd']),
   /**
    * NVIDIA: nvidia-smi's index; ffmpeg runs with CUDA_DEVICE_ORDER=PCI_BUS_ID, so CUDA uses the
-   * same. Intel: the ordinal among Intel GPUs, display only (never an id).
+   * same. Intel and AMD: the ordinal among that vendor's GPUs, display only (never an id).
    */
   index: z.number().int().nonnegative(),
   name: z.string(),
-  /** Intel only, e.g. `/dev/dri/renderD128`. */
+  /** Intel and AMD only, e.g. `/dev/dri/renderD128`. */
   renderNode: z.string().optional(),
-  /** Intel only, e.g. `0000:07:00.0`. */
+  /** Intel and AMD only, e.g. `0000:07:00.0`. */
   pci: z.string().optional(),
 });
 export type Gpu = z.infer<typeof GpuSchema>;
@@ -109,6 +109,22 @@ export const StatusOutputSchema = z.object({
 });
 export type StatusOutput = z.infer<typeof StatusOutputSchema>;
 
+/**
+ * The ffmpeg run only to score VMAF (TRANSCODA_VMAF_FFMPEG_PATH; the image bundles one with
+ * libvmaf): usable, with its version and the built-in VMAF models it loaded, or why not.
+ */
+export const VmafCapabilitySchema = z.discriminatedUnion('available', [
+  z.object({
+    available: z.literal(true),
+    path: z.string(),
+    version: z.string(),
+    /** The built-in models that loaded (`vmaf_v0.6.1`, `vmaf_4k_v0.6.1`). */
+    models: z.array(z.string()),
+  }),
+  z.object({ available: z.literal(false), path: z.string(), error: z.string() }),
+]);
+export type VmafCapability = z.infer<typeof VmafCapabilitySchema>;
+
 const ffmpegAvailable = z.object({
   available: z.literal(true),
   path: z.string(),
@@ -118,11 +134,14 @@ const ffmpegAvailable = z.object({
   filters: z.array(z.string()),
   /** Absent from probes made before GPU detection (and in tests): none detected. */
   gpus: z.array(GpuSchema).optional(),
+  /** Absent from probes made without the VMAF probe (tests): VMAF unavailable. */
+  vmaf: VmafCapabilitySchema.optional(),
 });
 const ffmpegUnavailable = z.object({
   available: z.literal(false),
   path: z.string(),
   error: z.string(),
+  vmaf: VmafCapabilitySchema.optional(),
 });
 
 /** The startup ffmpeg probe, as the server keeps it. */

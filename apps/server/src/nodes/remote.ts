@@ -54,13 +54,21 @@ export function isRemoteDefinition(def: AnyNodeDefinition): def is RemoteNodeDef
 /** The longest message a plugin `run` may answer with (it is shown on the job page). */
 export const MAX_RUN_MESSAGE = 2000;
 
+/** The output a plugin `run` names (SDK 1.6.0); whether the node has it, the pipeline checks. */
+const RunOutputSchema = z.string().min(1).max(200).optional();
+
 /** What a plugin `run` must answer (`FinishRunResult`). */
 const FinishRunResultSchema = z.discriminatedUnion('ok', [
-  z.object({ ok: z.literal(true), message: z.string().max(MAX_RUN_MESSAGE) }),
+  z.object({
+    ok: z.literal(true),
+    message: z.string().max(MAX_RUN_MESSAGE),
+    output: RunOutputSchema,
+  }),
   z.object({
     ok: z.literal(false),
     message: z.string().max(MAX_RUN_MESSAGE),
     retryable: z.boolean().optional(),
+    output: RunOutputSchema,
   }),
 ]);
 

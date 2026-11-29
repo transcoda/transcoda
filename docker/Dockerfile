@@ -53,7 +53,24 @@ RUN pnpm deploy --prod --filter @transcoda/server /deploy \
  && find prebuilds -type f ! -name "linux-$(node -p process.arch).node" -delete \
  && node -e "new (require('/deploy/node_modules/better-sqlite3'))(':memory:').prepare('select 1').get()"
 
-# 3. Runtime image.
+# 3. The ffmpeg Transcoda runs only to score VMAF (jellyfin-ffmpeg has no libvmaf and stays the
+#    encoder): docker/ffmpeg-vmaf/install.sh, downloaded on the build host for the target
+#    architecture. Each pin is a BtbN/FFmpeg-Builds month-end release tag and the SHA-256 of that
+#    architecture's archive; FFMPEG_VMAF_BRANCH is jellyfin-ffmpeg's major.minor and moves with it
+#    by hand. Renovate updates tag and checksum together (renovate.json, "ffmpeg for VMAF").
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS ffmpeg-vmaf
+ARG TARGETARCH
+ARG FFMPEG_VMAF_BRANCH=8.1
+ARG FFMPEG_VMAF_AMD64=autobuild-2026-10-31-12-59@sha256:41e9c565594c390622cf968d82fa4135d9e9a11d06c1515644288cbc844e3380
+ARG FFMPEG_VMAF_ARM64=autobuild-2026-10-31-12-59@sha256:a08c0ee6e1c4e02139344b303002dcc7c37cf125d639f1fbd15dabee40fcb525
+COPY docker/ffmpeg-vmaf/install.sh /tmp/install-ffmpeg-vmaf.sh
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl xz-utils; \
+    sh /tmp/install-ffmpeg-vmaf.sh /out "$TARGETARCH" "$FFMPEG_VMAF_AMD64" "$FFMPEG_VMAF_ARM64" \
+      "$FFMPEG_VMAF_BRANCH"
+
+# 4. Runtime image.
 FROM ${NODE_IMAGE} AS runtime
 ARG JELLYFIN_FFMPEG_VERSION=8.1.3-2-bookworm
 LABEL org.opencontainers.image.title="Transcoda" \
@@ -94,6 +111,10 @@ COPY --from=build /src/apps/server/dist/fixtures/denial-0.1.0.js /app/server/fix
 COPY --from=build /src/apps/web/dist /app/web
 COPY --from=build /src/apps/server/third-party.json /src/apps/server/THIRD_PARTY_NOTICES.txt /app/
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/transcoda-entrypoint
+COPY --from=ffmpeg-vmaf /out /usr/lib/transcoda/ffmpeg-vmaf
+# The scoring ffmpeg must run here and have libvmaf; the server reports VMAF unavailable otherwise,
+# but an image that ships without it is a broken build.
+RUN /usr/lib/transcoda/ffmpeg-vmaf/ffmpeg -hide_banner -filters | grep -q ' libvmaf '
 
 # Optional build id (for example `--build-arg TRANSCODA_BUILD_ID=$(git rev-parse --short HEAD)`);
 # a new one makes the server back up its database at start. Empty: it hashes /app/server/main.js.
@@ -103,6 +124,7 @@ ENV TRANSCODA_BUILD_ID=${TRANSCODA_BUILD_ID} \
     TRANSCODA_TRANSCODE_DIR=/transcode \
     TRANSCODA_WEB_DIR=/app/web \
     TRANSCODA_FFMPEG_PATH=/usr/lib/jellyfin-ffmpeg/ffmpeg \
+    TRANSCODA_VMAF_FFMPEG_PATH=/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg \
     NODE_ENV=production \
     PUID=1000 \
     PGID=1000 \

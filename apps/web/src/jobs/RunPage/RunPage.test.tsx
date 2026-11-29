@@ -43,6 +43,7 @@ const zero = {
   beforeBytes: 0,
   afterBytes: 0,
   dependsOnSize: 0,
+  sidecarsOnly: 0,
 };
 
 function file(

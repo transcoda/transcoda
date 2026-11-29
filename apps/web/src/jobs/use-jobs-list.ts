@@ -1,7 +1,7 @@
 // The live job list: one `jobs.list` page from the top (active jobs first), patched in place by
 // `job.changed` events and reloaded (coalesced, ≤ 1/s) when an event means the page or its counts
 // are out of date. Reconnects and `resync` reload too (useRefetchOn).
-import type { EngineEvent, JobsListInput } from '@transcoda/contract';
+import type { EngineEvent, JobsListInput, JobsListOutput } from '@transcoda/contract';
 import { JOBS_LIST_MAX } from '@transcoda/contract';
 import { ACTIVE_JOB_STATES, isFinalState, type JobState } from '@transcoda/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -21,6 +21,11 @@ export interface JobsFilter {
   dependsOnSize?: boolean;
   /** true: only jobs whose result an Approval step holds for a person. */
   awaitingApproval?: boolean;
+  /**
+   * true: only jobs that wrote (or would write) subtitle files alone; false: every job but those;
+   * null/absent: both.
+   */
+  sidecarsOnly?: boolean | null;
   /** A scope like the library: true only dry runs, false only real runs, null/absent both. */
   dryRun?: boolean | null;
 }
@@ -63,6 +68,7 @@ interface ListState {
   problemCount: number | null;
   dependsOnSizeCount: number | null;
   awaitingApprovalCount: number | null;
+  sidecarsOnlyCount: JobsListOutput['sidecarsOnlyCount'] | null;
   loading: boolean;
   error: unknown;
 }
@@ -94,6 +100,7 @@ export function useJobsList(filter: JobsFilter): {
   problemCount: number | null;
   dependsOnSizeCount: number | null;
   awaitingApprovalCount: number | null;
+  sidecarsOnlyCount: JobsListOutput['sidecarsOnlyCount'] | null;
   pausedCount: number;
   loading: boolean;
   error: unknown;
@@ -104,7 +111,8 @@ export function useJobsList(filter: JobsFilter): {
   const depends = filter.dependsOnSize === true;
   const approval = filter.awaitingApproval === true;
   const dryRun = filter.dryRun ?? null;
-  const key = `${libraryId ?? ''}|${states?.join(',') ?? '*'}|${problems ? 'p' : ''}|${depends ? 'd' : ''}|${approval ? 'a' : ''}|${dryRun ?? ''}`;
+  const sidecars = filter.sidecarsOnly ?? null;
+  const key = `${libraryId ?? ''}|${states?.join(',') ?? '*'}|${problems ? 'p' : ''}|${depends ? 'd' : ''}|${approval ? 'a' : ''}|${dryRun ?? ''}|${sidecars ?? ''}`;
   const [state, setState] = useState<ListState>({
     jobs: [],
     active: null,
@@ -113,6 +121,7 @@ export function useJobsList(filter: JobsFilter): {
     problemCount: null,
     dependsOnSizeCount: null,
     awaitingApprovalCount: null,
+    sidecarsOnlyCount: null,
     loading: true,
     error: null,
   });
@@ -134,6 +143,7 @@ export function useJobsList(filter: JobsFilter): {
       ...(problems ? { problems: true } : {}),
       ...(depends ? { dependsOnSize: true } : {}),
       ...(approval ? { awaitingApproval: true } : {}),
+      ...(sidecars !== null ? { sidecarsOnly: sidecars } : {}),
     };
     try {
       const [page, active] = await Promise.all([
@@ -151,6 +161,7 @@ export function useJobsList(filter: JobsFilter): {
         problemCount: page.problemCount,
         dependsOnSizeCount: page.dependsOnSizeCount ?? null,
         awaitingApprovalCount: page.awaitingApprovalCount ?? null,
+        sidecarsOnlyCount: page.sidecarsOnlyCount ?? null,
         loading: false,
         error: null,
       });
@@ -224,6 +235,7 @@ export function useJobsList(filter: JobsFilter): {
     problemCount: state.problemCount,
     dependsOnSizeCount: state.dependsOnSizeCount,
     awaitingApprovalCount: state.awaitingApprovalCount,
+    sidecarsOnlyCount: state.sidecarsOnlyCount,
     pausedCount: pausedFrom.filter((j) => j.paused).length,
     loading: state.loading,
     error: state.error,

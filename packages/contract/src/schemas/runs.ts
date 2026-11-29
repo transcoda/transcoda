@@ -23,6 +23,8 @@ const int = z.number().int();
 /**
  * Per outcome (plus `queued` and `in_progress`); `total` is their sum. `dependsOnSize` is the part of `dry_run`
  * whose size gate decides after encoding (plan-only dry runs), not an outcome of its own.
+ * `sidecarsOnly` is the part of `done` and `dry_run` that wrote (or would write) subtitle files alone
+ * and kept the video as it is; `beforeBytes` and `afterBytes` (over `done`) leave these out.
  */
 export const RunCountsSchema = z.object({
   ...Object.fromEntries(RUN_OUTCOME_KEYS.map((k) => [k, int])),
@@ -30,8 +32,14 @@ export const RunCountsSchema = z.object({
   beforeBytes: int,
   afterBytes: int,
   dependsOnSize: int,
+  sidecarsOnly: int,
 } as Record<
-  (typeof RUN_OUTCOME_KEYS)[number] | 'total' | 'beforeBytes' | 'afterBytes' | 'dependsOnSize',
+  | (typeof RUN_OUTCOME_KEYS)[number]
+  | 'total'
+  | 'beforeBytes'
+  | 'afterBytes'
+  | 'dependsOnSize'
+  | 'sidecarsOnly',
   typeof int
 >);
 
