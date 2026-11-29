@@ -377,7 +377,7 @@ jobs:
           code="${PIPESTATUS[0]}"
           echo "first output line: $(head -n 1 sandbox.log)"
           [ "$code" -eq 0 ] || exit "$code"
-          tail -n 1 sandbox.log | jq -e '.ok and .probes == 19 and .isolation.uid == 65001 and .isolation.capEff == "0000000000000000" and .isolation.capPrm == "0000000000000000" and .isolation.capAmb == "0000000000000000" and .isolation.noNewPrivs == 1'
+          tail -n 1 sandbox.log | jq -e '.ok and .probes == 27 and .isolation.uid == 65001 and .isolation.capEff == "0000000000000000" and .isolation.capPrm == "0000000000000000" and .isolation.capAmb == "0000000000000000" and .isolation.noNewPrivs == 1'
 
   # The compose file as shipped, against the image that was just built: the server keeps three
   # capabilities, plugin hosts and server children none, /config is unreadable for the plugin user.
