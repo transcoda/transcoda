@@ -226,6 +226,9 @@ export const NETWORK_NOTE =
   "Transcoda's HTTP client lets this plugin reach only what is listed here, and the sandbox refuses connections the plugin opens on its own.";
 export const NETWORK_NONE = 'Nothing: it makes no network requests through Transcoda';
 export const NETWORK_UNLISTED = 'Not listed: this build predates host lists.';
+/** A catalog entry without a list: built before host lists, or a custom catalog that leaves it out. */
+export const NETWORK_UNLISTED_CATALOG =
+  "Not listed: the catalog doesn't say which hosts this build connects to.";
 
 /** "Test failed 2 min ago: connection refused" (the plugin's own message, never a secret). */
 export function testSentence(
