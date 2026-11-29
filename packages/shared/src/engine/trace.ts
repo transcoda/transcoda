@@ -111,3 +111,10 @@ export type NodeProblem = z.infer<typeof NodeProblemSchema>;
 
 /** A trace reason that says the job was canceled while the node ran (`canceled: …`). */
 export const TRACE_CANCELED = 'canceled:';
+
+/**
+ * A trace reason that says a step on the job's walk never started: the job stopped before it
+ * (`not run: …`). The engine writes it for the steps behind an Approval's Waiting that a cancel
+ * came before, since it puts them all on the walk before the first one runs.
+ */
+export const TRACE_NOT_RUN = 'not run:';

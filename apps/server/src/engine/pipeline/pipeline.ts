@@ -33,6 +33,13 @@ import { coverFailure, coverTimeoutMs, encode } from './encode.ts';
 import { measureLoudness } from './loudness.ts';
 import { moveCopy, recycleSidecarsAfterReplace, replace } from './output.ts';
 import { runPrepare } from './prepare.ts';
+import {
+  dropBeforeReplace,
+  extractSidecars,
+  installAfterReplace,
+  stageBeforeReplace,
+  writeAfterMoveCopy,
+} from './sidecars.ts';
 import { afterReplace, finishWritten, notify, pluginStep } from './steps.ts';
 import {
   recordElseBranch,
@@ -326,6 +333,11 @@ export class Pipeline implements JobExecutor {
       }
     }
 
+    // Subtitle files to write next to the video are extracted from the source now; the write
+    // step puts them in place.
+    const unextracted = await extractSidecars(this.core, ctl, p);
+    if (unextracted !== null) return unextracted;
+
     // Two-pass loudness normalization measures its tracks first, and renders the argv again.
     const unmeasured = await measureLoudness(this.core, job, ctl, p);
     if (unmeasured !== null) return unmeasured;
@@ -460,7 +472,12 @@ export class Pipeline implements JobExecutor {
           if (answer.kind === 'end') return answer.end;
           job = answer.job;
         } else if (action.kind === 'replace') {
+          // Subtitle files are copied beside the original first: a copy that fails writes nothing.
+          const staging = wrote() ? { staged: [] } : await stageBeforeReplace(this.core, job, p);
+          if ('end' in staging) return staging.end;
+          const { staged } = staging;
           const r = await replace(this.core, job, ctl, p, action.recycleFolder);
+          if (r.kind !== 'done') await dropBeforeReplace(this.core, staged);
           if (r.kind === 'requeue') {
             if (!wrote()) return r;
             failure = final('source_changed', 'file changed during processing');
@@ -476,12 +493,18 @@ export class Pipeline implements JobExecutor {
             markWritten();
             for (const text of await recycleSidecarsAfterReplace(this.core, job, p, r))
               problem(text);
+            for (const text of await installAfterReplace(this.core, job, p, staged, r))
+              problem(text);
             await afterReplace(this.core, job, ctl, p, state);
           }
         } else if (action.kind === 'move-copy') {
           failure = await moveCopy(this.core, job, ctl, p, action, state);
           if (failure === null) {
             markWritten();
+            if (state.dest !== null) {
+              for (const text of await writeAfterMoveCopy(this.core, job, p, state.dest))
+                problem(text);
+            }
             await afterReplace(this.core, job, ctl, p, state);
           }
         } else if (action.kind === 'notify') {

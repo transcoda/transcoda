@@ -271,6 +271,7 @@ export function EditorHeader({
   onUndo,
   onRedo,
   onTry,
+  tryPinned = false,
   tryBlockedReason,
   onRun,
   runBlockedReason,
@@ -306,6 +307,8 @@ export function EditorHeader({
   onRedo?(): void;
   /** "Dry run on a file" (Task 24; reads "Save, then try" while dirty); absent: disabled. */
   onTry?: (() => void) | undefined;
+  /** A past job's file is pinned: the button reads "Dry run again" and runs on it at once. */
+  tryPinned?: boolean;
   /** Why it cannot be tried here: the disabled button's tooltip. */
   tryBlockedReason?: string | undefined;
   /** "Run on a file": a real run of the active version (workflows only); absent: disabled. */
@@ -366,7 +369,7 @@ export function EditorHeader({
             ]
           : []),
         {
-          label: tryLabel(dirty),
+          label: tryLabel(dirty, tryPinned),
           onSelect: saving ? undefined : onTry,
           blockedReason: tryBlockedReason,
         },
@@ -476,7 +479,7 @@ export function EditorHeader({
             onClick={() => onTry?.()}
           >
             <Icon name="eye" size={15} />
-            {tryLabel(dirty)}
+            {tryLabel(dirty, tryPinned)}
           </button>
         )}
         {!compact && tryReason ? (

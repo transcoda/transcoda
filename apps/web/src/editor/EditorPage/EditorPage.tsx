@@ -45,6 +45,8 @@ import { IssuesPanel, subjectOf } from '../ui/IssuesPanel.tsx';
 import { LeaveDialog } from '../ui/LeaveDialog.tsx';
 import { NodeSearch } from '../ui/NodeSearch.tsx';
 import { Palette } from '../ui/Palette.tsx';
+import { PinnedFileBanner } from '../ui/PinnedFileBanner.tsx';
+import { PinnedJobContext, withJob } from '../ui/pinned-job.ts';
 import { useEditorKeys } from '../ui/use-editor-keys.ts';
 import { useLeaveGuard } from '../ui/use-leave-guard.ts';
 import { useValidation } from '../ui/use-validation.ts';
@@ -54,6 +56,7 @@ import { LoadFailed } from './LoadFailed.tsx';
 import { hiddenUrlText, loadedAction, useEditorSave } from './use-editor-save.ts';
 import { useEditorSelection } from './use-editor-selection.ts';
 import { type SearchState, usePaletteAdd } from './use-palette-add.ts';
+import { usePinnedJob } from './use-pinned-job.ts';
 
 function versionParam(search: string): number | undefined {
   const raw = new URLSearchParams(search).get('version');
@@ -110,6 +113,9 @@ function Editor({
   const canvasRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const paletteFocused = useRef(false);
+  // `?job=<id>` ("Open in editor" on a past job): dry runs here use that job's file.
+  const { pinned, retry: retryPin, unpin } = usePinnedJob();
+  const jobId = pinned?.jobId ?? null;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: loadTick is the reload trigger.
   useEffect(() => {
@@ -222,7 +228,7 @@ function Editor({
     leaveError,
     setLeaveError,
     cancelLeaveRef,
-  } = useEditorSave({ id, latest, alive, dispatch, setHiddenUrl });
+  } = useEditorSave({ id, latest, alive, dispatch, setHiddenUrl, jobId });
 
   async function rename(name: string) {
     const [error, data] = await safe(api.workflows.rename({ id, name }));
@@ -271,9 +277,14 @@ function Editor({
         : undefined;
   const canTry = ready && tryBlockedReason === undefined;
   usePageTitle(ready ? state.workflow.name : 'Workflow');
+  // A sub-workflow never dry runs alone: its pin banner points back to the workflow instead.
+  const pinnedFile =
+    pinned?.status === 'ok' && ready && state.workflow.kind === 'workflow'
+      ? { path: pinned.job.filePath, name: pinned.job.fileName }
+      : null;
   const tryOnFile = useTryOnFile(
     { id, name: ready ? state.workflow.name : '', ...(version !== undefined ? { version } : {}) },
-    { dirty: ready && state.dirty, save: saveForTry },
+    { dirty: ready && state.dirty, save: saveForTry, pinned: pinnedFile },
   );
   const openTry = tryOnFile.open;
   // "Run on a file": a real run of the active version, whatever the draft or the version shown.
@@ -461,7 +472,8 @@ function Editor({
             canRedo={editable && state.history.future.length > 0}
             onUndo={undo}
             onRedo={redo}
-            onTry={canTry ? () => openTry() : undefined}
+            onTry={canTry && !tryOnFile.running ? () => openTry() : undefined}
+            tryPinned={pinnedFile !== null}
             tryBlockedReason={tryBlockedReason}
             onRun={ready && runBlockedReason === undefined ? runOnFile.open : undefined}
             runBlockedReason={runBlockedReason}
@@ -493,7 +505,7 @@ function Editor({
                   <PastVersionBanner
                     viewing={state.savedVersion}
                     current={state.workflow.currentVersion}
-                    editHref={`/workflows/${id}`}
+                    editHref={withJob(`/workflows/${id}`, jobId)}
                     restoring={restoring}
                     onRestore={() => void restore(state.workflow.currentVersion)}
                     viewingActive={state.workflow.active?.version === state.savedVersion}
@@ -508,6 +520,18 @@ function Editor({
                           }
                         : null
                     }
+                  />
+                )}
+                {pinned && (
+                  <PinnedFileBanner
+                    pinned={pinned}
+                    workflow={state.workflow}
+                    shown={state.savedVersion}
+                    past={version !== undefined}
+                    pinError={tryOnFile.pinError}
+                    onChoose={() => tryOnFile.choose()}
+                    onRetry={retryPin}
+                    onUnpin={unpin}
                   />
                 )}
                 {hiddenUrl !== null && (
@@ -687,7 +711,7 @@ function Editor({
             onReload={() => {
               // A restore's "reload" is the current version itself: the plain editor route. Raw
               // navigate: a restore conflict comes from a read-only past version, never a dirty draft.
-              if (conflict?.for.kind === 'restore') navigate(`/workflows/${id}`);
+              if (conflict?.for.kind === 'restore') navigate(withJob(`/workflows/${id}`, jobId));
               else void reloadLatest();
             }}
             onSaveOver={() => {
@@ -716,17 +740,22 @@ const EMPTY_GRAPH: WorkflowGraph = {
 
 /**
  * "/workflows/:id" (+ `?version=N`: that version read-only, with "Restore as new version";
- * + `?focus=palette` focuses the palette search).
+ * + `?focus=palette` focuses the palette search; + `?job=<id>`: that past job's file is pinned,
+ * every dry run goes to it).
  */
 export function EditorPage() {
   const { id = '' } = useParams<{ id: string }>();
   const search = useSearch();
   const version = versionParam(search);
-  const focusPalette = new URLSearchParams(search).get('focus') === 'palette';
+  const params = new URLSearchParams(search);
+  const focusPalette = params.get('focus') === 'palette';
   return (
     // A new workflow or version starts from a fresh editor and viewport.
     <ReactFlowProvider key={`${id}@${version ?? 'current'}`}>
-      <Editor id={id} version={version} focusPalette={focusPalette} />
+      {/* The editor's links to other versions and sub-workflows keep a pinned file. */}
+      <PinnedJobContext.Provider value={params.get('job') || null}>
+        <Editor id={id} version={version} focusPalette={focusPalette} />
+      </PinnedJobContext.Provider>
     </ReactFlowProvider>
   );
 }

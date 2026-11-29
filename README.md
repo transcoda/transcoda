@@ -28,7 +28,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 ## Features
 
 - **Workflows you can see.** Drag nodes onto a canvas and wire them up: conditions ("is it HEVC?", "has a German audio track?", "already been through this workflow?"), actions (encode, keep languages, set default tracks, reorder, remux) and finish steps. Notes on the canvas explain what a workflow does, and shared values let one list of languages feed every node that needs it.
-- **Try before anything changes.** A dry run on one file encodes it for real, verifies it and measures the saving, but writes nothing to your library. Play or download the result from the job page. When it looks right, activate that version of the workflow; saving never changes what runs.
+- **Try before anything changes.** A dry run on one file encodes it for real, verifies it and measures the saving, but writes nothing to your library. Play or download the result from the job page. When a file went the wrong way, open its job in the editor: the file stays pinned, so you change the workflow and dry run that same file again. When it looks right, activate that version of the workflow; saving never changes what runs.
 - **Safe by default.** Every file is rewritten at most once. The result is checked (duration, streams, a decode test) before it replaces the original, the original goes to a recycle folder, and a crash halfway through never leaves a broken file behind. Add an Approval step and nothing is replaced until you approve the result on the job page.
 - **Uses your GPU.** NVIDIA (NVENC) and Intel (Quick Sync) encoders are detected and used automatically, with a software fallback if a hardware encode fails.
 - **Smaller pictures, cleaned up.** Encode video can scale 4K down to 1080p (never up), deinterlace interlaced video and crop black bars, found on its own or set by hand ([details](docs/encode-video.md)).
@@ -59,7 +59,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 | Runs on | Docker | Docker, Windows, macOS, Linux | Docker, pip, Windows, macOS | Docker, Windows, macOS, Linux |
 | Licence · price | GPL-3.0 · free, everything included | closed · free, Pro from $49.99/yr | GPL-3.0 · free, supporter tier | closed · free, from $59.99/yr |
 
-All four watch folders, run in set hours, keep the original when the result isn't smaller enough, and work with Sonarr and Radarr. Also planned: image subtitles to text and subtitle extraction ([#234](https://github.com/transcoda/transcoda/issues/234)).
+All four watch folders, run in set hours, keep the original when the result isn't smaller enough, and work with Sonarr and Radarr. Also planned: image subtitles to text ([#345](https://github.com/transcoda/transcoda/issues/345)).
 
 <sub>Checked 28 Nov 2026 against Tdarr 3.10, Unmanic 0.4.1 and FileFlows 26.11; sources for every cell in [docs/comparison.md](docs/comparison.md). Something wrong or out of date? [Open an issue](https://github.com/transcoda/transcoda/issues/new/choose).</sub>
 

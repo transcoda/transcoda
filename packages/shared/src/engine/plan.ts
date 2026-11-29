@@ -20,8 +20,9 @@ export const JobPlanSchema = z.object({
     }),
   ),
   /**
-   * Subtitle files read next to the source (sidecars) and what happens to each. Absent when the
-   * model has no extra input files (and in plans stored before they existed).
+   * Subtitle files next to the source and what happens to each: read and embedded (`embed`) or
+   * dropped (`drop`), or written from a subtitle track of the source (`extract`, since Extract
+   * subtitles to files). Absent when the model has none (and in plans stored before they existed).
    */
   sidecars: z
     .array(
@@ -31,8 +32,8 @@ export const JobPlanSchema = z.object({
         forced: z.boolean(),
         sdh: z.boolean(),
         codec: z.string(),
-        action: z.enum(['embed', 'drop']),
-        /** e.g. "container can't hold it", '' */
+        action: z.enum(['embed', 'drop', 'extract']),
+        /** e.g. "container can't hold it", 'from subtitle #3, removed from the file', '' */
         note: z.string(),
       }),
     )
@@ -97,6 +98,8 @@ export function planSummary(plan: JobPlan): string {
   }
   const embedded = (plan.sidecars ?? []).filter((s) => s.action === 'embed').length;
   if (embedded > 0) parts.push(`embed ${embedded} subtitle file${embedded === 1 ? '' : 's'}`);
+  const extracted = (plan.sidecars ?? []).filter((s) => s.action === 'extract').length;
+  if (extracted > 0) parts.push(`write ${extracted} subtitle file${extracted === 1 ? '' : 's'}`);
   const { from, to } = plan.container;
   if (from.toLowerCase() !== to.toLowerCase()) {
     parts.push(`remux ${from.toUpperCase()} → ${to.toUpperCase()}`);

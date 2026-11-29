@@ -15,6 +15,7 @@ import { Icon } from '../../components/Icon.tsx';
 import { Loading } from '../../components/Loading.tsx';
 import { GuardedLink } from '../../lib/navigation.tsx';
 import { versionLine } from '../model/version-text.ts';
+import { usePinHref } from './pinned-job.ts';
 
 export type VersionListLoad =
   | { status: 'loading' }
@@ -92,6 +93,7 @@ export function VersionsPanel({
   onClose(): void;
 }) {
   const me = useContext(AuthContext)?.user ?? null;
+  const pinHref = usePinHref();
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const closeRef = useRef(onClose);
@@ -158,11 +160,11 @@ export function VersionsPanel({
           {load.versions.map((v) => (
             <li key={v.version}>
               <GuardedLink
-                href={
+                href={pinHref(
                   v.version === currentVersion
                     ? `/workflows/${workflowId}`
-                    : `/workflows/${workflowId}?version=${v.version}`
-                }
+                    : `/workflows/${workflowId}?version=${v.version}`,
+                )}
                 className="versions-row"
                 aria-current={v.version === viewing ? 'page' : undefined}
                 onClick={onClose}

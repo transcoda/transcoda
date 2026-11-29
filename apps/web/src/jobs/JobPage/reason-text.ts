@@ -18,3 +18,15 @@ export function withoutTitle(reason: string, title: string): string {
 export function withoutVerdict(reason: string): string {
   return reason.replace(/\s*(?:→|->)\s*(?:pass|else|yes|no|done|damaged)(?=\)?$)/i, '');
 }
+
+const DID: Record<string, string> = { replace: 'replaced', move: 'moved', copy: 'copied' };
+
+/**
+ * A write step's reason as a real run that wrote words it on the flow: "replace the original (…)"
+ * → "replaced the original (…)", "move the result to /out" → "moved the result to /out". The
+ * steps list says the same in the past tense; a dry run says "would …" (`wouldText`).
+ */
+export function didText(reason: string): string {
+  const m = /^(replace|move|copy) /.exec(reason);
+  return m?.[1] ? `${DID[m[1]]}${reason.slice(m[1].length)}` : reason;
+}

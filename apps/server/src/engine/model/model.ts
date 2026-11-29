@@ -4,6 +4,7 @@
 import type { BuildModel, ProbeResult, StreamPlan } from '@transcoda/sdk';
 import { isPicture, type ProbeStream } from '@transcoda/shared';
 import { filterNotes } from './filters.ts';
+import { sidecarOutputLines } from './sidecar-outputs.ts';
 import {
   containerCanHold,
   coverFile,
@@ -39,6 +40,12 @@ export {
   yuv420Depth,
 } from './render.ts';
 export { type AutoPick, autoStreams, retarget } from './retarget.ts';
+export {
+  isPlainFileName,
+  sidecarExtractArgs,
+  sidecarFormatOf,
+  sidecarTempPath,
+} from './sidecar-outputs.ts';
 export {
   containerCanHold,
   coverFile,
@@ -201,11 +208,14 @@ function moves(model: BuildModel): Map<number, number> {
 /**
  * True when writing the model would reproduce the file: same container, every probe stream kept,
  * every non-data stream in copy mode, in the same relative order, with unchanged language, title,
- * flags and dispositions, and no kept stream that the probe does not have. An explicit drop of a
- * data stream is a change; a data stream's mode and position are not (it is always copied).
+ * flags and dispositions, no kept stream that the probe does not have, and no subtitle file to
+ * write next to it. An explicit drop of a data stream is a change; a data stream's mode and
+ * position are not (it is always copied).
  */
 export function isIdentity(model: BuildModel, probe: ProbeResult): boolean {
   if (model.container !== probe.container) return false;
+  // Subtitle files to write are a change: they are written with the file.
+  if ((model.sidecarOutputs ?? []).length > 0) return false;
   const plans = new Map(model.streams.map((s) => [s.sourceIndex, s]));
   for (const p of probe.streams) {
     const s = plans.get(p.index);
@@ -322,7 +332,7 @@ export function diffFromProbe(model: BuildModel, probe: ProbeResult): string[] {
     changes.push(...metadataChanges(s, p));
     if (changes.length > 0) lines.push(`${p.type} #${p.index}: ${changes.join(', ')}`);
   }
-  lines.push(...sidecarLines(model));
+  lines.push(...sidecarLines(model), ...sidecarOutputLines(model));
   return lines;
 }
 

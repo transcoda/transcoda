@@ -194,8 +194,8 @@ describe('Palette', () => {
   it('filters by search text and calls onAdd on click', () => {
     const { onAdd, onDragStart } = renderPalette();
     const search = screen.getByRole('searchbox', { name: 'Search nodes' });
-    // Case-insensitive; "Keep languages" and "Embed subtitle files" match on their descriptions
-    // ("… subtitle tracks …").
+    // Case-insensitive; "Keep languages", "Embed subtitle files" and "Extract subtitles to files"
+    // match on their descriptions ("… subtitle tracks …").
     fireEvent.change(search, { target: { value: 'TRACKS' } });
     expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual([
       'Action',
@@ -204,7 +204,13 @@ describe('Palette', () => {
       within(section('Action'))
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['Keep languages', 'Set default track', 'Reorder tracks', 'Embed subtitle files']);
+    ).toEqual([
+      'Keep languages',
+      'Set default track',
+      'Reorder tracks',
+      'Embed subtitle files',
+      'Extract subtitles to files',
+    ]);
 
     fireEvent.change(search, { target: { value: 'encode vid' } });
     const encode = screen.getByRole('button', { name: 'Encode video' });
