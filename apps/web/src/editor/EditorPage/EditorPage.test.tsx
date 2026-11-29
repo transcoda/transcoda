@@ -506,7 +506,7 @@ describe('EditorPage', () => {
     ).toBeTruthy();
   });
 
-  it('"+" on Replace original lists only later finish steps and says why', async () => {
+  it('"+" on Replace original lists only the finish steps that may follow and says why', async () => {
     const { container } = await loadedEditor();
     fireEvent.click(
       within(flowNode(container, 'ro')).getByRole('button', { name: 'Connect from File' }),
@@ -518,7 +518,9 @@ describe('EditorPage', () => {
     expect(within(dialog).queryByRole('option', { name: 'Encode video' })).toBeNull();
     expect(within(dialog).getByRole('option', { name: 'Notify webhook' })).toBeTruthy();
     expect(
-      within(dialog).getByText('After Replace original, only later finish steps are listed'),
+      within(dialog).getByText(
+        'After Replace original, only finish steps that run at this point or later are listed',
+      ),
     ).toBeTruthy();
   });
 
