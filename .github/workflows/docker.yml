@@ -235,8 +235,11 @@ jobs:
 
   # On a release tag (v[0-9]*): the image's signed provenance (bundle and .intoto.jsonl) and its SBOM go on the GitHub Release
   # too, for people who verify offline (cosign or sigstore-python read the bundle) and for
-  # Scorecard's Signed-Releases check. release.yml creates the release from the same tag; it takes
-  # seconds against the image's minutes, but this waits for it all the same.
+  # Scorecard's Signed-Releases check. release.yml creates the release from the same tag as a
+  # draft; it takes seconds against the image's minutes, but this waits for it all the same.
+  # Releases are immutable once published (docs/dev/ci-release.md): everything goes on the draft,
+  # and publish-release below publishes it. Nothing is replaced: a file already on the draft fails
+  # the upload (delete the draft's files by hand before re-running this job).
   release-assets:
     needs: [image, sbom-attest]
     if: needs.image.outputs.release == 'true'
@@ -264,7 +267,10 @@ jobs:
             if gh release view "$TAG" >/dev/null 2>&1; then break; fi
             sleep 10
           done
-          gh release upload "$TAG" release-assets/* --clobber
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != true ]; then
+            echo "::error::the $TAG release is already published; a published release can't take more files"; exit 1
+          fi
+          gh release upload "$TAG" release-assets/*
       # The release body names the image by digest, taken from the signed provenance just attached,
       # with the command that checks it (SECURITY.md, "Verifying the image"). Once per release.
       - name: Name the image digest in the release notes
@@ -293,6 +299,38 @@ jobs:
           \`\`\`
           NOTES
           gh release edit "$TAG" --notes-file notes.md
+
+  # Publishes the draft once its files and notes are complete and the pushed image passed its
+  # checks. A failed check leaves the draft unpublished: re-run the failed job if it was a flake
+  # (this job runs again after it), or delete the draft and cut the next patch.
+  publish-release:
+    needs: [image, release-assets, sandbox, hardening]
+    if: needs.image.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != true ]; then
+            echo "the $TAG release is already published"; exit 0
+          fi
+          # Every file release-assets attaches must be there before the release is locked.
+          assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          for ext in sigstore.json intoto.jsonl spdx.json; do
+            if ! printf '%s\n' "$assets" | grep -qxF "transcoda-$TAG.$ext"; then
+              echo "::error::the $TAG draft has no transcoda-$TAG.$ext"; exit 1
+            fi
+          done
+          # A pre-release (v<x.y.z>-<pre>) is never the latest release.
+          case "$TAG" in *-*) latest=false ;; *) latest=true ;; esac
+          gh release edit "$TAG" --draft=false --latest="$latest"
 
   # Runs after the push, so the image is already published when this runs: a failure is a red
   # workflow on an existing tag. Accepted; building to a local tag per arch first would double

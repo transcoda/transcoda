@@ -44,7 +44,7 @@ import { blockedReason, libraryCheck, messageOf, realOrSame } from './helpers.ts
 import { doInstall } from './install.ts';
 import { detailOf, missingIn, type RowParts, summaryOf, usageIn } from './listing.ts';
 import type { ServiceOps } from './ops.ts';
-import { type PluginTrigger, pluginTrigger } from './triggers.ts';
+import { type PluginTrigger, pluginTrigger, TriggerDedup } from './triggers.ts';
 import type {
   Installed,
   InstallResult,
@@ -78,6 +78,7 @@ export class PluginService {
   private readonly installer: Installer;
   private readonly catalogs: PluginCatalogs;
   private readonly supervisor: PluginSupervisor;
+  private readonly triggerDedup = new TriggerDedup(); // in memory: a restart clears it
   private readonly limits: SupervisorLimits;
   private readonly sdkVersion: string;
   private readonly dev = new Map<string, Installed>();
@@ -524,7 +525,7 @@ export class PluginService {
 
   /** Trigger `id` of plugin `name`, ready to call when its webhook arrives; null when none. */
   trigger(name: string, id: string): PluginTrigger | null {
-    return pluginTrigger(this.supervisor, this.record(name), id);
+    return pluginTrigger(this.supervisor, this.record(name), id, this.triggerDedup);
   }
 
   /** The pid of the plugin's running process, null when it has none (for tests and diagnostics). */
