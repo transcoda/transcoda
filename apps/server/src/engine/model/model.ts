@@ -16,7 +16,7 @@ import {
 
 export { modelChanges } from './changes.ts';
 export { ffmpegFailure, looksLikeGpuFailure, softwareFallback } from './fallback.ts';
-export { hasFilters, type Size, shownSize } from './filters.ts';
+export { cpuFilterChain, hasFilters, type Size, shownSize } from './filters.ts';
 export {
   type LoudnessMeasured,
   type LoudnessMeasurements,

@@ -95,6 +95,7 @@ describe('core nodes', () => {
       'core:keep-languages',
       'core:move-copy',
       'core:notify-webhook',
+      'core:quality-gate',
       'core:remove-duplicate-audio',
       'core:remux',
       'core:render',
@@ -250,6 +251,7 @@ describe('core nodes', () => {
     expect(phases).toEqual({
       'core:render': 'render',
       'core:size-gate': 'gate',
+      'core:quality-gate': 'gate',
       'core:approval': 'gate',
       'core:replace-original': 'write',
       'core:move-copy': 'write',

@@ -23,9 +23,18 @@ export const APPROVAL_TYPE = 'core:approval';
  */
 export const APPROVAL_WAITING_PORT = 'waiting';
 
-/** The finish steps with a Yes/No branch whose `else` keeps the original (size gate, approval). */
+/**
+ * The Quality gate: `pass` continues when the result's VMAF reaches the minimum; `else` keeps the
+ * original and runs the non-writing steps, as a size gate's `else` does. Needs the scoring ffmpeg.
+ */
+export const QUALITY_GATE_TYPE = 'core:quality-gate';
+
+/**
+ * The finish steps with a Yes/No branch whose `else` keeps the original (size gate, quality gate,
+ * approval).
+ */
 export function isGateType(type: string): boolean {
-  return type === SIZE_GATE_TYPE || type === APPROVAL_TYPE;
+  return type === SIZE_GATE_TYPE || type === QUALITY_GATE_TYPE || type === APPROVAL_TYPE;
 }
 export {
   CHECK_SOURCE_DAMAGED_PORT,
@@ -45,6 +54,11 @@ export function nodeAvailability(
   if (down !== null) return { available: false, reason: down };
   if (def.type === MOVE_COPY_TYPE && env.outputRoots.length === 0) {
     return { available: false, reason: 'needs an output folder (server setting)' };
+  }
+  if (def.type === QUALITY_GATE_TYPE && caps.vmaf?.available !== true) {
+    // The reason says why, so the person can fix it (docs/env.md, TRANSCODA_VMAF_FFMPEG_PATH).
+    const why = caps.vmaf?.available === false ? `: ${caps.vmaf.error}` : '';
+    return { available: false, reason: `needs VMAF scoring, which is not available${why}` };
   }
   const { encoders = [], filters = [], hwaccels = [] } = def.requires ?? {};
   if (encoders.length + filters.length + hwaccels.length === 0) return { available: true };

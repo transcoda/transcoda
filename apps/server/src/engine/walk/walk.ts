@@ -29,11 +29,13 @@ import {
   CHECK_SOURCE_DAMAGED_PORT,
   CHECK_SOURCE_TYPE,
   isGateType,
+  QUALITY_GATE_TYPE,
   RENDER_DAMAGED_PORT,
   RENDER_TYPE,
   SIZE_GATE_ELSE_PORT,
 } from '../../nodes/availability.ts';
 import { approvalActionOf, type EngineFinishAction } from '../../nodes/core/approval.ts';
+import { qualityGateActionOf } from '../../nodes/core/quality-gate.ts';
 import type { CoreTools } from '../../nodes/core-tools.ts';
 import type { NodeRegistry } from '../../nodes/registry.ts';
 import { RemoteHookError } from '../../nodes/remote.ts';
@@ -834,8 +836,11 @@ class Walker {
           for (const action of result.actions) {
             actions.push({ ...action, nodeId, workflowPath: [...path] } as EngineFinishAction);
           }
-          // Core-only, so not an SDK action: the walk adds it (nodes/core/approval.ts).
+          // Core-only, so not SDK actions: the walk adds them (nodes/core/approval.ts, quality-gate.ts).
           if (n.type === APPROVAL_TYPE) actions.push(approvalActionOf(nodeId, path, settings));
+          if (n.type === QUALITY_GATE_TYPE) {
+            actions.push(qualityGateActionOf(nodeId, path, settings));
+          }
         }
         this.finished.set(dataKey(path, nodeId), actions.slice(firstAction));
       } else {

@@ -64,7 +64,11 @@ export function findingText(v: JsonValue): string {
 }
 
 /** The gates (the size gate, Approval): a branch is taken only once one decides. */
-const GATE_TYPES: ReadonlySet<string> = new Set(['core:size-gate', 'core:approval']);
+const GATE_TYPES: ReadonlySet<string> = new Set([
+  'core:size-gate',
+  'core:quality-gate',
+  'core:approval',
+]);
 
 const isRecord = (v: JsonValue | undefined): v is Record<string, JsonValue> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);

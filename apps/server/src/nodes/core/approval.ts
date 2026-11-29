@@ -3,6 +3,7 @@ import type { JsonValue } from '@transcoda/shared';
 import { z } from 'zod';
 import { APPROVAL_TYPE, APPROVAL_WAITING_PORT } from '../availability.ts';
 import { filePort } from './common.ts';
+import type { QualityGateAction } from './quality-gate.ts';
 
 /** The longest an Approval step waits for an answer. */
 export const APPROVAL_EXPIRE_DAYS_MAX = 30;
@@ -33,7 +34,7 @@ export interface ApprovalAction {
 }
 
 /** What the walk collects and the pipeline runs: the SDK's actions plus the core-only ones. */
-export type EngineFinishAction = AnyFinishAction | ApprovalAction;
+export type EngineFinishAction = AnyFinishAction | ApprovalAction | QualityGateAction;
 
 /**
  * A finish step that parks the rendered and verified result until a person approves or rejects
