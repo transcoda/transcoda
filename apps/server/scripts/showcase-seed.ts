@@ -52,11 +52,19 @@ export interface RealJobs {
   failed: string;
   dryRun: string;
   approval: string;
+  qualityGate: string;
+  subtitles: string;
 }
 
 export interface ShowcaseIds {
   libraries: { movies: string; shows: string };
-  workflows: { saveSpace: string; shows: string; approval: string };
+  workflows: {
+    saveSpace: string;
+    shows: string;
+    approval: string;
+    quality: string;
+    subtitles: string;
+  };
   realJobs: RealJobs;
 }
 
@@ -101,7 +109,10 @@ interface Item {
   finishedAt: number | null;
 }
 
-/** Invented titles only. The first five are the files that really run (take.ts, REAL). */
+/**
+ * Invented titles only. The first five and the last two are the files that really run (take.ts,
+ * REAL); the last two were not run this week, so the rest of the library stays as it was.
+ */
 const MOVIES: [string, number][] = [
   ['The Brass Cartographer', 2020],
   ['Kestrel Point Rescue', 2019],
@@ -200,14 +211,19 @@ const EN_DE = (first: string, second: string): Audio[] => [
   { codec: first, language: 'eng', channels: 6 },
   { codec: second, language: 'deu', channels: 6 },
 ];
-/** h264-big, compliant, (not a video), two-defaults-h264, no-default-audio: take.ts's REAL. */
-const REAL_SHAPES: ({ audio: Audio[]; subtitles: string[] } | undefined)[] = [
-  { audio: EN_DE('eac3', 'ac3'), subtitles: ['eng'] },
-  { audio: EN_DE('truehd', 'ac3'), subtitles: ['eng', 'deu'] },
-  { audio: EN_DE('eac3', 'ac3'), subtitles: ['eng'] },
-  { audio: EN_DE('truehd', 'ac3'), subtitles: [] },
-  { audio: EN_DE('eac3', 'ac3'), subtitles: ['eng'] },
-];
+/**
+ * By the movie's place in MOVIES: h264-big, compliant, (not a video), two-defaults-h264,
+ * no-default-audio, then no-default-sub and two-defaults-h264 again: take.ts's REAL.
+ */
+const REAL_SHAPES: Record<number, { audio: Audio[]; subtitles: string[] }> = {
+  0: { audio: EN_DE('eac3', 'ac3'), subtitles: ['eng'] },
+  1: { audio: EN_DE('truehd', 'ac3'), subtitles: ['eng', 'deu'] },
+  2: { audio: EN_DE('eac3', 'ac3'), subtitles: ['eng'] },
+  3: { audio: EN_DE('truehd', 'ac3'), subtitles: [] },
+  4: { audio: EN_DE('eac3', 'ac3'), subtitles: ['eng'] },
+  43: { audio: [{ codec: 'eac3', language: 'eng', channels: 6 }], subtitles: ['eng', 'deu'] },
+  44: { audio: EN_DE('eac3', 'ac3'), subtitles: [] },
+};
 
 const UHD: Video = { codec: 'h264', width: 3840, height: 2160, hdr: 'none', bitDepth: 8 };
 const FHD: Video = { codec: 'h264', width: 1920, height: 1080, hdr: 'none', bitDepth: 8 };
@@ -671,7 +687,14 @@ function seed(db: Database, media: string, ids: ShowcaseIds): void {
     failed: byTitle('The Tidewater Clockmaker'),
     dryRun: byTitle('Saltwater Parade'),
     approval: byTitle('Northbound Lanterns'),
+    qualityGate: byTitle('The Velvet Signal Hour'),
+    subtitles: byTitle('Kettle Island Radio'),
   };
+  // Not run this week (the spread stays as it was), but replaced by its real job just now.
+  real.qualityGate.outcome = 'done';
+  // Its workflow scales down to 1080p, so a 1080p source keeps its size, as the real run did.
+  real.qualityGate.video = FHD;
+  real.qualityGate.ratio = 0.47;
   const template = templateOf(db, ids.realJobs.replaced);
   const nothingTemplate = templateOf(db, ids.realJobs.nothingToDo);
 
@@ -862,6 +885,18 @@ function seed(db: Database, media: string, ids: ShowcaseIds): void {
     finishedAt: NOW - 1.3 * HOUR,
     afterBytes: Math.round(real.dryRun.sizeBytes * real.dryRun.ratio),
   });
+  restyleReal(db, ids.realJobs.qualityGate, real.qualityGate, {
+    startedAt: NOW - 5.9 * HOUR,
+    finishedAt: NOW - 4.4 * HOUR,
+    afterBytes: Math.round(real.qualityGate.sizeBytes * real.qualityGate.ratio),
+  });
+  // Only subtitle files written: the video is as it was, at the size it was.
+  restyleReal(db, ids.realJobs.subtitles, real.subtitles, {
+    startedAt: NOW - 4.6 * HOUR,
+    finishedAt: NOW - 4.6 * HOUR + 6_000,
+    afterBytes: real.subtitles.sizeBytes,
+    output: real.subtitles.video,
+  });
   real.approval.ratio = 0.44;
   restyleReal(db, ids.realJobs.approval, real.approval, {
     startedAt: NOW - 4.2 * HOUR,
@@ -973,13 +1008,19 @@ function restyleReal(
   db: Database,
   jobId: string,
   it: Item,
-  t: { startedAt: number; finishedAt: number | null; afterBytes: number | null },
+  t: {
+    startedAt: number;
+    finishedAt: number | null;
+    afterBytes: number | null;
+    /** The result's video; HEVC at the source's size unless given. */
+    output?: Video;
+  },
 ): void {
   const job = findJob(db, jobId);
   if (!job) throw new Error(`no job ${jobId}`);
   const kbps = (it.sizeBytes * 8) / it.seconds / 1000;
   const saved = t.afterBytes === null ? null : (1 - t.afterBytes / it.sizeBytes) * 100;
-  const out = HEVC_OUT(it.video);
+  const out = t.output ?? HEVC_OUT(it.video);
   const end = t.finishedAt ?? t.startedAt + it.seconds * 1000 * 0.9;
 
   const probe = findJobProbe(db, jobId);

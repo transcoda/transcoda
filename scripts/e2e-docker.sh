@@ -8,6 +8,7 @@
 #                                        # real-ffmpeg ones run against the image's jellyfin-ffmpeg
 #   pnpm screenshots                     # the README screenshots (scripts/screenshots/take.ts)
 #                                        # into docs/images
+#   pnpm screenshots --highlights        # and the release highlights' screenshots into .changes/images
 #   pnpm site:replay                     # the run the website replays (scripts/site-replay/record.ts)
 #                                        # into apps/web/src/site/replay.json
 # The repo is copied into the container (Linux node_modules, its own build); only the baselines and
@@ -60,6 +61,8 @@ docker run --rm --platform "$platform" $tty --init -u "$(id -u):$(id -g)" --cap-
     if [ "$mode" = screenshots ]; then
       pnpm exec tsx scripts/screenshots/take.ts "$@"
       cp docs/images/*.png /src/docs/images/
+      # With --highlights, the screenshots for the release highlights too.
+      if [ -d .changes/images ]; then mkdir -p /src/.changes/images && cp .changes/images/*.png /src/.changes/images/; fi
       exit 0
     fi
     status=0

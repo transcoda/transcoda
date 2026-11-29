@@ -38,10 +38,18 @@ interface RealJobs {
   failed: string;
   dryRun: string;
   approval: string;
+  qualityGate: string;
+  subtitles: string;
 }
 interface ShowcaseIds {
   libraries: { movies: string; shows: string };
-  workflows: { saveSpace: string; shows: string; approval: string };
+  workflows: {
+    saveSpace: string;
+    shows: string;
+    approval: string;
+    quality: string;
+    subtitles: string;
+  };
   realJobs: RealJobs;
 }
 interface Seed {
@@ -62,6 +70,9 @@ const WORK = process.env.SHOWCASE_WORK ?? '/tmp/transcoda-showcase';
 const PORT = Number(process.env.SHOWCASE_PORT ?? 4183);
 const BASE = `http://127.0.0.1:${PORT}`;
 const OUT = join(ROOT, 'docs', 'images');
+/** `--highlights`: the release highlights' screenshots too, into .changes/images (.changes/README.md). */
+const HIGHLIGHTS = process.argv.includes('--highlights');
+const HIGHLIGHTS_OUT = join(ROOT, '.changes', 'images');
 const ADMIN = { username: 'admin', password: 'showcase-password-not-secret' };
 /** Set once the folder exists: the server stores real paths (on macOS /tmp is /private/tmp). */
 let MEDIA = process.env.SHOWCASE_MEDIA ?? join(WORK, 'media');
@@ -92,6 +103,10 @@ const REAL = {
   failed: { fixture: null, title: 'The Tidewater Clockmaker (2023)' },
   dryRun: { fixture: 'two-defaults-h264.mkv', title: 'Saltwater Parade (2021)' },
   approval: { fixture: 'no-default-audio.mkv', title: 'Northbound Lanterns (2018)' },
+  // Save space with a Quality gate before the replace: its step shows the VMAF it measured.
+  qualityGate: { fixture: 'two-defaults-h264.mkv', title: 'The Velvet Signal Hour (2015)' },
+  // Only subtitle files written: the video is left as it is.
+  subtitles: { fixture: 'no-default-sub.mkv', title: 'Kettle Island Radio (2019)' },
 } as const;
 type RealKind = keyof typeof REAL;
 
@@ -257,6 +272,65 @@ async function approvalGraph() {
   return graph;
 }
 
+/**
+ * Save space, from a manual input, with a Quality gate between the Size gate and the replace.
+ * Encode video also has its picture settings on, as the release highlights show them.
+ */
+async function qualityGraph() {
+  const graph = await example();
+  graph.groups = [];
+  neverAboveSource(graph);
+  for (const n of graph.nodes) {
+    if (n.type === 'core:encode-video')
+      Object.assign(n.settings, { maxResolution: '1080p', deinterlace: 'auto', crop: 'auto' });
+  }
+  const replace = graph.nodes.find((n: { id: string }) => n.id === 'replace');
+  graph.nodes.push({
+    id: 'quality',
+    type: 'core:quality-gate',
+    typeVersion: 1,
+    settings: { minVmaf: 93, measure: 'sampled' },
+    position: { ...replace.position },
+  });
+  replace.position = { x: replace.position.x + 240, y: replace.position.y };
+  const edge = graph.edges.find((e: { id: string }) => e.id === 'gate-replace');
+  edge.to = { node: 'quality', port: 'file' };
+  graph.edges.push({
+    id: 'quality-replace',
+    from: { node: 'quality', port: 'pass' },
+    to: { node: 'replace', port: 'file' },
+  });
+  return graph;
+}
+
+/** Subtitle tracks written as files next to the video, which stays as it is. */
+function subtitlesGraph() {
+  const node = (id: string, type: string, x: number, settings: Record<string, unknown> = {}) => ({
+    id,
+    type,
+    typeVersion: 1,
+    settings,
+    position: { x, y: 0 },
+  });
+  const edge = (from: string, to: string, port = 'file') => ({
+    id: `${from}-${to}`,
+    from: { node: from, port },
+    to: { node: to, port: 'file' },
+  });
+  return {
+    formatVersion: 2,
+    kind: 'workflow',
+    nodes: [
+      node('input', 'core:input-manual', 0),
+      node('extract', 'core:extract-subtitles', 240),
+      node('render', 'core:render', 480),
+      node('replace', 'core:replace-original', 720),
+    ],
+    edges: [edge('input', 'extract'), edge('extract', 'render'), edge('render', 'replace', 'done')],
+    groups: [],
+  };
+}
+
 /** Phase one: the real jobs, on a server that runs them. */
 async function runRealJobs(): Promise<ShowcaseIds> {
   const real = await layOut();
@@ -286,6 +360,8 @@ async function runRealJobs(): Promise<ShowcaseIds> {
     const saveSpace = await workflow('Save space', await saveSpaceGraph(libraries.movies));
     const shows = await workflow('Save space for shows', await saveSpaceGraph(libraries.shows));
     const approval = await workflow('Save space, ask first', await approvalGraph());
+    const quality = await workflow('Save space, check quality', await qualityGraph());
+    const subtitles = await workflow('Subtitle files', subtitlesGraph());
 
     const queue = (path: string, extra: Record<string, unknown>) =>
       api(ctx, 'POST', '/jobs', { path, ...extra });
@@ -294,6 +370,8 @@ async function runRealJobs(): Promise<ShowcaseIds> {
     await queue(real.failed, { fileOnly: true });
     await queue(real.dryRun, { dryRun: true, testEncode: true });
     await queue(real.approval, { fileOnly: true, workflowId: approval });
+    await queue(real.qualityGate, { fileOnly: true, workflowId: quality });
+    await queue(real.subtitles, { fileOnly: true, workflowId: subtitles });
 
     // Real encodes are slow when the image runs under emulation, so this waits longer.
     let states = 'none yet';
@@ -317,7 +395,11 @@ async function runRealJobs(): Promise<ShowcaseIds> {
     }
     log(`real jobs: ${jobs.map((j) => j.state).join(', ')}`);
     await ctx.dispose();
-    return { libraries, workflows: { saveSpace, shows, approval }, realJobs };
+    return {
+      libraries,
+      workflows: { saveSpace, shows, approval, quality, subtitles },
+      realJobs,
+    };
   } finally {
     await stopServer(server);
   }
@@ -438,6 +520,98 @@ async function pages(page: Page, ids: ShowcaseIds) {
   await savings.getByRole('button', { name: /^Estimate/ }).click();
   await savings.getByText(/^Estimated /).waitFor({ timeout: 60_000 });
   await shot(page, 'library-stats');
+
+  if (HIGHLIGHTS) await highlights(page, ids);
+}
+
+/**
+ * A box in page pixels around `from` and `to` (and as wide as `across`), from the top of `from`
+ * to the bottom of `to`, padded.
+ */
+async function box(
+  page: Page,
+  from: ReturnType<Page['locator']>,
+  to: ReturnType<Page['locator']>,
+  pad = 24,
+  across?: ReturnType<Page['locator']>,
+  bottom = pad,
+) {
+  // Bounding boxes are in the viewport; at the top of the page that is the page.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const a = await from.boundingBox();
+  const b = await to.boundingBox();
+  const c = across ? await across.boundingBox() : b;
+  if (!a || !b || !c) throw new Error('nothing to crop to');
+  const width = page.viewportSize()?.width ?? 1440;
+  const x = Math.max(0, Math.min(a.x, b.x, c.x) - pad);
+  const y = Math.max(0, a.y - pad);
+  return {
+    x,
+    y,
+    width: Math.min(width, Math.max(a.x + a.width, b.x + b.width, c.x + c.width) + pad) - x,
+    height: b.y + b.height + bottom - y,
+  };
+}
+
+/** A cropped shot for the release highlights, in .changes/images. */
+async function cropped(page: Page, name: string, clip: Awaited<ReturnType<typeof box>>) {
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(500);
+  await page.screenshot({
+    path: join(HIGHLIGHTS_OUT, `${name}.png`),
+    animations: 'disabled',
+    caret: 'hide',
+    fullPage: true,
+    clip,
+  });
+  log(`wrote .changes/images/${name}.png`);
+}
+
+/**
+ * The release highlights' screenshots (.changes/README.md, "Highlights"), cropped to what each
+ * paragraph is about. They are this release's: replace them for the next one.
+ */
+async function highlights(page: Page, ids: ShowcaseIds) {
+  await mkdir(HIGHLIGHTS_OUT, { recursive: true });
+  await page.clock.setFixedTime(BROWSER_NOW);
+
+  // The Quality gate: the job's steps, with the VMAF it measured.
+  await page.goto(`/jobs/${ids.realJobs.qualityGate}`);
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  const steps = page.locator('section.job-steps');
+  await steps.getByText(/scored VMAF/).waitFor();
+  await cropped(page, 'quality-gate', await box(page, steps, steps, 0));
+
+  // Subtitle files: the job's title and its result.
+  await page.goto(`/jobs/${ids.realJobs.subtitles}`);
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  const result = page.locator('section.job-result');
+  await result.waitFor();
+  await cropped(
+    page,
+    'subtitle-files',
+    await box(page, page.getByRole('navigation', { name: /breadcrumb/i }), result),
+  );
+
+  // Encode video's picture settings, in the editor's inspector (tall enough to show them all).
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  await page.goto(`/workflows/${ids.workflows.quality}`);
+  await page.locator('[aria-roledescription="node"]', { hasText: 'Encode video' }).first().click();
+  const maxRes = page.getByText('Max resolution', { exact: true });
+  await maxRes.waitFor();
+  const cropHelp = page.getByText(/finds them in a few short samples/i);
+  await cropped(page, 'encode-video-picture', await box(page, maxRes, cropHelp, 16));
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Statistics: the totals and the likely saving.
+  await page.clock.setFixedTime(justAfterServerNow());
+  await page.goto(`/libraries/${ids.libraries.movies}/stats`);
+  const savings = page.getByRole('region', { name: 'Likely savings' });
+  await savings.getByRole('button', { name: /^Estimate/ }).click();
+  const estimate = savings.getByText(/^if Save space/);
+  await estimate.waitFor({ timeout: 60_000 });
+  const title = page.getByRole('heading', { name: 'Statistics', level: 1 });
+  await cropped(page, 'library-statistics', await box(page, title, estimate, 24, savings, 10));
 }
 
 for (const need of [join(FIXTURES, 'manifest.json'), join(ROOT, 'apps/server/dist/main.js')]) {
