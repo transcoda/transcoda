@@ -19,3 +19,6 @@ apps/server/THIRD_PARTY_NOTICES.txt
 
 # Built by `pnpm release` for the GitHub Release body
 /release-notes.md
+
+# the website build (pnpm --filter @transcoda/web build:site)
+dist-site

@@ -101,6 +101,24 @@ describe('layers (Rule A)', () => {
     ).toMatch(/components\/Shell\.tsx \(layer shared\) imports .* \(layer features\)/);
   });
 
+  it('lets the website import the app areas, and nothing in the app import the website', () => {
+    expect(
+      check({
+        [`${W}/site/main.tsx`]: imp('../editor/trace/TraceCanvas.tsx'),
+        [`${W}/editor/trace/TraceCanvas.tsx`]: leaf,
+      }),
+    ).toEqual([]);
+    const wrong = check({
+      [`${W}/App.tsx`]: imp('./site/replay.ts'),
+      [`${W}/jobs/x.ts`]: imp('../site/replay.ts'),
+      [`${W}/site/replay.ts`]: leaf,
+    }).join('\n');
+    expect(wrong).toMatch(/App\.tsx \(layer app\) imports .*site\/replay\.ts \(layer site\)/);
+    expect(wrong).toMatch(
+      /jobs\/x\.ts \(layer features\) imports .*site\/replay\.ts \(layer site\)/,
+    );
+  });
+
   it('fails a production file that is in no layer', () => {
     expect(check({ [`${W}/widgets/a.ts`]: leaf }).join('\n')).toMatch(
       /apps\/web\/src\/widgets\/a\.ts is in no layer: add its folder .* LAYERS\['apps\/web\/src'\]/,

@@ -8,12 +8,15 @@
 #                                        # real-ffmpeg ones run against the image's jellyfin-ffmpeg
 #   pnpm screenshots                     # the README screenshots (scripts/screenshots/take.ts)
 #                                        # into docs/images
+#   pnpm site:replay                     # the run the website replays (scripts/site-replay/record.ts)
+#                                        # into apps/web/src/site/replay.json
 # The repo is copied into the container (Linux node_modules, its own build); only the baselines and
 # the reports come back, into e2e/__screenshots__ and .local/ (JSON reports in .local/nightly/).
 set -eu
 mode=e2e
 if [ "${1:-}" = --unit ]; then mode=unit; shift; fi
 if [ "${1:-}" = --screenshots ]; then mode=screenshots; shift; fi
+if [ "${1:-}" = --site-replay ]; then mode=site-replay; shift; fi
 # The showcase library lives in /media, so the job pages show a path like a real install's. The files are
 # sparse, so the size only has to clear the free-space reserve before a replace.
 media=; [ "$mode" = screenshots ] && media='--tmpfs /media:rw,exec,mode=1777,size=4t -e SHOWCASE_MEDIA=/media'
@@ -47,7 +50,13 @@ docker run --rm --platform "$platform" $tty --init -u "$(id -u):$(id -g)" --cap-
     pnpm install --frozen-lockfile --reporter=silent
     mode=$1; shift
     [ "$mode" = unit ] || pnpm build >/dev/null
+    if [ "$mode" = site-replay ]; then
+      pnpm exec tsx scripts/site-replay/record.ts "$@"
+      cp apps/web/src/site/replay.json /src/apps/web/src/site/replay.json
+      exit 0
+    fi
     pnpm fixtures >/dev/null
+    [ "$mode" = e2e ] && pnpm --filter @transcoda/web build:site >/dev/null
     if [ "$mode" = screenshots ]; then
       pnpm exec tsx scripts/screenshots/take.ts "$@"
       cp docs/images/*.png /src/docs/images/

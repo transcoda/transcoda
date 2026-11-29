@@ -5,6 +5,7 @@
     "includes": [
       "**",
       "!**/dist",
+      "!**/dist-site",
       "!**/dist-types",
       "!packages/sdk/build",
       "!**/node_modules",

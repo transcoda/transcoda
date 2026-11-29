@@ -1,0 +1,66 @@
+name: Site
+
+# transcoda.app on GitHub Pages (docs/dev/site.md). Every run builds the site; only a release tag
+# deploys it. The github-pages environment accepts only v* tags, so main never deploys, and a
+# pre-release tag (anything with a "-", v0.10.0-pre) never replaces the live site. A manual run
+# deploys only when it is started from such a tag.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    paths:
+      - apps/web/**
+      - packages/shared/**
+      - packages/contract/**
+      - .github/workflows/site.yml
+  workflow_dispatch:
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      # As in ci.yml: no package from anywhere but the npm registry and transcoda/.github.
+      - run: node scripts/check-lockfile.ts
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @transcoda/web build:site
+      - name: The upload names the custom domain
+        run: test "$(cat apps/web/dist-site/CNAME)" = transcoda.app
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: apps/web/dist-site
+
+  deploy:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One Pages deployment at a time across every tag; a running one is never canceled.
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

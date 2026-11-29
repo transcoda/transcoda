@@ -201,6 +201,7 @@ export function TraceCanvas({
   activity,
   progress = null,
   paused = false,
+  interactive = true,
 }: {
   graph: WorkflowGraph;
   source: TraceSource;
@@ -221,6 +222,11 @@ export function TraceCanvas({
   progress?: number | null;
   /** The job is paused: its current node stays lit but does not move. */
   paused?: boolean;
+  /**
+   * false: a picture to look at (the website): no zoom controls, no panning, zooming or picking a
+   * node, and the graph fitted whole at any width, as on a phone. The job page keeps the default.
+   */
+  interactive?: boolean;
 }) {
   const phone = usePhone();
   // Stable across renders while the level is the same (ids never contain "/").
@@ -337,10 +343,14 @@ export function TraceCanvas({
                 nodeTypes={nodeTypes}
                 edgeTypes={edgeTypes}
                 onNodesChange={onNodesChange}
-                onNodeClick={(_e, n) => {
-                  if (n.type === 'tc-node') onSelect({ workflowPath: [...path], nodeId: n.id });
-                }}
-                onPaneClick={() => onSelect(null)}
+                {...(interactive && {
+                  onNodeClick: (_e: unknown, n: FlowNode) => {
+                    if (n.type === 'tc-node') onSelect({ workflowPath: [...path], nodeId: n.id });
+                  },
+                  onPaneClick: () => onSelect(null),
+                })}
+                elementsSelectable={interactive}
+                nodesFocusable={interactive}
                 nodesDraggable={false}
                 nodesConnectable={false}
                 edgesFocusable={false}
@@ -351,9 +361,9 @@ export function TraceCanvas({
                 // the graph is fitted and the controls zoom.
                 zoomOnScroll={false}
                 preventScrolling={false}
-                panOnDrag={!phone}
-                zoomOnPinch={!phone}
-                zoomOnDoubleClick={!phone}
+                panOnDrag={interactive && !phone}
+                zoomOnPinch={interactive && !phone}
+                zoomOnDoubleClick={interactive && !phone}
                 minZoom={MIN_ZOOM}
                 ariaLabelConfig={ARIA_LABELS}
                 // The editor canvas's React Flow settings (see Canvas.tsx).
@@ -371,19 +381,21 @@ export function TraceCanvas({
                   color="var(--canvas-dot)"
                   bgColor="var(--surface)"
                 />
-                <Controls
-                  position="bottom-right"
-                  orientation="horizontal"
-                  showInteractive={false}
-                  fitViewOptions={CONTROLS_FIT_VIEW}
-                />
+                {interactive && (
+                  <Controls
+                    position="bottom-right"
+                    orientation="horizontal"
+                    showInteractive={false}
+                    fitViewOptions={CONTROLS_FIT_VIEW}
+                  />
+                )}
                 {/* A phone cannot pan the graph (a drag scrolls the page), so it fits whole at any zoom. */}
                 <FollowSelected nodeId={selectedHere} />
                 <FitOnce
                   nodes={nodes}
                   laidOut={laidOut}
                   onHeight={setHeight}
-                  minZoom={phone ? MIN_ZOOM : FIT_MIN_ZOOM}
+                  minZoom={phone || !interactive ? MIN_ZOOM : FIT_MIN_ZOOM}
                 />
               </ReactFlow>
             </div>
@@ -408,6 +420,7 @@ export function TraceCanvas({
               activity={activity}
               progress={progress}
               paused={paused}
+              interactive={interactive}
             />
           ) : (
             <p className="trace-child-note" role="status">
