@@ -161,7 +161,7 @@ export function InstallDialog({
           ) : null}
         </dl>
       ) : null}
-      {target ? <NetworkHosts network={target.version.network} /> : null}
+      {target ? <NetworkHosts network={target.version.network} from="catalog" /> : null}
       {target && !target.catalog.official && target.catalog.keyIds.length === 0 ? (
         <div className="alert alert-warning" role="note">
           <Icon name="alert" size={16} round />

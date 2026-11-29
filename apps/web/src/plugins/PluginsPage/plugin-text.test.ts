@@ -11,6 +11,7 @@ import {
   NETWORK_NONE,
   NETWORK_NOTE,
   NETWORK_UNLISTED,
+  NETWORK_UNLISTED_CATALOG,
   networkEntryText,
   provenanceSource,
   removeConfirmText,
@@ -274,5 +275,8 @@ describe('network hosts', () => {
     );
     expect(NETWORK_NONE).toBe('Nothing: it makes no network requests through Transcoda');
     expect(NETWORK_UNLISTED).toBe('Not listed: this build predates host lists.');
+    expect(NETWORK_UNLISTED_CATALOG).toBe(
+      "Not listed: the catalog doesn't say which hosts this build connects to.",
+    );
   });
 });

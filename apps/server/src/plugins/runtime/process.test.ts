@@ -165,11 +165,80 @@ describe('PluginProcess.start', () => {
   it('accepts a network list when the catalog manifest predates it', async () => {
     const { proc } = setup((c) => {
       c.manifest = { ...TEST_MANIFEST, network: [{ origin: 'https://api.example.com' }] };
+      c.integration = { settingsSchema: {}, allowedOrigins: ['https://api.example.com'] };
     });
     const { network: _none, ...older } = TEST_MANIFEST as typeof TEST_MANIFEST & {
       network?: unknown;
     };
     await expect(proc.start({ ...init, manifest: older })).resolves.toBeDefined();
+  });
+
+  describe("the bundle's integration against its manifest's network list", () => {
+    const network = [
+      { setting: 'url', label: 'Server URL' },
+      { origin: 'https://api.example.test' },
+    ];
+    const integration = (allowedOrigins: string[]) => ({ settingsSchema: {}, allowedOrigins });
+    const refused = {
+      kind: 'bad-manifest',
+      message: "the bundle's integration asks for other hosts than its manifest lists",
+    };
+
+    it('refuses an integration that asks for a host the manifest does not list', async () => {
+      const { proc, children } = setup((c) => {
+        c.manifest = { ...TEST_MANIFEST, network };
+        c.integration = integration([
+          '$settings.url',
+          'https://api.example.test',
+          'https://other.example.test',
+        ]);
+      });
+      const err = (await proc
+        .start({ ...init, manifest: { ...TEST_MANIFEST, network } })
+        .catch((e: unknown) => e)) as PluginStartError;
+      expect(err.reason).toEqual(refused);
+      expect(children[0]?.signals).toContain('SIGKILL');
+    });
+
+    it('refuses one that asks for fewer or other hosts, also with no expected manifest', async () => {
+      for (const asked of [['$settings.url'], ['$settings.host', 'https://api.example.test']]) {
+        const { proc } = setup((c) => {
+          c.manifest = { ...TEST_MANIFEST, network };
+          c.integration = integration(asked);
+        });
+        const err = (await proc
+          .start({ ...init, manifest: null })
+          .catch((e: unknown) => e)) as PluginStartError;
+        expect(err.reason).toEqual(refused);
+      }
+    });
+
+    it('holds a bundle that leaves the list out to the expected one', async () => {
+      const { proc } = setup((c) => {
+        c.integration = integration(['https://other.example.test']);
+      });
+      const err = (await proc
+        .start({ ...init, manifest: { ...TEST_MANIFEST, network: [] } })
+        .catch((e: unknown) => e)) as PluginStartError;
+      expect(err.reason).toEqual(refused);
+    });
+
+    it('accepts the same list, repeats aside', async () => {
+      const { proc } = setup((c) => {
+        c.manifest = { ...TEST_MANIFEST, network };
+        c.integration = integration(['$settings.url', 'https://api.example.test', '$settings.url']);
+      });
+      await proc.start({ ...init, manifest: { ...TEST_MANIFEST, network } });
+      expect(proc.state).toBe('running');
+    });
+
+    it('accepts any integration when neither side has a list (built before SDK 1.3.0)', async () => {
+      const { proc } = setup((c) => {
+        c.integration = integration(['https://api.example.test']);
+      });
+      await proc.start(init);
+      expect(proc.state).toBe('running');
+    });
   });
 
   it('accepts any manifest when none is expected (--check-plugin, dev plugins)', async () => {

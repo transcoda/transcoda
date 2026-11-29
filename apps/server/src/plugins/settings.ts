@@ -8,6 +8,7 @@ import {
   type JsonValue,
   type PathMapping,
   PathMappingSchema,
+  type PluginManifest,
 } from '@transcoda/shared';
 import type { z } from 'zod';
 import { type Database, openDatabase } from '../db/open.ts';
@@ -29,7 +30,7 @@ import {
   sealSettings,
 } from './crypto.ts';
 import { PluginServiceError } from './errors.ts';
-import { resolveAllowedOrigins } from './network/fetch-proxy.ts';
+import { networkOrigins, resolveAllowedOrigins } from './network/fetch-proxy.ts';
 import type { PluginSupervisor } from './runtime/supervisor.ts';
 
 type JsonObject = Record<string, JsonValue>;
@@ -37,6 +38,7 @@ type JsonObject = Record<string, JsonValue>;
 /** What the settings code needs to know about a plugin. */
 export interface SettingsTarget {
   name: string;
+  manifest: PluginManifest;
   integration: PluginIntegration | null;
 }
 
@@ -128,11 +130,22 @@ function withHints(masked: JsonObject, opened: JsonObject): JsonObject {
   return out;
 }
 
-/** The fetch policy a plugin runs under: its declared origins resolved against its settings. */
-export function policyOf(integration: PluginIntegration | null, settings: JsonObject): FetchPolicy {
+/**
+ * The fetch policy a plugin runs under: the origins its manifest's `network` lists (the list the
+ * install dialog showed, checked against the catalog at install and against the bundle's own
+ * integration at every start), resolved against its settings. A manifest built before SDK 1.3.0
+ * lists none; then the integration's `allowedOrigins` are all there is.
+ */
+export function policyOf(
+  plugin: { manifest: PluginManifest; integration: PluginIntegration | null },
+  settings: JsonObject,
+): FetchPolicy {
+  const { manifest, integration } = plugin;
   if (!integration) return { allowedOrigins: [], allowInsecureTls: false };
+  const declared =
+    manifest.network === undefined ? integration.allowedOrigins : networkOrigins(manifest.network);
   return {
-    allowedOrigins: resolveAllowedOrigins(integration.allowedOrigins, settings),
+    allowedOrigins: resolveAllowedOrigins(declared, settings),
     allowInsecureTls: settings.allowInsecureTls === true,
   };
 }
@@ -348,7 +361,11 @@ export class PluginSettings {
         ]);
       }
       try {
-        await this.deps.supervisor.updateSettings(name, opened, policyOf(integration, opened));
+        await this.deps.supervisor.updateSettings(
+          name,
+          opened,
+          policyOf({ manifest: rec.manifest, integration }, opened),
+        );
       } catch (err) {
         // Saved; a plugin that is down picks the settings up on its next start.
         this.deps.log.warn({
@@ -398,7 +415,7 @@ export class PluginSettings {
       });
       const redact = createRedactor([...secrets, ...this.openedSecrets(name, secretKeys)]);
       const clean = (text: string): string => redact(text).slice(0, MAX_TEST_TEXT);
-      const out = await this.runTest(name, integration, candidate, clean);
+      const out = await this.runTest(rec, integration, candidate, clean);
       // Only the outcome is kept; the form's values never are.
       const lastTest: PluginLastTest = out.ok
         ? {
@@ -423,14 +440,18 @@ export class PluginSettings {
   }
 
   private async runTest(
-    name: string,
+    rec: SettingsTarget,
     integration: PluginIntegration,
     candidate: JsonObject,
     clean: (text: string) => string,
   ): Promise<PluginTestOutput> {
     let answer: Awaited<ReturnType<PluginSupervisor['test']>>;
     try {
-      answer = await this.deps.supervisor.test(name, candidate, policyOf(integration, candidate));
+      answer = await this.deps.supervisor.test(
+        rec.name,
+        candidate,
+        policyOf({ manifest: rec.manifest, integration }, candidate),
+      );
     } catch (err) {
       return { ok: false, kind: 'other', message: clean(messageOf(err)) };
     }

@@ -645,7 +645,7 @@ export class PluginService {
       sha256: rec.sha256,
       manifest: rec.manifest,
       settings,
-      policy: policyOf(rec.integration, settings),
+      policy: policyOf(rec, settings),
       enabled: rec.enabled,
       secretKeys: rec.integration ? secretPaths(rec.integration.settingsSchema) : [],
     };

@@ -32,7 +32,7 @@ import {
   CUSTOM_CATALOG_WARNING,
   NETWORK_NONE,
   NETWORK_NOTE,
-  NETWORK_UNLISTED,
+  NETWORK_UNLISTED_CATALOG,
 } from './plugin-text.ts';
 import {
   catalogWith,
@@ -135,7 +135,7 @@ describe('PluginsPage catalog', () => {
     expect(within(dialog).getByText(NETWORK_NOTE)).toBeTruthy();
     dialog = await hostsIn(null);
     expect(within(dialog).queryByRole('list', { name: 'Connects to' })).toBeNull();
-    expect(within(dialog).getByText(NETWORK_UNLISTED)).toBeTruthy();
+    expect(within(dialog).getByText(NETWORK_UNLISTED_CATALOG)).toBeTruthy();
     expect(within(dialog).queryByText(NETWORK_NOTE)).toBeNull();
   });
 

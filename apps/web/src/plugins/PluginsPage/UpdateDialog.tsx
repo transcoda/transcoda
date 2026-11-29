@@ -135,7 +135,9 @@ export function UpdateDialog({
         </div>
       ) : null}
       {nothing ? <p id={note('none')}>No workflow is affected.</p> : null}
-      {network !== undefined ? <NetworkHosts network={network} added={added} /> : null}
+      {network !== undefined ? (
+        <NetworkHosts network={network} added={added} from="catalog" />
+      ) : null}
     </Dialog>
   );
 }
