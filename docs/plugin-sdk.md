@@ -131,9 +131,9 @@ A trigger turns a webhook from another program (Sonarr's and Radarr's import not
 
 ## Finish steps and phases
 
-Finish nodes run in phases: `render` (core only: the encode), `gate`, `write` (core only), `library-manager`, `media-server`, `notify`. Plugins use the last three; a plugin finish node declaring `render`, `gate` or `write` is refused. The validator enforces the order along every path (`FINISH_ORDER`): a phase may not come after a later one, and only finish nodes may follow a finish node. A plugin finish node has no outputs, so it ends a path; several finish nodes on one output (Replace original's, say) run one after the other in phase order; within a phase, left to right on the canvas, then top to bottom. Only finish nodes may share an output (`OUTPUT_MULTIPLE_EDGES`). In particular a workflow that notifies **before** the write is invalid; an existing workflow that did so has an active version that cannot run until the notify node is moved after `core:replace-original` (the editor shows the issue).
+Finish nodes run in phases: `render` (core only: the encode), `gate`, `write` (core only), `library-manager`, `media-server`, `notify`. Plugins use the last three; a plugin finish node declaring `render`, `gate` or `write` is refused. The validator enforces the order along every path (`FINISH_ORDER`): a phase may not come after a later one, and only finish nodes may follow a finish node. A plugin finish node with no outputs ends a path (one with outputs: [Finish steps with outputs](#finish-steps-with-outputs-sdk-16)); several finish nodes on one output (Replace original's, say) run one after the other in phase order; within a phase, left to right on the canvas, then top to bottom. Only finish nodes may share an output (`OUTPUT_MULTIPLE_EDGES`). In particular a workflow that notifies **before** the write is invalid; an existing workflow that did so has an active version that cannot run until the notify node is moved after `core:replace-original` (the editor shows the issue).
 
-`run(ctx, settings)` gets `{ originalPath, newPath, replacedTo, beforeBytes, afterBytes, outcome, containerChanged, problemsSoFar, gate, damage, approval, jobUrl, workflowName, ... }` (`jobUrl` is the job's page, `<TRANSCODA_PUBLIC_URL>/jobs/<id>`, or `null` when that variable is not set; send no link then; `workflowName` is the job's workflow name as the job page shows it) and returns `{ ok: true, message }` or `{ ok: false, message, retryable? }`. The file is already replaced when it runs, so a failure never undoes the write:
+`run(ctx, settings)` gets `{ originalPath, newPath, replacedTo, beforeBytes, afterBytes, outcome, containerChanged, problemsSoFar, gate, damage, approval, jobUrl, workflowName, ... }` (`jobUrl` is the job's page, `<TRANSCODA_PUBLIC_URL>/jobs/<id>`, or `null` when that variable is not set; send no link then; `workflowName` is the job's workflow name as the job page shows it) and returns `{ ok: true, message }` or `{ ok: false, message, retryable? }` (either may name an `output`, see below). The file is already replaced when it runs, so a failure never undoes the write:
 
 - `required: false` (a warning): the failure message is recorded as a warning on the job.
 - `required: true`: the failure is a **problem** on the job. The job still ends `done`; the Jobs page lists it as "needs attention".
@@ -143,6 +143,31 @@ Finish nodes run in phases: `render` (core only: the encode), `gate`, `write` (c
 (`renameOutputs` on a node migration, which re-keys edges, is read for core nodes only; a plugin's migrations cannot rename ports and the field is ignored.)
 
 A step wired to the **No** (`else`) output of `core:size-gate` runs when the gate failed and nothing was written: `outcome` is `'kept'`, `newPath` equals `originalPath`, `replacedTo` is `null`, `afterBytes` is the size of the discarded result, `containerChanged` is `false`, and `gate` is `{ savedPercent, minSavingPercent }`. On every other path `gate` is `null` and `outcome` is `'replaced'`, `'moved'` or `'copied'`, also when a gate set to write track changes took Yes with a remux (the video copied, `afterBytes` the remux's size). Only the `notify`, `media-server` and `library-manager` phases may follow else; the same failure rules apply, except that a required step's failure is recorded as a warning (the job is `kept_original`, not `done`).
+
+### Finish steps with outputs (SDK 1.6)
+
+A finish node may declare two or more file outputs, so a workflow can go on differently depending on what the step found: a library manager's rescan with **Listed** and **Not listed**, say. `run` names the one the file leaves by in its answer, `{ ok: true, message, output: 'missing' }`; the steps wired to that output run, and the steps behind the others do not. Without `output`, an answer with `ok: true` takes the first output and one with `ok: false` takes none, so nothing behind the step runs (a failure may name an output too). An output the node does not have is a warning on the job and takes none. A finish node's outputs must all be file outputs (`definePlugin` refuses a data output on one).
+
+```ts
+defineNode({
+  type: 'example:rescan',
+  kind: 'finish',
+  finishPhase: 'library-manager',
+  outputs: [
+    { id: 'listed', label: 'Listed', type: 'file' },
+    { id: 'missing', label: 'Not listed', type: 'file' },
+  ],
+  // ...
+  async run(ctx, settings) {
+    const found = await lookUp(ctx.plugin, ctx.newPath);
+    return found
+      ? { ok: true, message: `listed as ${found.title}`, output: 'listed' }
+      : { ok: true, message: 'not in the library yet', output: 'missing' };
+  },
+});
+```
+
+The step runs after the write, so only later finish steps may follow its outputs, under the same phase rules as any finish step: a library-manager step's outputs take library-manager, media-server and notify steps, a notify step's only notify steps. The editor draws the outputs and its "+" search offers only what fits there. A step that both outputs lead into runs when either is taken; a step beside it on the same output (several finish steps on Replace original's output) runs whatever it answers. The job page shows the output it took, and the steps behind the others as not run. A bypassed node passes the file on its first output. A node with one output (or none) is no branch: `output` is ignored and what follows it runs whatever it answers. Plugins built for an older SDK declare no outputs and work as before.
 
 ### The Damaged side (SDK 1.1)
 

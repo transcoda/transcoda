@@ -80,6 +80,9 @@ export function definePlugin(p: TranscodaPlugin): TranscodaPlugin {
     if (node.kind !== 'finish' && node.run !== undefined) {
       throw new TypeError(`plugin ${p.name}: ${node.type} has a run hook but is not a finish node`);
     }
+    if (node.kind === 'finish' && node.outputs.some((o) => o.type !== 'file')) {
+      throw new TypeError(`plugin ${p.name}: finish node ${node.type} may only have file outputs`);
+    }
     if (
       node.kind === 'finish' &&
       node.finishPhase !== undefined &&

@@ -8,12 +8,14 @@ import {
 } from '@transcoda/sdk';
 import { fingerprintKey } from '../../db/repos/files.ts';
 import { findJob, type JobRow } from '../../db/repos/jobs/jobs.ts';
+import type { BranchTags } from '../../nodes/core/approval.ts';
 import { hookJobOf } from '../../plugins/runtime/hooks.ts';
 // Two functions are named replaceOriginal: the finish node (nodes/core/finish.ts) and this one.
 import { fingerprintFromStats } from '../files/replace.ts';
 import { contentHash } from '../media/content-hash.ts';
 import type { JobControl } from '../queue/scheduler.ts';
 import { actionNode, finishRunContext, jobUrl } from '../walk/walk.ts';
+import { outputTaken } from './branch-outputs.ts';
 import type { PipelineCore } from './core.ts';
 import { traceFinish } from './trace.ts';
 import {
@@ -201,17 +203,19 @@ export async function afterReplace(
  * Runs one plugin finish action after the write. Returns false when the job was stopped (cancel
  * or shutdown) meanwhile: the caller records that and ends the job `done`. A failure, a throw
  * (timeout, crash, bad answer) or a refusal is never an exception here: a required step records
- * a problem, a best-effort step a warning. Never called for a dry run.
+ * a problem, a best-effort step a warning. Otherwise returns the output the step took (a step
+ * with outputs to pick from, `branchOutputs`; see `outputTaken`), null for none. Never called
+ * for a dry run.
  */
 export async function pluginStep(
   core: PipelineCore,
   job: JobRow,
   ctl: JobControl,
   p: StepFile,
-  action: PluginFinishAction,
+  action: PluginFinishAction & BranchTags,
   w: Written,
   extra: StepExtra = {},
-): Promise<boolean> {
+): Promise<{ port: string | null } | false> {
   if (job.dryRun) throw new Error('a plugin finish step reached a dry run');
   const { registry } = core.deps;
   const ctx = finishRunContext(
@@ -309,15 +313,25 @@ export async function pluginStep(
   } else {
     core.warnNode(job, p, action, `${action.description}: ${result.message}`);
   }
-  // The step's own answer on the job (C2), as the job page and get_job show it. The plugin
-  // process has already redacted it with the plugin's secrets (`redactResult`), like the log line.
+  const { port, unknown } = outputTaken(action.branchOutputs, result);
+  if (unknown !== null) {
+    core.warnNode(
+      job,
+      p,
+      action,
+      `${action.description}: answered with output ${unknown}, which it does not have`,
+    );
+  }
+  // The step's own answer on the job (C2), as the job page and get_job show it, with the output
+  // it took. The plugin process has already redacted it with the plugin's secrets
+  // (`redactResult`), like the log line.
   traceFinish(core, job, ctl, {
     nodeId: action.nodeId,
     workflowPath: action.workflowPath,
     source: 'plugin',
-    port: null,
+    port,
     reason: result.ok ? result.message : `failed: ${result.message}`,
     startedAt,
   });
-  return true;
+  return { port };
 }

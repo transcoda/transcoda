@@ -27,6 +27,7 @@ import type { ExecuteOutcome, JobControl, JobExecutor, SlotFit } from '../queue/
 import { actionNode } from '../walk/walk.ts';
 import { awaitApproval } from './approval.ts';
 import { preparedFromParked, readParkedJob } from './approval-resume.ts';
+import { BranchRun } from './branch-outputs.ts';
 import { takeElse } from './branches.ts';
 import { PipelineCore } from './core.ts';
 import { coverFailure, coverTimeoutMs, encode } from './encode.ts';
@@ -400,8 +401,10 @@ export class Pipeline implements JobExecutor {
     const wrote = () => p.written !== null;
     /** The highest finish phase a plugin step already ran in (-1: none). */
     let lastPluginRank = -1;
+    /** The outputs the plugin steps with outputs took; a step behind another one is passed over. */
+    const branches = new BranchRun();
     for (const [actionIndex, action] of p.actions.entries()) {
-      if (actionIndex < from) continue;
+      if (actionIndex < from || !branches.runs(action)) continue;
       if (wrote() && ctl.signal.aborted && ctl.stopReason() === 'shutdown') {
         problems.push(stoppedBefore(ctl));
         break;
@@ -517,16 +520,19 @@ export class Pipeline implements JobExecutor {
             problem(
               `${action.description}: skipped, its phase ${action.phase} is earlier than a phase that already ran`,
             );
+            branches.took(this.core, job, ctl, p, action, null);
           } else if (!wrote()) {
             // Unreachable: prepare ends such jobs kept_original, and validation orders them after
             // the write.
             return fail(final('internal', 'plugin finish step before a write'));
           } else {
             lastPluginRank = finishPhaseRank(action.phase);
-            if (!(await pluginStep(this.core, job, ctl, p, action, state))) {
+            const answer = await pluginStep(this.core, job, ctl, p, action, state);
+            if (!answer) {
               problems.push(stoppedBefore(ctl));
               break;
             }
+            branches.took(this.core, job, ctl, p, action, answer.port);
           }
         }
       } catch (err) {

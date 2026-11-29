@@ -131,9 +131,15 @@ export interface FinishRunContext extends HookContextBase {
   /** The job's workflow name, as the job page shows it. */
   workflowName: string;
 }
+/**
+ * `output` (since 1.6.0) is for a finish node that declares two or more outputs: the id of the one
+ * the file leaves by, so the steps wired to it run and the steps behind the others do not. Left
+ * out, a step that answers `ok: true` takes its first output and one that fails takes none. A node
+ * with one output or none ignores it.
+ */
 export type FinishRunResult =
-  | { ok: true; message: string }
-  | { ok: false; message: string; retryable?: boolean | undefined };
+  | { ok: true; message: string; output?: string | undefined }
+  | { ok: false; message: string; retryable?: boolean | undefined; output?: string | undefined };
 
 export interface DataContext extends HookContextBase {}
 /**
