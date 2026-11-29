@@ -159,6 +159,15 @@ describe('PlanView', () => {
           action: 'embed' as const,
           note: '',
         },
+        {
+          file: 'Maple Lane.S01E03.fr.forced.srt',
+          language: 'fra',
+          forced: true,
+          sdh: false,
+          codec: 'subrip',
+          action: 'extract' as const,
+          note: 'from subtitle #5, removed from the file',
+        },
       ],
     };
     render(
@@ -193,8 +202,11 @@ describe('PlanView', () => {
       ['German', 'Yes', 'No', 'Embed'],
       ['English', 'No', 'Yes', 'Drop'],
       ['Untagged', 'No', 'No', 'Embed'],
+      ['French', 'Yes', 'No', 'Write'],
     ]);
     expect(within(region).getByText("container can't hold it")).toBeTruthy();
+    expect(within(region).getByText('from subtitle #5, removed from the file')).toBeTruthy();
+    expect(within(region).getByText('2 of 3 embedded, 1 written')).toBeTruthy();
   });
 
   it('shows no subtitle-files table without sidecars', () => {

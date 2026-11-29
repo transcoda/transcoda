@@ -259,6 +259,28 @@ describe('walk', () => {
         }
       });
 
+      it('a plugin build hook cannot add or change a subtitle file to write', async () => {
+        const out = {
+          sourceIndex: 2,
+          file: 'Show.en.srt',
+          codec: 'copy' as const,
+          format: 'srt' as const,
+          ifExists: 'keep' as const,
+          label: { language: 'eng', forced: false, sdh: false, codec: 'subrip' },
+        };
+        for (const edit of [
+          (m: BuildModel) => ({ ...m, sidecarOutputs: [out] }),
+          (m: BuildModel) => ({ ...m, sidecarOutputs: [{ ...out, file: '../../x.srt' }] }),
+        ]) {
+          const { deps } = pluginBuild(edit);
+          expect(await walk(deps, input(buildGraph))).toMatchObject({
+            kind: 'failed',
+            nodeId: 'pa',
+            reason: 'plugin build hooks cannot change subtitle files to write',
+          });
+        }
+      });
+
       it('a plugin build hook that leaves the input files alone passes', async () => {
         const { deps } = pluginBuild((m) => ({ ...m, globalArgs: [...m.globalArgs, '-x'] }));
         expect(await walk(deps, input(buildGraph))).toMatchObject({ kind: 'built' });

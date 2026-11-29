@@ -248,6 +248,32 @@ export interface ExtraInput {
   label: { file: string; language: string | null; forced: boolean; sdh: boolean };
 }
 
+/**
+ * A subtitle track of the source written to a file next to the video (since 1.6.0): core's
+ * Extract subtitles to files. The engine extracts it from the source and the write step (Replace
+ * original, Move or copy) puts it next to the file it writes, under `file`.
+ */
+export interface SidecarOutput {
+  /** The probe index of the source's subtitle stream. */
+  sourceIndex: number;
+  /**
+   * The file's name (no folder): the video's name without its extension, then the language and
+   * flags, then the format's extension (`Example Show S01E03.en.forced.srt`).
+   */
+  file: string;
+  /** What ffmpeg writes: the track as it is (`copy`), or converted to SubRip or ASS. */
+  codec: 'copy' | 'srt' | 'ass';
+  /** ffmpeg's muxer for the file. */
+  format: 'srt' | 'ass' | 'webvtt' | 'sup';
+  /**
+   * A file of that name already there when the write step runs: keep it, or replace it (the old
+   * file goes to the recycle folder). Move or copy never replaces a file.
+   */
+  ifExists: 'keep' | 'replace';
+  /** For plan text: language (639-2/T or null), forced, sdh, and the source track's codec. */
+  label: { language: string | null; forced: boolean; sdh: boolean; codec: string };
+}
+
 export interface BuildModel {
   container: 'mkv' | 'mp4';
   streams: StreamPlan[];
@@ -256,6 +282,11 @@ export interface BuildModel {
    * walker fails a plugin build hook that does.
    */
   extraInputs?: ExtraInput[] | undefined;
+  /**
+   * Subtitle files to write next to the video (since 1.6.0). Only core nodes may add or change
+   * them: the walker fails a plugin build hook that does.
+   */
+  sidecarOutputs?: SidecarOutput[] | undefined;
   targets: DeviceProfileId[];
   inputArgs: string[];
   globalArgs: string[];

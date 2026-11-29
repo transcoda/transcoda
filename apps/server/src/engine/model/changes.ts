@@ -125,6 +125,7 @@ export function modelChanges(before: BuildModel, after: BuildModel): TraceChange
   if (
     !same(before.inputArgs, after.inputArgs) ||
     !same(before.globalArgs, after.globalArgs) ||
+    !same(before.sidecarOutputs ?? [], after.sidecarOutputs ?? []) ||
     recycles(before).some((r, i) => recycles(after)[i] !== r)
   ) {
     out.other = true;

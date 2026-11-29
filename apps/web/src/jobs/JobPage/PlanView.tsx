@@ -195,9 +195,13 @@ function LanguageTable({
 const SIDECAR_RESULT = {
   embed: { word: 'Embed', icon: 'check', cls: 'keep' },
   drop: { word: 'Drop', icon: 'cross', cls: 'drop' },
+  extract: { word: 'Write', icon: 'check', cls: 'keep' },
 } as const;
 
-/** Subtitle files read next to the video: what each one becomes. Not shown without any. */
+/**
+ * Subtitle files next to the video: what each one read there becomes, and each one written from a
+ * track. Not shown without any.
+ */
 function SidecarTable({ plan }: { plan: JobPlan }) {
   const headingId = useId();
   const sidecars = plan.sidecars ?? [];

@@ -115,4 +115,23 @@ describe('sidecarSummary', () => {
       }),
     ).toBe('2 of 3 embedded');
   });
+
+  it('counts the files written from tracks apart', () => {
+    const entry = (action: 'embed' | 'extract') => ({
+      file: 'a.srt',
+      language: 'eng',
+      forced: false,
+      sdh: false,
+      codec: 'subrip',
+      action,
+      note: '',
+    });
+    const base = mapleLanePlan();
+    expect(sidecarSummary({ ...base, sidecars: [entry('extract'), entry('extract')] })).toBe(
+      '2 written',
+    );
+    expect(sidecarSummary({ ...base, sidecars: [entry('embed'), entry('extract')] })).toBe(
+      '1 of 1 embedded, 1 written',
+    );
+  });
 });
