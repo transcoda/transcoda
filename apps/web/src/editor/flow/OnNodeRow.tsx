@@ -16,6 +16,7 @@ import {
   numberStep,
   onNodeControlKeys,
 } from '../model/schema-fields.ts';
+import { SEP, valueText } from '../model/setting-summary.ts';
 import { humanise, numberText } from '../model/value-text.ts';
 import type { ZoomLevel } from './use-zoom-level.ts';
 
@@ -27,7 +28,6 @@ function isObject(v: JsonValue | undefined): v is JsonObject {
 
 /** At most this many chips; the rest is one "+N" chip. */
 const MAX_CHIPS = 4;
-const SEP = ' · ';
 
 /** "Quality" + unit "CRF" → "Quality (CRF)", as the schema describes it. */
 const labelOf = (field: FieldDef) => (field.unit ? `${field.label} (${field.unit})` : field.label);
@@ -64,18 +64,6 @@ function chipsOf(field: FieldDef, value: JsonValue[], fields: FieldDef[], settin
   }
   if (chips.length <= MAX_CHIPS) return chips;
   return [...chips.slice(0, MAX_CHIPS), { text: `+${chips.length - MAX_CHIPS}` }];
-}
-
-/** A single value as short text. */
-function textOf(field: FieldDef, value: JsonValue | undefined): string {
-  if (value === undefined || value === null) return 'not set';
-  if (typeof value === 'boolean') return value ? 'on' : 'off';
-  if (typeof value === 'string') {
-    if (field.spec.kind === 'password') return 'set';
-    return field.spec.kind === 'enum' ? humanise(value) : value;
-  }
-  if (typeof value === 'number') return numberText(field.spec, value);
-  return 'set';
 }
 
 /**
@@ -159,12 +147,16 @@ export function OnNodeRow({
     );
   }
 
-  const chips = Array.isArray(value) ? chipsOf(field, value, fields, settings) : null;
+  // A list of objects reads as its count and first row, not a chip per row.
+  const chips =
+    Array.isArray(value) && field.spec.kind !== 'object-list'
+      ? chipsOf(field, value, fields, settings)
+      : null;
   const summary = chips
     ? chips.length > 0
       ? chips.map((c) => c.text).join(SEP)
       : 'none'
-    : `${label}${SEP}${textOf(field, value)}`;
+    : `${label}${SEP}${valueText(field, value)}`;
 
   if (level !== 'full') return <div className="tc-node-summary">{summary}</div>;
 
