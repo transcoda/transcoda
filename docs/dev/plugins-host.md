@@ -1,6 +1,6 @@
 # The plugin host
 
-The rules in force today for how core runs, sandboxes, installs, verifies and calls plugins: `apps/server/src/plugins/`, `apps/server/src/plugin-host/`, `packages/shared/src/plugins/` and `packages/sdk/`. Plugin authors read [`plugin-sdk.md`](../plugin-sdk.md); users read [`plugins.md`](../plugins.md). Where this page and the code disagree, the code wins.
+The rules in force today for how core runs, sandboxes, installs, verifies and calls plugins: `apps/server/src/plugins/`, `apps/server/src/plugin-host/`, `packages/shared/src/plugins/` and `packages/sdk/`. Plugin authors read [`plugin-sdk.md`](../plugin-sdk.md); users read [`plugins.md`](../plugins.md). The threat model for all of this is [threat-model.md](threat-model.md). Where this page and the code disagree, the code wins.
 
 ## Overview
 
