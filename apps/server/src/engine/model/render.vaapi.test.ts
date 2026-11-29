@@ -217,6 +217,21 @@ describe('renderArgs: VA-API with a CPU decode and an upload (fallbacks)', () =>
     expect(onCpu(render(encode('hevc_vaapi', 'nv12', ALL), amd({}, 'sourceStreams')))).toBe(true);
   });
 
+  it('a crop scaled back to the source size: scale_vaapi would pass the frame through, so the CPU crops', () => {
+    const f = {
+      crop: { width: 1920, height: 800, x: 0, y: 140 },
+      scale: { width: 1920, height: 1080 },
+    };
+    const args = render(encode('hevc_vaapi', 'nv12', f), amd());
+    expect(onCpu(args)).toBe(true);
+    expect(after(args, '-filter:0')).toBe(
+      'crop=w=1920:h=800:x=0:y=140,scale=w=1920:h=1080,format=nv12,hwupload',
+    );
+    // A scale alone to the source size changes nothing, so the GPU path stays.
+    const same = encode('hevc_vaapi', 'nv12', { scale: { width: 1920, height: 1080 } });
+    expect(onCpu(render(same, amd()))).toBe(false);
+  });
+
   it('a source of unknown size, or a rotated one (GPU frames are never turned upright)', () => {
     const unknown = probeOf([{ type: 'video', codec: 'h264', default: true }]);
     const rotated = probeOf([
@@ -333,7 +348,7 @@ describe('renderArgs: VA-API rate control and profiles', () => {
     expect(rate('av1_vaapi', null, 4000)).toEqual(['-b:0', '4000k']);
   });
 
-  it('capped quality: QVBR with the target 1k under the cap, so a driver without it gets VBR, not CBR', () => {
+  it('capped quality: QVBR with the target 1k under the cap, so ffmpeg never picks CBR at the cap', () => {
     expect(rate('hevc_vaapi', 24, 4000)).toEqual([
       '-global_quality:0',
       '24',
@@ -347,7 +362,9 @@ describe('renderArgs: VA-API rate control and profiles', () => {
   it('AV1 has no -qp: global_quality as a quantizer index, 4 × the node quality (63 is 255)', () => {
     expect(rate('av1_vaapi', 24, null)).toEqual(['-rc_mode:0', 'CQP', '-global_quality:0', '96']);
     expect(rate('av1_vaapi', 63, null)).toEqual(['-rc_mode:0', 'CQP', '-global_quality:0', '255']);
-    expect(rate('av1_vaapi', 0, null)).toEqual(['-rc_mode:0', 'CQP', '-global_quality:0', '0']);
+    // 0 would mean "unset" (the encoder's default), so the best quality asks for 1.
+    expect(rate('av1_vaapi', 0, null)).toEqual(['-rc_mode:0', 'CQP', '-global_quality:0', '1']);
+    expect(rate('hevc_vaapi', 0, null)).toEqual(['-rc_mode:0', 'CQP', '-qp:0', '1']);
     expect(rate('av1_vaapi', 30, 4000)).toEqual([
       '-global_quality:0',
       '120',

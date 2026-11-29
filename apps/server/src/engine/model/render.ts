@@ -393,6 +393,12 @@ function vaapiFrames(model: BuildModel, streams: StreamPlan[], r: RenderInput): 
     if (src?.width == null || src.height == null) return upload();
     if (Math.round(src.rotation ?? 0) % 360 !== 0) return upload();
     if (vaapiFiltersNeeded(s.videoFilters).some((f) => !filters.includes(f))) return upload();
+    // scale_vaapi passes frames through untouched when the size and format stay the same, which
+    // would drop a crop that only marks the frame's crop fields: such a crop runs on the CPU.
+    const out = s.videoFilters?.scale ?? s.videoFilters?.crop;
+    if (s.videoFilters?.crop && out?.width === src.width && out.height === src.height) {
+      return upload();
+    }
     frames.set(s, { kind: 'vaapi', format, source: { width: src.width, height: src.height } });
   }
   return frames;

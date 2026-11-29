@@ -164,9 +164,13 @@ const qsv: EncoderArgs = (i, s, profile) => {
 /**
  * VA-API rate control. No presets. A quality alone is constant QP (`-rc_mode CQP` with `qpFlag`).
  * Otherwise ffmpeg picks the first mode the driver has: a bitrate alone tries AVBR, VBR, then CBR;
- * a quality with a bitrate tries QVBR (the quality, capped), then ICQ (the quality, uncapped),
- * then VBR. The target sits 1k under the cap: with the bitrate equal to the maxrate ffmpeg would
- * pick CBR, at the cap, before VBR. `scale` maps the node's quality to the encoder's.
+ * a quality with a bitrate tries QVBR (the quality, capped). A driver without QVBR encodes at the
+ * quality without the cap (ICQ or CQP): the cap is Encode video's "never above the source"
+ * guard, and failing every such job over to software would cost more than a quality encode that
+ * may, rarely, land above it (#369 checks QVBR on Mesa). The target sits 1k under the cap, so
+ * ffmpeg never takes CBR at the cap. `scale` maps the node's quality to the encoder's; the
+ * result is at least 1, since ffmpeg reads a QP or global_quality of 0 as "unset" and uses the
+ * encoder's default instead.
  */
 function vaapiRate(qpFlag: 'qp' | 'global_quality', scale: (q: number) => number): EncoderArgs {
   return (i, s, profile) => {
@@ -175,12 +179,12 @@ function vaapiRate(qpFlag: 'qp' | 'global_quality', scale: (q: number) => number
       rate === null
         ? []
         : rate.kind === 'quality'
-          ? [`-rc_mode:${i}`, 'CQP', `-${qpFlag}:${i}`, String(scale(rate.quality))]
+          ? [`-rc_mode:${i}`, 'CQP', `-${qpFlag}:${i}`, String(Math.max(1, scale(rate.quality)))]
           : rate.kind === 'bitrate'
             ? [`-b:${i}`, kbps(rate.kbps)]
             : [
                 `-global_quality:${i}`,
-                String(scale(rate.quality)),
+                String(Math.max(1, scale(rate.quality))),
                 `-b:${i}`,
                 kbps(Math.max(1, rate.kbps - 1)),
                 `-maxrate:${i}`,
