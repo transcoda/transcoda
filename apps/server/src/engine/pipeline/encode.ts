@@ -46,6 +46,11 @@ import {
 const MAX_ERROR_LINES = 3;
 /** Bytes read from the end of a job log for a failure reason. */
 const REASON_TAIL_BYTES = 8 * 1024;
+/** Does a kept video stream encode with VA-API (whose device the render opens itself)? */
+const usesVaapi = (model: Prepared['model']) =>
+  kept(model).some(
+    (s) => s.type === 'video' && s.mode === 'convert' && (s.encoder?.endsWith('_vaapi') ?? false),
+  );
 /** A source frame count may differ from the output's by this many frames… */
 const FRAME_SLACK = 2;
 /** …or this fraction of the count, whichever is larger. */
@@ -211,11 +216,14 @@ export async function encode(
         return { kind: 'requeue', reason, failedGpus: failed };
       }
       // The GPU kept the frames on the GPU and gave up (Intel: a 4:2:2 source, which its decoder
-      // cannot take; NVIDIA: a CUDA filter that refused the frames): the same GPU once more with
-      // the picture work on the CPU, before a full software encode.
-      const device = slot?.device;
+      // cannot take; NVIDIA: a CUDA filter that refused the frames; VA-API: a decoder or VPP
+      // filter the driver lacks): the same GPU once more with the source decoded and the picture
+      // work done on the CPU, before a full software encode. VA-API may run on ffmpeg's default
+      // device (no slot device).
+      const device = slot?.device ?? undefined;
+      const vaapi = usesVaapi(p.model);
       if (
-        (device?.kind === 'qsv' || device?.kind === 'cuda') &&
+        (device?.kind === 'qsv' || device?.kind === 'cuda' || vaapi) &&
         !p.cpuDecode &&
         !gpuStalled &&
         p.args.includes('-hwaccel_output_format')
@@ -229,9 +237,11 @@ export async function encode(
           core.renderWarn(
             job,
             p,
-            device.kind === 'qsv'
-              ? `the Intel GPU encode failed (${cause ?? why}); retried with the source decoded on the CPU`
-              : `the NVIDIA GPU encode failed (${cause ?? why}); retried with the picture changes on the CPU`,
+            vaapi
+              ? `the VA-API encode failed (${cause ?? why}); retried with the source decoded on the CPU`
+              : device?.kind === 'qsv'
+                ? `the Intel GPU encode failed (${cause ?? why}); retried with the source decoded on the CPU`
+                : `the NVIDIA GPU encode failed (${cause ?? why}); retried with the picture changes on the CPU`,
           );
           core.deps.log.warn({
             msg: 'GPU decode failed, retrying with CPU decoding',

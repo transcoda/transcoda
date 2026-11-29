@@ -153,12 +153,16 @@ function encodeDevices(caps: Capabilities, stored: string): Settings['queue']['e
   for (const g of all.filter((x) => x.vendor === 'intel')) {
     out.push({ id: g.id, label: g.name, missing: false });
   }
+  // VA-API is opt-in: on an AMD GPU, Encode video must name a `*_vaapi` encoder.
+  for (const g of all.filter((x) => x.vendor === 'amd')) {
+    out.push({ id: g.id, label: `${g.name} (VA-API)`, missing: false });
+  }
   const setting = parseEncodeDevice(stored);
-  if (
-    (setting.kind === 'nvidia' || setting.kind === 'intel') &&
-    !out.some((d) => d.id === stored)
-  ) {
-    const name = setting.kind === 'nvidia' ? `GPU ${setting.index}` : `Intel GPU ${setting.pci}`;
+  if (setting.kind !== 'auto' && setting.kind !== 'cpu' && !out.some((d) => d.id === stored)) {
+    const name =
+      setting.kind === 'nvidia'
+        ? `GPU ${setting.index}`
+        : `${setting.kind === 'intel' ? 'Intel' : 'AMD'} GPU ${setting.pci}`;
     out.push({ id: stored, label: `${name} (not found: encodes on the CPU)`, missing: true });
   }
   return out;
@@ -183,7 +187,8 @@ function queueGpus(caps: Capabilities, order: string[]): Settings['queue']['gpus
     out.push({
       id,
       label: g ? `${gpuLabel(g)} (can't encode)` : `${id} (not found)`,
-      vendor: g?.vendor ?? (id.startsWith('intel:') ? 'intel' : 'nvidia'),
+      vendor:
+        g?.vendor ?? (id.startsWith('intel:') ? 'intel' : id.startsWith('amd:') ? 'amd' : 'nvidia'),
       missing: true,
     });
   }

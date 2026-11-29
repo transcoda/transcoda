@@ -12,12 +12,16 @@ import { defaultExec, type Exec } from './ffmpeg.ts';
 
 export type { Gpu };
 
-/** The setting's value, parsed: `auto`, `cpu`, `nvidia:<index>` or `intel:<pci address>`. */
+/**
+ * The setting's value, parsed: `auto`, `cpu`, `nvidia:<index>`, `intel:<pci address>` or
+ * `amd:<pci address>`.
+ */
 export type EncodeDevice =
   | { kind: 'auto' }
   | { kind: 'cpu' }
   | { kind: 'nvidia'; index: number }
-  | { kind: 'intel'; pci: string };
+  | { kind: 'intel'; pci: string }
+  | { kind: 'amd'; pci: string };
 
 /** `GPU 0: NVIDIA GeForce RTX 3060 (UUID: GPU-…)` lines of `nvidia-smi -L`; MIG lines are indented. */
 export function parseNvidiaSmiList(stdout: string): Gpu[] {
@@ -31,7 +35,7 @@ export function parseNvidiaSmiList(stdout: string): Gpu[] {
   return gpus;
 }
 
-/** The bits of /sys and /dev/dri the Intel probe reads, so tests can stand in for them. */
+/** The bits of /sys and /dev/dri the render-node probe reads, so tests can stand in for them. */
 export interface SysFs {
   /** Names of the render nodes (`renderD128`, …). */
   listRenderNodes(): Promise<string[]>;
@@ -65,8 +69,8 @@ const realSysFs: SysFs = {
   },
 };
 
-/** Intel's PCI vendor id, as the sysfs `device/vendor` file prints it. */
-const INTEL_VENDOR = '0x8086';
+/** The PCI vendor ids of the render-node GPUs, as the sysfs `device/vendor` file prints them. */
+const DRM_VENDORS: Record<string, 'intel' | 'amd'> = { '0x8086': 'intel', '0x1002': 'amd' };
 
 /** Arc (DG2) device ids, from Intel's public PCI id list. */
 const INTEL_NAMES: Record<string, string> = {
@@ -89,34 +93,47 @@ export function intelName(deviceId: string): string {
   return INTEL_NAMES[id] ?? `Intel GPU ${id}`;
 }
 
+/** A device id such as `0x73bf` as a name: `AMD GPU 73bf` (no name table yet). */
+export function amdName(deviceId: string): string {
+  return `AMD GPU ${deviceId.trim().toLowerCase().replace(/^0x/, '')}`;
+}
+
 /**
- * Intel GPUs from the DRM render nodes: vendor 0x8086 and openable. Sorted by PCI address (index
- * 0, 1, …). Never throws: no /sys/class/drm (macOS, some containers) means none detected.
+ * Intel and AMD GPUs from the DRM render nodes: vendor 0x8086 (Intel) or 0x1002 (AMD), and
+ * openable. One entry per render node, so each GPU names the node its encodes open. Intel GPUs
+ * first, then AMD, each sorted by PCI address (index 0, 1, … per vendor). Never throws: no
+ * /sys/class/drm (macOS, some containers) means none detected.
  */
-export async function probeIntelGpus(fs: SysFs = realSysFs): Promise<Gpu[]> {
+export async function probeDrmGpus(fs: SysFs = realSysFs): Promise<Gpu[]> {
   try {
     const found: Omit<Gpu, 'index'>[] = [];
     for (const node of await fs.listRenderNodes()) {
       try {
         const dev = `/sys/class/drm/${node}/device`;
-        if ((await fs.readFile(`${dev}/vendor`)).trim().toLowerCase() !== INTEL_VENDOR) continue;
+        const vendor = DRM_VENDORS[(await fs.readFile(`${dev}/vendor`)).trim().toLowerCase()];
+        if (vendor === undefined) continue;
         const renderNode = `/dev/dri/${node}`;
         if (!(await fs.canOpen(renderNode))) continue;
         const pci = basename(await fs.realpath(dev));
-        const name = intelName(await fs.readFile(`${dev}/device`));
-        found.push({ id: `intel:${pci}`, vendor: 'intel', name, renderNode, pci });
+        const id = await fs.readFile(`${dev}/device`);
+        const name = vendor === 'intel' ? intelName(id) : amdName(id);
+        found.push({ id: `${vendor}:${pci}`, vendor, name, renderNode, pci });
       } catch {
         // a node that cannot be read is not a usable GPU
       }
     }
-    found.sort((a, b) => (a.pci ?? '').localeCompare(b.pci ?? ''));
-    return found.map((g, index) => ({ ...g, index }));
+    return (['intel', 'amd'] as const).flatMap((vendor) =>
+      found
+        .filter((g) => g.vendor === vendor)
+        .sort((a, b) => (a.pci ?? '').localeCompare(b.pci ?? ''))
+        .map((g, index) => ({ ...g, index })),
+    );
   } catch {
     return [];
   }
 }
 
-/** NVIDIA GPUs from `nvidia-smi -L`, then Intel GPUs from the render nodes. Never throws. */
+/** NVIDIA GPUs from `nvidia-smi -L`, then Intel and AMD GPUs from the render nodes. Never throws. */
 export async function probeGpus(exec: Exec = defaultExec, fs?: SysFs): Promise<Gpu[]> {
   let nvidia: Gpu[] = [];
   try {
@@ -124,7 +141,7 @@ export async function probeGpus(exec: Exec = defaultExec, fs?: SysFs): Promise<G
   } catch {
     // no nvidia-smi: no NVIDIA GPU detected
   }
-  return [...nvidia, ...(await probeIntelGpus(fs))];
+  return [...nvidia, ...(await probeDrmGpus(fs))];
 }
 
 /**
@@ -210,8 +227,10 @@ export function parseEncodeDevice(value: string): EncodeDevice {
   if (value === 'cpu') return { kind: 'cpu' };
   const m = /^nvidia:(\d+)$/.exec(value);
   if (m?.[1]) return { kind: 'nvidia', index: Number(m[1]) };
-  const i = /^intel:([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7])$/.exec(value);
-  return i?.[1] ? { kind: 'intel', pci: i[1] } : { kind: 'auto' };
+  const d = /^(intel|amd):([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7])$/.exec(value);
+  if (d?.[1] === 'intel' && d[2]) return { kind: 'intel', pci: d[2] };
+  if (d?.[1] === 'amd' && d[2]) return { kind: 'amd', pci: d[2] };
+  return { kind: 'auto' };
 }
 
 /** The stored "GPU order"; a missing or corrupt row is the default (empty). */
@@ -269,6 +288,16 @@ function intelDevice(g: Gpu): RenderDevice | null {
   return g.renderNode ? { kind: 'qsv', renderNode: g.renderNode } : null;
 }
 
+/** An AMD GPU encodes through VA-API on its render node. */
+function amdDevice(g: Gpu): RenderDevice | null {
+  return g.renderNode ? { kind: 'vaapi', renderNode: g.renderNode } : null;
+}
+
+/** ffmpeg has a VA-API encoder (and render nodes were found: usableHardware drops them otherwise). */
+function hasVaapi(caps: Capabilities): boolean {
+  return caps.available && caps.encoders.some((e) => e.endsWith('_vaapi'));
+}
+
 /**
  * What the setting means on this machine: the device to render (null: ffmpeg's default, or none),
  * and whether a chosen GPU is missing (it then acts as CPU only). GPU 0 counts as present when
@@ -279,9 +308,9 @@ export function devicePlan(
   setting: EncodeDevice,
 ): { device: RenderDevice | null; missing: boolean } {
   const gpus = caps.available ? (caps.gpus ?? []) : [];
-  if (setting.kind === 'intel') {
-    const gpu = gpus.find((g) => g.vendor === 'intel' && g.pci === setting.pci);
-    const device = gpu ? intelDevice(gpu) : null;
+  if (setting.kind === 'intel' || setting.kind === 'amd') {
+    const gpu = gpus.find((g) => g.vendor === setting.kind && g.pci === setting.pci);
+    const device = gpu ? (setting.kind === 'intel' ? intelDevice(gpu) : amdDevice(gpu)) : null;
     return device ? { device, missing: false } : { device: null, missing: true };
   }
   if (setting.kind !== 'nvidia') return { device: null, missing: false };
@@ -294,20 +323,30 @@ export function devicePlan(
     : { device: null, missing: true };
 }
 
+/** Each GPU setting's encoders and hwaccel. */
+const VENDOR_HARDWARE: Record<'nvidia' | 'intel' | 'amd', [string, string]> = {
+  nvidia: ['_nvenc', 'cuda'],
+  intel: ['_qsv', 'qsv'],
+  amd: ['_vaapi', 'vaapi'],
+};
+
 /**
  * The capabilities Encode video and validation see under the setting: CPU only (or a missing GPU)
  * drops every hardware encoder and hwaccel; an NVIDIA GPU keeps NVENC and CUDA only, an Intel GPU
- * QSV only. Auto: as is.
+ * QSV only, an AMD GPU VA-API only (which `auto` never picks: a node names the encoder). Auto: as
+ * is.
  */
 export function effectiveCapabilities(caps: Capabilities, setting: EncodeDevice): Capabilities {
   if (!caps.available || setting.kind === 'auto') return caps;
-  const present =
-    (setting.kind === 'nvidia' || setting.kind === 'intel') && !devicePlan(caps, setting).missing;
-  const [suffix, hwaccel] = setting.kind === 'intel' ? ['_qsv', 'qsv'] : ['_nvenc', 'cuda'];
+  const software = caps.encoders.filter((e) => !isHardwareEncoder(e));
+  if (setting.kind === 'cpu' || devicePlan(caps, setting).missing) {
+    return { ...caps, encoders: software, hwaccels: [] };
+  }
+  const [suffix, hwaccel] = VENDOR_HARDWARE[setting.kind];
   return {
     ...caps,
-    encoders: caps.encoders.filter((e) => !isHardwareEncoder(e) || (present && e.endsWith(suffix))),
-    hwaccels: present ? caps.hwaccels.filter((h) => h === hwaccel) : [],
+    encoders: caps.encoders.filter((e) => !isHardwareEncoder(e) || e.endsWith(suffix)),
+    hwaccels: caps.hwaccels.filter((h) => h === hwaccel),
   };
 }
 
@@ -342,7 +381,7 @@ export function slotGpuLabel(slot: EncodeSlot, caps: Capabilities): string {
 /** The GPU ids of a slot's device, when the device names one. */
 function deviceGpuId(device: RenderDevice | null, caps: Capabilities): string | null {
   if (device?.kind === 'cuda') return `nvidia:${device.index}`;
-  if (device?.kind !== 'qsv') return null;
+  if (device?.kind !== 'qsv' && device?.kind !== 'vaapi') return null;
   const node = device.renderNode;
   return (caps.available ? caps.gpus : undefined)?.find((g) => g.renderNode === node)?.id ?? null;
 }
@@ -350,7 +389,7 @@ function deviceGpuId(device: RenderDevice | null, caps: Capabilities): string | 
 /**
  * The GPUs auto can encode on, in the GPU order: NVIDIA ones when ffmpeg has NVENC (GPU 0 unnamed
  * when nvidia-smi listed none, as devicePlan counts it), Intel ones with a render node when ffmpeg
- * has a QSV encoder.
+ * has a QSV encoder. Never AMD ones: auto never picks VA-API.
  */
 export function usableGpus(caps: Capabilities, order: string[] = []): Gpu[] {
   const listed = caps.available ? (caps.gpus ?? []) : [];
@@ -359,7 +398,9 @@ export function usableGpus(caps: Capabilities, order: string[] = []): Gpu[] {
       ? [{ id: 'nvidia:0', vendor: 'nvidia', index: 0, name: '' }]
       : [];
   return orderGpus([...unnamed, ...listed], order).filter((g) =>
-    g.vendor === 'nvidia' ? hasNvenc(caps) : hasQsv(caps) && g.renderNode !== undefined,
+    g.vendor === 'nvidia'
+      ? hasNvenc(caps)
+      : g.vendor === 'intel' && hasQsv(caps) && g.renderNode !== undefined,
   );
 }
 
@@ -403,6 +444,13 @@ export function encodeSlots(
   const only = gpus[0];
   if (setting.kind === 'auto' && gpus.length === 1 && only?.vendor === 'intel') {
     return [{ id: 'encode', label: 'Encode', device: intelDevice(only), gpuId: only.id }];
+  }
+  // No GPU auto encodes on, but an AMD GPU: auto never picks VA-API, yet a node that names a
+  // `*_vaapi` encoder encodes on the first AMD GPU's render node, not on whatever node ffmpeg
+  // opens first.
+  const amd = (caps.available ? (caps.gpus ?? []) : []).find((g) => g.vendor === 'amd');
+  if (setting.kind === 'auto' && gpus.length === 0 && amd && hasVaapi(caps)) {
+    return [{ id: 'encode', label: 'Encode', device: amdDevice(amd), gpuId: amd.id }];
   }
   const { device } = devicePlan(caps, setting);
   return [{ id: 'encode', label: 'Encode', device, gpuId: deviceGpuId(device, caps) }];
