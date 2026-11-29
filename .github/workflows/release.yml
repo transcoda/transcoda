@@ -1,8 +1,10 @@
 name: Release
 
 # Push a tag v<version> on main (or a release/* branch for a patch) after the release pull request is merged (docs/releasing.md).
-# This checks the tag against the version in apps/server/package.json and publishes the GitHub
-# Release with that version's CHANGELOG.md section. docker.yml builds and pushes the image.
+# This checks the tag against the version in apps/server/package.json and creates the GitHub
+# Release with that version's CHANGELOG.md section as a draft. docker.yml builds and pushes the
+# image, attaches its provenance and SBOM to the draft, adds the image digest to its notes and then
+# publishes it: releases are immutable, so nothing can be added once a release is published.
 on:
   push:
     tags: ['v[0-9]*']
@@ -63,13 +65,19 @@ jobs:
           **Docker image:** \`ghcr.io/transcoda/transcoda:$VERSION\`
           NOTES
           cat notes.md
-      - name: Publish the GitHub Release
+      # A draft only: docker.yml's release-assets job attaches the files to it, and its
+      # publish-release job publishes it (with --latest, or as a pre-release for v<x.y.z>-<pre>).
+      - name: Create the GitHub Release as a draft
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ steps.tag.outputs.version }}
         run: |
           set -eu
-          flags=""
-          case "$VERSION" in *-*) flags="--prerelease" ;; *) flags="--latest" ;; esac
-          gh release create "$TAG" --title "Transcoda $VERSION" --notes-file notes.md --verify-tag $flags
+          # A re-run must not add a second draft for the same tag (docker.yml would pick either).
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::a release for $TAG already exists"; exit 1
+          fi
+          flags=()
+          case "$VERSION" in *-*) flags=(--prerelease) ;; esac
+          gh release create "$TAG" --draft --title "Transcoda $VERSION" --notes-file notes.md --verify-tag "${flags[@]}"

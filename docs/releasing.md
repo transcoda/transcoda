@@ -26,7 +26,7 @@ The plugin SDK (`packages/sdk`) and each official plugin in [transcoda-plugins](
 
 A pre-release tag (`v0.3.0-rc.1`) publishes only its own version tag, never `latest` or `0.3`.
 
-Every pushed image (releases and `main`) gets a signed build provenance and an SBOM attestation, stored in GHCR next to it; on a release tag the Docker workflow also attaches both to the GitHub Release (`transcoda-v<version>.sigstore.json`, the same provenance as `transcoda-v<version>.intoto.jsonl`, and `transcoda-v<version>.spdx.json`). The Docker workflow also adds the image's digest to the release notes, with the command that verifies it. How to check them is in [`SECURITY.md`](../SECURITY.md#verifying-the-image).
+Every pushed image (releases and `main`) gets a signed build provenance and an SBOM attestation, stored in GHCR next to it; on a release tag the Docker workflow also attaches both to the GitHub Release (`transcoda-v<version>.sigstore.json`, the same provenance as `transcoda-v<version>.intoto.jsonl`, and `transcoda-v<version>.spdx.json`). The Docker workflow also adds the image's digest to the release notes, with the command that verifies it. All of this happens while the release is still a draft; GitHub Releases are immutable once published, so their files, notes and tag never change afterwards. How to check them is in [`SECURITY.md`](../SECURITY.md#verifying-the-image).
 
 ## Schedule
 
@@ -63,7 +63,7 @@ You need maintainer rights. Every step except the tag runs through a normal pull
    git push origin v0.2.0
    ```
 
-6. **Watch the workflows.** `release.yml` checks that the tag matches the version in `apps/server/package.json` and is on `main` (or a `release/*` branch), then publishes the GitHub Release with the `CHANGELOG.md` section, its screenshots linked to the tagged files. `docker.yml` builds and pushes the image tags above for amd64 and arm64.
+6. **Watch the workflows.** `release.yml` checks that the tag matches the version in `apps/server/package.json` and is on `main` (or a `release/*` branch), then creates the GitHub Release as a **draft** with the `CHANGELOG.md` section, its screenshots linked to the tagged files. `docker.yml` builds and pushes the image tags above for amd64 and arm64, attaches the provenance and SBOM to the draft, adds the image digest to its notes, and publishes it once the image passed its sandbox and hardening checks. Don't publish the draft by hand: a published release is immutable, and a file added later can't go on it. If a check fails, the draft stays unpublished: re-run the failed job if it was a flake, otherwise delete the draft and cut the next patch.
 7. **Close the milestone** and create the next one, four weeks out.
 
 A patch release is the same, from `main`. If `main` already has features meant for the next minor release, branch the patch from the last release tag instead (`git switch -c release/0.2.1 v0.2.0`), cherry-pick the fixes, run `pnpm release 0.2.1`, push the branch and tag its head (keep the branch: the release check looks for it). Then copy the new `CHANGELOG.md` section and `changelog.json` entry to `main` in a pull request.
@@ -85,4 +85,4 @@ A patch release is the same, from `main`. If `main` already has features meant f
 
 To check the package before a release: `pnpm --filter @transcoda/sdk build && pnpm --filter @transcoda/sdk pack`.
 
-Release tags are protected: once pushed, a tag can't be moved or deleted. If a release is broken, cut the next patch version; never re-tag.
+Release tags are protected: once pushed, a tag can't be moved or deleted. Published releases are immutable: their files and notes can't be changed either. If a release is broken, cut the next patch version; never re-tag.
