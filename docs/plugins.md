@@ -1,6 +1,6 @@
 # Plugins: user guide
 
-Plugins add nodes, integrations and finish steps to Transcoda. Six official ones ship with M3: **Sonarr**, **Radarr**, **Jellyfin**, **TMDB**, **ntfy** and **Discord**; **Bazarr** and **Seerr** (Jellyseerr, Overseerr) follow. This page is for people who run Transcoda; to write a plugin, read [`plugin-sdk.md`](plugin-sdk.md). Variables mentioned here are listed in [`env.md`](env.md).
+Plugins add nodes, integrations and finish steps to Transcoda. Six official ones ship with M3: **Sonarr**, **Radarr**, **Jellyfin**, **TMDB**, **ntfy** and **Discord**; **Bazarr** and **Seerr** (Jellyseerr, Overseerr) follow, and **Apprise** is next. This page is for people who run Transcoda; to write a plugin, read [`plugin-sdk.md`](plugin-sdk.md). Variables mentioned here are listed in [`env.md`](env.md).
 
 ## Installing
 
@@ -150,6 +150,26 @@ On an Approval's **Waiting** output (plugin version 1.1, Transcoda 0.10), the em
 
 Discord's rate limit is handled by Transcoda: it waits and retries once, and a second 429 ends the step with `Discord rate limit; try again later` (job **done** with a warning). The webhook URL never appears in a message.
 
+### Apprise
+
+Node: **Notify (Apprise)** (`apprise:notify`, a finish step). Sends a notification through an [Apprise API](https://github.com/caronc/apprise-api) server you run (the `caronc/apprise` container), so one step reaches Telegram, email, Gotify, Pushover, Slack, Matrix and the many other services [Apprise](https://github.com/caronc/apprise) supports. Transcoda talks only to that server; Apprise does the rest. The plugin is new: it is in the catalog from its first release, apprise 1.0.0, which is not out yet.
+
+| Setting | What it is |
+| --- | --- |
+| Apprise API server | The server's address, for example `http://apprise:8000`. |
+| Apprise URLs | The services to notify, as [Apprise URLs](https://github.com/caronc/apprise/wiki) (`tgram://…`, `mailto://…`), separated by a space or comma. **A secret**: these URLs hold passwords and tokens. Leave it empty to use a configuration key instead. |
+| Configuration key | Or the key of a configuration saved on the Apprise API server (its `/cfg` page). Also a secret: anyone who has the key can notify through it. Fill in the URLs or the key, not both. |
+| Also notify when a job fails | Off by default. When on, any workflow's failed job is announced. |
+| Tag for failed jobs | With a configuration key only: which of its URLs get failed-job notifications. Empty: the configuration's untagged URLs. |
+
+Node settings: **title** (as for ntfy), **events** (`done` or `problems-only`, as for ntfy) and **tag**: with a configuration key, the tag picks which of its URLs are notified (a comma means *or*, a space *and*); empty sends to its untagged URLs. The message names the file, the outcome and the size change, lists any problems, and ends with the job page (with `TRANSCODA_PUBLIC_URL` set). Apprise gets the notification type *success* for a clean job, *warning* when the job needs attention and *failure* for a failed job, so services that show it pick the matching icon or colour.
+
+On an Approval's **Waiting** output, the message says **Waiting for your approval** (or **Still waiting for your approval** for the reminder a day before), names the file and the size change, says when the result expires (in UTC), and names the job page where you approve or reject. It is sent even with `problems-only`, since you have to act.
+
+**Test connection** asks the server's `/status`, which sends nothing to anyone. With a configuration key it also checks that the key holds a configuration and says how many URLs it has; Apprise URLs are only counted, and each service is first tried by a real notification.
+
+Failure handling: Apprise answers only once it has tried every service. A service it could not reach, a key with no configuration (or no URL for the tag) or a request it refuses ends the step with a readable message, and the job stays **done** with a warning. The Apprise URLs and the key never appear in a message.
+
 ### Bazarr
 
 Nodes: **Subtitles in Bazarr** (`bazarr:has-subtitles`, a data node), **Has subtitles (Bazarr)** (`bazarr:subtitles-present`, a condition), **Get subtitles now (Bazarr)** (`bazarr:get-subtitles-now`, an action) and **Rescan in Bazarr** (`bazarr:rescan`, a finish step). Needs Bazarr 1.4.0 or newer.
@@ -252,7 +272,7 @@ On the job page, **Waiting for your approval** shows the size before and after a
 
 **Wait at most (days)** (1 to 30, default 7): with no answer by then, the result is rejected the same way ("not approved within 7 days"). A person signed in to Transcoda can approve or reject, and so can an API token with the `jobs:approve` scope (`POST /api/v1/jobs/<id>/approve` or `/reject`, or the `approve_job` and `reject_job` tools of the [MCP server](mcp.md)); the answer is recorded as the token's user.
 
-**Waiting** is the third output: the steps wired to it say that a result waits for you. They run as soon as the result is parked, and once more a day before it expires (only when it waits longer than a day), marked as a reminder. Only notification steps can follow Waiting: **Notify webhook**, **Notify (ntfy)**, **Notify (Discord)** and other plugin steps of the *notify* phase; nothing there can write, since there is nothing to write yet. The job does not hold up the queue while they send, and you can approve or reject at once: the answer is acted on as soon as the notification has gone out. A notification that fails is a warning on the job, which keeps waiting. A dry run never waits, so it sends nothing from Waiting. Example: wire **Notify (ntfy)** or **Notify (Discord)** to Waiting; their messages say that a result waits, until when, and (with `TRANSCODA_PUBLIC_URL` set, [env.md](env.md)) link to the job page, where you approve or reject. See [ntfy](#ntfy) and [Discord](#discord).
+**Waiting** is the third output: the steps wired to it say that a result waits for you. They run as soon as the result is parked, and once more a day before it expires (only when it waits longer than a day), marked as a reminder. Only notification steps can follow Waiting: **Notify webhook**, **Notify (ntfy)**, **Notify (Discord)**, **Notify (Apprise)** and other plugin steps of the *notify* phase; nothing there can write, since there is nothing to write yet. The job does not hold up the queue while they send, and you can approve or reject at once: the answer is acted on as soon as the notification has gone out. A notification that fails is a warning on the job, which keeps waiting. A dry run never waits, so it sends nothing from Waiting. Example: wire **Notify (ntfy)** or **Notify (Discord)** to Waiting; their messages say that a result waits, until when, and (with `TRANSCODA_PUBLIC_URL` set, [env.md](env.md)) link to the job page, where you approve or reject. See [ntfy](#ntfy) and [Discord](#discord).
 
 A plugin step on Waiting gets `outcome: 'waiting'` and `approval: { expiresAt, reminder }` in its context (from SDK 1.5.0; see [plugin-sdk.md](plugin-sdk.md#approvals-waiting-sdk-15)); `afterBytes` is the size of the result that waits.
 
@@ -289,8 +309,8 @@ Only an added track is normalized, never a track in place, even when Encode audi
 A finish step runs after the file is replaced, so a failure never undoes the replacement and never loses the file. What the job shows depends on whether the step is required:
 
 - **Required** steps (the Sonarr and Radarr rescans) turn a failure into a **problem**: the job ends **done**, the Jobs page counts it under **Needs attention**, and the job page shows "Finished with a problem" with the step's own text, for example `Sonarr does not know /data/shows/Show/S01E01.mkv; nothing was rescanned`.
-- **Optional** steps (Jellyfin, Bazarr, ntfy, Discord) record a warning on the job and the job stays plainly done.
-- A required step (Sonarr, Radarr) that fails in a way that may pass on a second try (a timeout, a server error, the service unreachable) is retried once after 10 seconds before it counts as a problem. Optional steps (Jellyfin, Bazarr, ntfy, Discord) are not retried.
+- **Optional** steps (Jellyfin, Bazarr, ntfy, Discord, Apprise) record a warning on the job and the job stays plainly done.
+- A required step (Sonarr, Radarr) that fails in a way that may pass on a second try (a timeout, a server error, the service unreachable) is retried once after 10 seconds before it counts as a problem. Optional steps (Jellyfin, Bazarr, ntfy, Discord, Apprise) are not retried.
 
 To fix it, read the text, correct the cause (the API key, a path mapping, a service that was down), use **Test connection** on the Plugins page, and run the file again. To repeat only a failed rescan, use the **Rescan** action in Sonarr or Radarr itself. Plugin crashes are visible on the Plugins page (`restarting in 12 s`, `stopped: …`), and the nodes of a plugin that is not running are marked in the editor.
 
