@@ -7,6 +7,7 @@ import type { SessionService } from '../auth/sessions.ts';
 import type { TokenService } from '../auth/tokens.ts';
 import type { GpuLoadSampler } from '../capabilities/gpu-load.ts';
 import type { EngineService } from '../engine/engine.ts';
+import type { SavingsService } from '../engine/savings/savings.ts';
 import type { MetricsService } from '../metrics/service.ts';
 import type { NodeRegistry } from '../nodes/registry.ts';
 import type { Config } from '../platform/config.ts';
@@ -53,6 +54,8 @@ export interface AppDeps {
   workflows: WorkflowService;
   /** Queueing, scheduler, pipeline and events; started by bootstrap (tests start it themselves). */
   engine: EngineService;
+  /** Likely-savings estimates, one per library, in the background; stopped at shutdown. */
+  savings: SavingsService;
   /** Installed plugins: started by bootstrap (tests start it themselves), stopped at shutdown. */
   plugins: PluginService;
   /** Deep health check for monitors (`GET /system/health?deep=1`), cached for 10 s. */

@@ -70,6 +70,7 @@ import {
 } from './types.ts';
 
 export { APPROVAL_EXPIRY_CHECK_MS, ApprovalDesk } from './approval.ts';
+export { laneFor, pictureOf, sizeGateDecides } from './plan.ts';
 export { redactUrl } from './steps.ts';
 export { logPathFor, type PipelineDeps } from './types.ts';
 
