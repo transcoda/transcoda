@@ -35,6 +35,7 @@ import {
   findVersion,
   type LibraryNamer,
   listInactiveNamers,
+  listWorkflows,
 } from '../../db/repos/workflows.ts';
 import { jobProbeOf } from '../../engine/media/probe.ts';
 import { closedLibraries, runHoursHold } from '../../engine/queue/run-hours.ts';
@@ -335,4 +336,47 @@ export const stats = os.libraries.stats
     const { db } = context.deps;
     if (!liveLibrary(db, input.id)) throw errors.NOT_FOUND();
     return libraryStats(db, input.id);
+  });
+
+/**
+ * The library's likely-savings estimate, and the workflows one can be made for: every workflow
+ * (not sub-workflows), the one that feeds the library first.
+ */
+export const savings = os.libraries.savings
+  .use(requireScope('read'))
+  .handler(({ context, input, errors }) => {
+    const { db } = context.deps;
+    if (!liveLibrary(db, input.id)) throw errors.NOT_FOUND();
+    const workflows = listWorkflows(db)
+      .filter((w) => w.kind === 'workflow')
+      .map((w) => ({
+        id: w.id,
+        name: w.name,
+        version: w.activeVersion ?? w.currentVersion,
+        feeds: w.activeVersion !== null && w.activeLibraryId === input.id,
+      }))
+      .sort((a, b) => Number(b.feeds) - Number(a.feeds));
+    return { estimate: context.deps.savings.get(input.id), workflows };
+  });
+
+/** Starts the estimate in the background; the answer is its first state (running). */
+export const estimateSavings = os.libraries.estimateSavings
+  .use(requireScope('jobs:manage'))
+  .handler(({ context, input, errors }) => {
+    if (!liveLibrary(context.deps.db, input.id)) throw errors.NOT_FOUND();
+    const started = context.deps.savings.start(input.id, input.workflowId);
+    if (started.kind === 'not-found') throw errors.NOT_FOUND({ message: 'Workflow not found' });
+    if (started.kind === 'invalid') {
+      throw errors.WORKFLOW_INVALID({ data: { issues: started.issues } });
+    }
+    return started.estimate;
+  });
+
+/** Stops the running estimate, if any (the last state stays readable, as canceled). */
+export const cancelSavings = os.libraries.cancelSavings
+  .use(requireScope('jobs:manage'))
+  .handler(({ context, input, errors }) => {
+    if (!liveLibrary(context.deps.db, input.id)) throw errors.NOT_FOUND();
+    context.deps.savings.cancel(input.id);
+    return { ok: true as const };
   });

@@ -35,6 +35,8 @@ export {
   renderArgs,
   renderCommandLine,
   renderEncoders,
+  streamCodecArgs,
+  VIDEO_ENCODERS,
   yuv420Depth,
 } from './render.ts';
 export { type AutoPick, autoStreams, retarget } from './retarget.ts';

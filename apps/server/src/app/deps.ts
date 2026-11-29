@@ -16,6 +16,7 @@ import { listLibraries } from '../db/repos/libraries.ts';
 import { countUsers } from '../db/repos/users.ts';
 import { nodeSpawner, type ProcessSpawner } from '../engine/encode/process.ts';
 import { EngineService } from '../engine/engine.ts';
+import { SavingsService } from '../engine/savings/savings.ts';
 import { MetricsRecorder } from '../metrics/recorder.ts';
 import { MetricsService } from '../metrics/service.ts';
 import { createCoreRegistry, NodeRegistry, type RegisteredNode } from '../nodes/registry.ts';
@@ -208,6 +209,19 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
     nodes: registry,
     workflows,
     engine,
+    savings: new SavingsService({
+      db,
+      registry,
+      workflows,
+      capabilities: () => {
+        const c = encodingCaps();
+        return c.available
+          ? { encoders: c.encoders, filters: c.filters, hwaccels: c.hwaccels }
+          : { encoders: [], filters: [], hwaccels: [] };
+      },
+      now,
+      log: input.log,
+    }),
     plugins,
     settings: {
       db,

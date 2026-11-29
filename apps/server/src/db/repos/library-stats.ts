@@ -53,8 +53,8 @@ interface FileRow {
   summary: string | null;
 }
 
-/** A stored probe summary, as migration 25 writes it. */
-interface Summary {
+/** A stored probe summary, as migration 25 writes it (the estimate reads it too). */
+export interface Summary {
   video: { codec: string; width: number | null; height: number | null; hdr: string | null } | null;
   audioCodecs: string[];
   audioLanguages: (string | null)[];
@@ -63,7 +63,7 @@ interface Summary {
 
 const isList = (v: unknown): v is (string | null)[] => Array.isArray(v);
 
-function parseSummary(text: string | null): Summary | null {
+export function parseSummary(text: string | null): Summary | null {
   if (text === null) return null;
   try {
     const s = JSON.parse(text) as Partial<Summary> | null;

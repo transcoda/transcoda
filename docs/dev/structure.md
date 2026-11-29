@@ -93,6 +93,9 @@ engine/
   queue/         queue service, scheduler, catch-up, media pass, run hours
   pipeline/      pipeline.ts (entry), core, prepare, plan, encode, output, steps, branches, trace,
                  types; testing.ts (the harness)
+  savings/       savings.ts (entry, SavingsService): likely savings, a workflow walked in the
+                 background on stored probes, sized by measured results (ratios, signature,
+                 file-outcome); testing.ts
   engine.ts      EngineService, which wires the above
   testing/       builders.ts (probeOf, fileOf, capsOf); fixtures.ts (the real-ffmpeg fixtures,
                  tempDir)
@@ -164,7 +167,7 @@ The contract's routers set the vocabulary: `auth`, `tokens`, `settings`, `system
 | --- | --- | --- | --- |
 | `workflows` | `rpc/procedures/workflows.ts` | `workflows/` | `workflows/`, `editor/` |
 | `jobs`, `queue`, `runs` | same names | `engine/queue/`, `engine/pipeline/`, `db/repos/jobs/` | `jobs/` |
-| `libraries` | `rpc/procedures/libraries.ts` | `engine/queue/` (scan, catch-up), `db/repos/libraries.ts`, `db/repos/library-files.ts` | `libraries/` |
+| `libraries` | `rpc/procedures/libraries.ts` | `engine/queue/` (scan, catch-up), `engine/savings/`, `db/repos/libraries.ts`, `db/repos/library-files.ts`, `db/repos/library-savings.ts` | `libraries/` |
 | `recycle` | `rpc/procedures/recycle.ts` | `engine/files/` | `recycle/` |
 | `plugins` | `rpc/procedures/plugins.ts` | `plugins/` | `plugins/` |
 | `settings`, `tokens`, `system`, `fs` | same names | `settings.ts`, `auth/`, `system/` | `settings/` |

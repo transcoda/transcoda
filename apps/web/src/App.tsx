@@ -15,7 +15,7 @@ import { LibrariesPage } from './libraries/LibrariesPage.tsx';
 import { LibraryFilePage } from './libraries/LibraryFilePage.tsx';
 import { LibraryHealthPage } from './libraries/LibraryHealthPage.tsx';
 import { LibraryPage } from './libraries/LibraryPage.tsx';
-import { LibraryStatsPage } from './libraries/LibraryStatsPage.tsx';
+import { LibraryStatsPage } from './libraries/LibraryStatsPage/LibraryStatsPage.tsx';
 import { PluginsPage } from './plugins/PluginsPage/PluginsPage.tsx';
 import { RecyclePage } from './recycle/RecyclePage.tsx';
 import { SettingsPage } from './settings/SettingsPage.tsx';

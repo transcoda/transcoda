@@ -174,6 +174,7 @@ export async function createDeps(
       deps.gpuLoad.stop();
       deps.appUpdate.stop();
       deps.engine.catchUp.stop();
+      deps.savings.stop();
       clearInterval(timer);
       clearInterval(testOutputTimer);
       clearInterval(approvalTimer);
