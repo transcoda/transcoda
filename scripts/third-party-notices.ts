@@ -210,7 +210,29 @@ const dockerArg = (dockerfile: string, name: string): string => {
   return match[1];
 };
 
-/** The image's entries, versions read from docker/Dockerfile ARGs (NODE_IMAGE, JELLYFIN_FFMPEG_VERSION). */
+/**
+ * The release of the ffmpeg that only scores VMAF, from its two pins (`<tag>@sha256:<hex>`, one
+ * per architecture). Both must name the same release: Renovate moves them together.
+ */
+function vmafFfmpegRelease(dockerfile: string): string {
+  const tags = ['FFMPEG_VMAF_AMD64', 'FFMPEG_VMAF_ARM64'].map((name) => {
+    const pin = dockerArg(dockerfile, name);
+    const match = pin.match(/^(autobuild-[\d-]+)@sha256:[0-9a-f]{64}$/);
+    if (!match?.[1]) throw new Error(`docker/Dockerfile: ${name} ${pin} is not <tag>@sha256:<hex>`);
+    return match[1];
+  });
+  if (tags[0] !== tags[1]) {
+    throw new Error(
+      `docker/Dockerfile: the VMAF ffmpeg pins name two releases (${tags.join(', ')})`,
+    );
+  }
+  return tags[0] as string;
+}
+
+/**
+ * The image's entries, versions read from docker/Dockerfile ARGs (NODE_IMAGE,
+ * JELLYFIN_FFMPEG_VERSION, FFMPEG_VMAF_BRANCH and the FFMPEG_VMAF_* pins).
+ */
 export function imageEntries(dockerfile: string, texts: HandTexts): Entry[] {
   const nodeImage = dockerArg(dockerfile, 'NODE_IMAGE');
   const nodeMatch = nodeImage.match(/^node:(\d+\.\d+(?:\.\d+)?)-([a-z]+)/);
@@ -222,6 +244,9 @@ export function imageEntries(dockerfile: string, texts: HandTexts): Entry[] {
   const ffmpeg = dockerArg(dockerfile, 'JELLYFIN_FFMPEG_VERSION');
   const ffmpegTag = `v${ffmpeg.replace(`-${debian}`, '')}`;
   const nodeTag = nodeVersion.split('.').length === 2 ? `v${nodeVersion}.0` : `v${nodeVersion}`;
+  const vmafBranch = dockerArg(dockerfile, 'FFMPEG_VMAF_BRANCH');
+  const vmafRelease = vmafFfmpegRelease(dockerfile);
+  const vmafBuilds = `https://github.com/BtbN/FFmpeg-Builds/releases/tag/${vmafRelease}`;
   return [
     {
       name: 'jellyfin-ffmpeg',
@@ -235,6 +260,31 @@ export function imageEntries(dockerfile: string, texts: HandTexts): Entry[] {
           'jellyfin-ffmpeg is a separate program in the image (/usr/lib/jellyfin-ffmpeg/ffmpeg),',
           'installed from the Jellyfin Debian repository and run by Transcoda as a process.',
           `Its source code: https://github.com/jellyfin/jellyfin-ffmpeg at tag ${ffmpegTag}.`,
+          '',
+          texts('GPL-3.0.txt'),
+        ].join('\n'),
+      ),
+    },
+    {
+      name: 'FFmpeg for VMAF scoring',
+      version: `${vmafBranch} ${vmafRelease}`,
+      licence: 'GPL-3.0-or-later',
+      homepage: 'https://github.com/BtbN/FFmpeg-Builds',
+      origin: 'image',
+      usedBy: ['image'],
+      text: normalise(
+        [
+          'A second FFmpeg is a separate program in the image',
+          '(/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg), run by Transcoda as a process only to measure',
+          'VMAF; it includes libvmaf (BSD-2-Clause-Patent) and further libraries under their own',
+          `licenses. It is the static GPL build of the FFmpeg ${vmafBranch} release branch from`,
+          `BtbN/FFmpeg-Builds, release ${vmafRelease}:`,
+          vmafBuilds,
+          'Its source code: the archive name in /usr/lib/transcoda/ffmpeg-vmaf/BUILD names the FFmpeg',
+          'commit (https://github.com/FFmpeg/FFmpeg), and the build scripts of',
+          'https://github.com/BtbN/FFmpeg-Builds at that release name the source of every library',
+          'it includes. On request, the maintainers of Transcoda provide the complete corresponding',
+          'source through https://github.com/transcoda/transcoda/issues.',
           '',
           texts('GPL-3.0.txt'),
         ].join('\n'),

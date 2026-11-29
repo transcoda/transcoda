@@ -242,6 +242,19 @@ describe('loadConfig', () => {
     expect(c.ffprobePath).toBe('/x/ffprobe');
   });
 
+  it('scores VMAF with the main ffmpeg unless a scoring ffmpeg is named', () => {
+    expect(loadConfig({}).vmafFfmpegPath).toBe('ffmpeg');
+    expect(loadConfig({ TRANSCODA_FFMPEG_PATH: '/opt/ff/ffmpeg' }).vmafFfmpegPath).toBe(
+      '/opt/ff/ffmpeg',
+    );
+    expect(
+      loadConfig({
+        TRANSCODA_FFMPEG_PATH: '/opt/ff/ffmpeg',
+        TRANSCODA_VMAF_FFMPEG_PATH: '/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg',
+      }).vmafFfmpegPath,
+    ).toBe('/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg');
+  });
+
   it('parses output roots', () => {
     expect(loadConfig({}).outputRoots).toEqual([]);
     expect(loadConfig({ TRANSCODA_OUTPUT_ROOTS: '/out, /mnt/x' }).outputRoots).toEqual([

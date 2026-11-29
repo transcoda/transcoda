@@ -109,6 +109,22 @@ export const StatusOutputSchema = z.object({
 });
 export type StatusOutput = z.infer<typeof StatusOutputSchema>;
 
+/**
+ * The ffmpeg run only to score VMAF (TRANSCODA_VMAF_FFMPEG_PATH; the image bundles one with
+ * libvmaf): usable, with its version and the built-in VMAF models it loaded, or why not.
+ */
+export const VmafCapabilitySchema = z.discriminatedUnion('available', [
+  z.object({
+    available: z.literal(true),
+    path: z.string(),
+    version: z.string(),
+    /** The built-in models that loaded (`vmaf_v0.6.1`, `vmaf_4k_v0.6.1`). */
+    models: z.array(z.string()),
+  }),
+  z.object({ available: z.literal(false), path: z.string(), error: z.string() }),
+]);
+export type VmafCapability = z.infer<typeof VmafCapabilitySchema>;
+
 const ffmpegAvailable = z.object({
   available: z.literal(true),
   path: z.string(),
@@ -118,11 +134,14 @@ const ffmpegAvailable = z.object({
   filters: z.array(z.string()),
   /** Absent from probes made before GPU detection (and in tests): none detected. */
   gpus: z.array(GpuSchema).optional(),
+  /** Absent from probes made without the VMAF probe (tests): VMAF unavailable. */
+  vmaf: VmafCapabilitySchema.optional(),
 });
 const ffmpegUnavailable = z.object({
   available: z.literal(false),
   path: z.string(),
   error: z.string(),
+  vmaf: VmafCapabilitySchema.optional(),
 });
 
 /** The startup ffmpeg probe, as the server keeps it. */

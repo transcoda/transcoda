@@ -401,6 +401,7 @@ jobs:
           fi
           test "$(docker compose -f "$RUNNER_TEMP/compose.yml" exec -T transcoda stat -c '%a %u:%g' /run/transcoda/plugins)" = "2710 1000:65001"
           docker compose -f "$RUNNER_TEMP/compose.yml" exec -T -u 1000:1000 transcoda /usr/lib/jellyfin-ffmpeg/ffmpeg -v error -f lavfi -i testsrc=duration=1:size=64x64:rate=5 -f null -
+          docker compose -f "$RUNNER_TEMP/compose.yml" exec -T -u 1000:1000 transcoda /usr/lib/transcoda/ffmpeg-vmaf/ffmpeg -v error -f lavfi -i testsrc=duration=1:size=64x64:rate=5 -f lavfi -i testsrc=duration=1:size=64x64:rate=5 -lavfi '[0:v][1:v]libvmaf=model=version=vmaf_v0.6.1' -f null -
       - name: Children of the server (ffmpeg, ffprobe) start with no capabilities
         env:
           TAGS: ${{ needs.image.outputs.tags }}

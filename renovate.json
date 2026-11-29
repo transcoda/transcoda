@@ -98,6 +98,16 @@
       "prBodyNotes": [
         "**Release note:** this updates the ffmpeg that Transcoda runs. If users would notice it (new hardware support, a fixed encode or decode bug, a changed default), remove the `no user-facing change` label and add a `.changes/` note before merging; see `.changes/README.md`."
       ]
+    },
+    {
+      "description": "The ffmpeg that only scores VMAF (docker/ffmpeg-vmaf/install.sh): one pin per architecture, each a BtbN/FFmpeg-Builds month-end release tag with that architecture's archive checksum, read from the release's asset digests by the custom datasources below. Both architectures move to the same release in one pull request, tag and checksum together. Like jellyfin-ffmpeg it gets the FFmpeg title and the no-change label.",
+      "matchPackageNames": ["ffmpeg-vmaf-linux64", "ffmpeg-vmaf-linuxarm64"],
+      "groupName": "ffmpeg for VMAF",
+      "semanticCommitType": "FFmpeg",
+      "versioning": "regex:^autobuild-(?<major>\\d{4})-(?<minor>\\d{2})-(?<patch>\\d{2})-(?<build>\\d{2})-(?<revision>\\d{2})$",
+      "prBodyNotes": [
+        "**Release note:** this updates the ffmpeg that Transcoda runs only to score VMAF (never to encode). It rarely needs a note; see `.changes/README.md`. The real-ffmpeg check runs the scorer's tests against it."
+      ]
     }
   ],
   "customManagers": [
@@ -110,6 +120,46 @@
       "datasourceTemplate": "deb",
       "registryUrlTemplate": "https://repo.jellyfin.org/debian?suite=bookworm&components=main&binaryArch=amd64",
       "versioningTemplate": "deb"
+    },
+    {
+      "description": "The VMAF scoring ffmpeg's linux64 pin in docker/Dockerfile: release tag and archive SHA-256.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^docker/Dockerfile$/"],
+      "matchStrings": [
+        "ARG FFMPEG_VMAF_AMD64=(?<currentValue>autobuild-[0-9-]+)@sha256:(?<currentDigest>[0-9a-f]{64})"
+      ],
+      "depNameTemplate": "ffmpeg-vmaf-linux64",
+      "datasourceTemplate": "custom.btbn-ffmpeg-linux64",
+      "autoReplaceStringTemplate": "ARG FFMPEG_VMAF_AMD64={{{newValue}}}@sha256:{{{newDigest}}}"
+    },
+    {
+      "description": "The VMAF scoring ffmpeg's linuxarm64 pin in docker/Dockerfile: release tag and archive SHA-256.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^docker/Dockerfile$/"],
+      "matchStrings": [
+        "ARG FFMPEG_VMAF_ARM64=(?<currentValue>autobuild-[0-9-]+)@sha256:(?<currentDigest>[0-9a-f]{64})"
+      ],
+      "depNameTemplate": "ffmpeg-vmaf-linuxarm64",
+      "datasourceTemplate": "custom.btbn-ffmpeg-linuxarm64",
+      "autoReplaceStringTemplate": "ARG FFMPEG_VMAF_ARM64={{{newValue}}}@sha256:{{{newDigest}}}"
     }
-  ]
+  ],
+  "customDatasources": {
+    "btbn-ffmpeg-linux64": {
+      "description": "BtbN/FFmpeg-Builds month-end releases (daily ones are deleted after about two weeks) with the SHA-256 of their linux64 GPL 8.1 archive, from GitHub's asset digest. The 8.1 here and FFMPEG_VMAF_BRANCH in docker/Dockerfile follow jellyfin-ffmpeg's major.minor, by hand.",
+      "defaultRegistryUrlTemplate": "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases?per_page=100",
+      "format": "json",
+      "transformTemplates": [
+        "{\"releases\": $[$contains(tag_name, /^autobuild-[0-9]{4}-((01|03|05|07|08|10|12)-31|(04|06|09|11)-30|02-2[89])-/)].{\"version\": tag_name, \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[$contains(name, /^ffmpeg-n8\\.1(\\.[0-9]+)*-[0-9]+-g[0-9a-f]+-linux64-gpl-8\\.1\\.tar\\.xz$/)].digest, \"sha256:\")}[$exists(digest) and digest != \"\"]}"
+      ]
+    },
+    "btbn-ffmpeg-linuxarm64": {
+      "description": "BtbN/FFmpeg-Builds month-end releases (daily ones are deleted after about two weeks) with the SHA-256 of their linuxarm64 GPL 8.1 archive, from GitHub's asset digest. The 8.1 here and FFMPEG_VMAF_BRANCH in docker/Dockerfile follow jellyfin-ffmpeg's major.minor, by hand.",
+      "defaultRegistryUrlTemplate": "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases?per_page=100",
+      "format": "json",
+      "transformTemplates": [
+        "{\"releases\": $[$contains(tag_name, /^autobuild-[0-9]{4}-((01|03|05|07|08|10|12)-31|(04|06|09|11)-30|02-2[89])-/)].{\"version\": tag_name, \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[$contains(name, /^ffmpeg-n8\\.1(\\.[0-9]+)*-[0-9]+-g[0-9a-f]+-linuxarm64-gpl-8\\.1\\.tar\\.xz$/)].digest, \"sha256:\")}[$exists(digest) and digest != \"\"]}"
+      ]
+    }
+  }
 }
