@@ -162,6 +162,35 @@ describe('PluginProcess.start', () => {
     });
   });
 
+  it('refuses a bundle whose discovery differs from the one the stored manifest describes', async () => {
+    const discovery = {
+      setting: 'url',
+      ports: [8989],
+      probes: [{ path: '/ping', json: [{ field: 'status', equals: 'OK' }] }],
+    };
+    const { proc } = setup((c) => {
+      c.manifest = { ...TEST_MANIFEST, discovery: { ...discovery, ports: [22] } };
+    });
+    const err = (await proc
+      .start({ ...init, manifest: { ...TEST_MANIFEST, discovery } })
+      .catch((e: unknown) => e)) as PluginStartError;
+    expect(err.reason).toEqual({
+      kind: 'bad-manifest',
+      message: "the bundle's own manifest differs from the catalog entry in: discovery",
+    });
+    const { proc: dropped } = setup();
+    const gone = (await dropped
+      .start({ ...init, manifest: { ...TEST_MANIFEST, discovery } })
+      .catch((e: unknown) => e)) as PluginStartError;
+    expect(gone.reason).toMatchObject({ kind: 'bad-manifest' });
+    const { proc: same } = setup((c) => {
+      c.manifest = { ...TEST_MANIFEST, discovery };
+    });
+    await expect(
+      same.start({ ...init, manifest: { ...TEST_MANIFEST, discovery } }),
+    ).resolves.toBeDefined();
+  });
+
   it('accepts a network list when the catalog manifest predates it', async () => {
     const { proc } = setup((c) => {
       c.manifest = { ...TEST_MANIFEST, network: [{ origin: 'https://api.example.com' }] };
