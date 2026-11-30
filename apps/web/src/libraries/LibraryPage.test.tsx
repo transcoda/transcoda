@@ -462,7 +462,20 @@ describe('LibraryPage', () => {
       ),
     );
   });
-  it('going back to an earlier sort or search starts at its first page, not the page left there', async () => {
+  // Two tests, not one: each page here is 100 rendered rows, and the two halves together were the
+  // slowest test of the web project, close to its timeout under emulation.
+  async function onSecondPage() {
+    mocks.libraries.files.mockImplementation(async (q: { offset: number; limit: number }) =>
+      filesPage(q, 250),
+    );
+    await renderPage();
+    fireEvent.click(screen.getByRole('radio', { name: 'Table' }));
+    await screen.findByText('1–100 of 250');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('101–200 of 250');
+  }
+
+  it('going back to an earlier sort starts at its first page, not the page left there', async () => {
     mocks.libraries.files.mockImplementation(async (q: { offset: number; limit: number }) =>
       filesPage(q, 250),
     );
@@ -488,10 +501,10 @@ describe('LibraryPage', () => {
       ),
     );
     expect(await screen.findByText('1–100 of 250')).toBeTruthy();
+  });
 
-    // The same for a search typed and cleared.
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByText('101–200 of 250');
+  it('a search typed and cleared starts at the first page, not the page left there', async () => {
+    await onSecondPage();
     const box = screen.getByRole('searchbox', { name: 'Search this library' });
     fireEvent.change(box, { target: { value: 'night' } });
     await waitFor(() =>
@@ -928,6 +941,8 @@ describe('LibraryPage selection and running', () => {
   async function renderPageAt(path: string) {
     renderAt(path, page());
     await screen.findByRole('heading', { level: 1, name: 'Classic TV' });
-    await screen.findByRole('table', { name: 'Files' }).catch(() => null);
+    // Wait for the body (a show's seasons, a season's files) rather than for a Files table: a show
+    // page and a phone have none, so that wait always ran out its whole timeout.
+    await waitFor(() => expect(screen.queryByText(/^Loading/)).toBeNull());
   }
 });

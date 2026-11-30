@@ -31,8 +31,10 @@ export function discoverable(ip: string, classify: Classify = classifyAddress): 
 export interface LocalNetwork {
   /** `192.168.1.0/24` */
   network: string;
-  /** The server's own address there, never probed. */
+  /** The server's (first) own address there. */
   self: string;
+  /** Every address the server has in this /24: none of them is probed. */
+  own: string[];
   /** The /24's directed broadcast address. */
   broadcast: string;
 }
@@ -51,9 +53,18 @@ export function localNetworks(
       if (info.family !== 'IPv4' || info.internal || !discoverable(info.address, classify))
         continue;
       const prefix = info.address.split('.').slice(0, 3).join('.');
-      if (out.some((n) => n.network === `${prefix}.0/24`)) continue;
-      out.push({ network: `${prefix}.0/24`, self: info.address, broadcast: `${prefix}.255` });
-      if (out.length === MAX_NETWORKS) return out;
+      const known = out.find((n) => n.network === `${prefix}.0/24`);
+      if (known) {
+        known.own.push(info.address);
+        continue;
+      }
+      if (out.length === MAX_NETWORKS) continue;
+      out.push({
+        network: `${prefix}.0/24`,
+        self: info.address,
+        own: [info.address],
+        broadcast: `${prefix}.255`,
+      });
     }
   }
   return out;
@@ -65,7 +76,7 @@ export function hostsOf(net: LocalNetwork): string[] {
   const out: string[] = [];
   for (let i = 1; i <= 254; i++) {
     const ip = `${prefix}.${i}`;
-    if (ip !== net.self) out.push(ip);
+    if (!net.own.includes(ip)) out.push(ip);
   }
   return out;
 }

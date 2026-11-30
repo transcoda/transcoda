@@ -30,7 +30,7 @@ jobs:
       # 'true' when main moved since the last finished nightly (any outcome: a failure on the same
       # commit would only fail again), when there is none, or on a manual run.
       - id: changed
-        uses: transcoda/.github/actions/nightly-changed@6cbab13a1460137b6f20094173bc49b4c39b83e8 # v1.3.0
+        uses: transcoda/.github/actions/nightly-changed@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
 
   unit:
     needs: changed
@@ -87,7 +87,7 @@ jobs:
         with:
           pattern: nightly-*
           path: .local/artifacts
-      - uses: transcoda/.github/actions/nightly-issues@6cbab13a1460137b6f20094173bc49b4c39b83e8 # v1.3.0
+      - uses: transcoda/.github/actions/nightly-issues@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
         with:
           reports: |
             .local/artifacts/nightly-unit/vitest.json

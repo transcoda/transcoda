@@ -50,8 +50,18 @@ describe('localNetworks', () => {
       eth2: [iface('10.1.2.3')],
     });
     expect(nets).toEqual([
-      { network: '172.18.0.0/24', self: '172.18.0.5', broadcast: '172.18.0.255' },
-      { network: '192.168.1.0/24', self: '192.168.1.10', broadcast: '192.168.1.255' },
+      {
+        network: '172.18.0.0/24',
+        self: '172.18.0.5',
+        own: ['172.18.0.5'],
+        broadcast: '172.18.0.255',
+      },
+      {
+        network: '192.168.1.0/24',
+        self: '192.168.1.10',
+        own: ['192.168.1.10', '192.168.1.11'],
+        broadcast: '192.168.1.255',
+      },
     ]);
   });
 
@@ -64,6 +74,15 @@ describe('localNetworks', () => {
     expect(hosts).not.toContain('192.168.1.0');
     expect(hosts).not.toContain('192.168.1.255');
     expect(hosts.every((h) => discoverable(h))).toBe(true);
+  });
+
+  it("never probes any of the server's own addresses in a /24", () => {
+    const [net] = localNetworks({ eth0: [iface('192.168.1.10'), iface('192.168.1.11')] });
+    if (!net) throw new Error('no network');
+    const hosts = hostsOf(net);
+    expect(hosts).toHaveLength(252);
+    expect(hosts).not.toContain('192.168.1.10');
+    expect(hosts).not.toContain('192.168.1.11');
   });
 });
 

@@ -1,6 +1,7 @@
 // Linux-only checks around running plugin hosts as another user. A leaf module: it imports only
 // node built-ins and a type (config.ts's ConfigError would make an import cycle).
 import * as nodeFs from 'node:fs/promises';
+import { CHOOM_PATH, HOST_NICE, HOST_OOM_SCORE_ADJ, NICE_PATH } from '@transcoda/shared';
 import type { PluginIsolation } from '../../platform/config.ts';
 
 /** Raised at start when isolation is configured but cannot work; the server stops (never same-uid). */
@@ -35,10 +36,16 @@ export async function assertIsolationUsable(
       "plugin isolation needs CAP_SETUID, CAP_SETGID and CAP_KILL; start the container as root with the compose file's cap_add list",
     );
   }
-  try {
-    await fs.access(iso.setprivPath, nodeFs.constants.X_OK);
-  } catch {
-    throw new IsolationError(`plugin isolation: setpriv not found at ${iso.setprivPath}`);
+  for (const [name, path] of [
+    ['setpriv', iso.setprivPath],
+    ['nice', NICE_PATH],
+    ['choom', CHOOM_PATH],
+  ] as const) {
+    try {
+      await fs.access(path, nodeFs.constants.X_OK);
+    } catch {
+      throw new IsolationError(`plugin isolation: ${name} not found at ${path}`);
+    }
   }
   try {
     const st = await fs.stat(iso.runDir);
@@ -58,6 +65,16 @@ export interface ProcessIdentity {
   capPrm: string;
   capAmb: string;
   noNewPrivs: number;
+  /** The niceness (`/proc/<pid>/stat`, field 19). */
+  nice: number;
+  /** `/proc/<pid>/oom_score_adj`. */
+  oomScoreAdj: number;
+}
+
+/** Field 19 of a `/proc/<pid>/stat` line (counted after the command, which may hold spaces). */
+function niceFromStat(stat: string): number {
+  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+  return Number(fields[16] ?? Number.NaN);
 }
 
 /** What the OS says a process is (Linux `/proc/<pid>/status`); null elsewhere or when unreadable. */
@@ -66,11 +83,16 @@ export async function processIdentity(
   deps: { platform?: NodeJS.Platform; readFile?: (path: string) => Promise<string> } = {},
 ): Promise<ProcessIdentity | null> {
   if ((deps.platform ?? process.platform) !== 'linux' || pid === undefined) return null;
+  const read = deps.readFile ?? ((p: string) => nodeFs.readFile(p, 'utf8'));
   let status: string;
+  let stat: string;
+  let oom: string;
   try {
-    status = await (deps.readFile ?? ((p: string) => nodeFs.readFile(p, 'utf8')))(
-      `/proc/${pid}/status`,
-    );
+    [status, stat, oom] = await Promise.all([
+      read(`/proc/${pid}/status`),
+      read(`/proc/${pid}/stat`),
+      read(`/proc/${pid}/oom_score_adj`),
+    ]);
   } catch {
     return null;
   }
@@ -80,7 +102,9 @@ export async function processIdentity(
   const uid = id('Uid');
   const gid = id('Gid');
   const noNewPrivs = Number(/^NoNewPrivs:\s*(\d+)/m.exec(status)?.[1] ?? Number.NaN);
-  if (Number.isNaN(uid) || Number.isNaN(gid) || Number.isNaN(noNewPrivs)) return null;
+  const nice = niceFromStat(stat);
+  const oomScoreAdj = /^\s*-?\d+\s*$/.test(oom) ? Number(oom) : Number.NaN;
+  if ([uid, gid, noNewPrivs, nice, oomScoreAdj].some((n) => !Number.isInteger(n))) return null;
   return {
     uid,
     gid,
@@ -88,6 +112,8 @@ export async function processIdentity(
     capPrm: caps('CapPrm'),
     capAmb: caps('CapAmb'),
     noNewPrivs,
+    nice,
+    oomScoreAdj,
   };
 }
 
@@ -111,5 +137,10 @@ export function isolationViolation(
     }
   }
   if (id.noNewPrivs !== 1) return `noNewPrivs expected 1, got ${id.noNewPrivs}`;
+  // `nice -n` adds to the server's own niceness, so a server started niced gives more.
+  if (id.nice < HOST_NICE) return `nice expected at least ${HOST_NICE}, got ${id.nice}`;
+  if (id.oomScoreAdj !== HOST_OOM_SCORE_ADJ) {
+    return `oomScoreAdj expected ${HOST_OOM_SCORE_ADJ}, got ${id.oomScoreAdj}`;
+  }
   return null;
 }

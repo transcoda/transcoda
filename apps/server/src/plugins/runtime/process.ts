@@ -2,6 +2,7 @@ import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import type { Duplex } from 'node:stream';
 import {
+  capLogText,
   type FetchInput,
   type FetchPolicy,
   type FetchResult,
@@ -535,7 +536,8 @@ export class PluginProcess {
         void this.routeFetch(m.id, m.callId, m.input);
         return;
       case 'log':
-        this.deps.onLog(m.level, this.redact(m.message), m.jobId);
+        // The host cuts it already; a host that does not still gets no longer line into the log.
+        this.deps.onLog(m.level, capLogText(this.redact(m.message)), m.jobId);
         return;
     }
   }

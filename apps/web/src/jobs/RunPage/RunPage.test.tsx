@@ -192,8 +192,9 @@ describe('RunPage', () => {
       'Failed1',
       'Skipped1',
     ]);
-    // Plain tiles (convention 6), none at zero.
-    for (const t of tiles) expect(t.className).toBe('stat-tile');
+    // Plain tiles (convention 6), none at zero; the first is the Saved tile.
+    expect(tiles[0]?.className).toBe('stat-tile is-saved');
+    for (const t of tiles.slice(1)) expect(t.className).toBe('stat-tile');
     expect(within(counts).queryByText('Dry run')).toBeNull();
 
     expect(screen.queryByText(/accounted for/)).toBeNull();
@@ -934,7 +935,7 @@ describe('RunPage dry run', () => {
       'Queued2',
       'In progress0',
     ]);
-    expect(tiles[0]?.className).toBe('stat-tile is-zero');
+    expect(tiles[0]?.className).toBe('stat-tile is-zero is-saved');
   });
 
   it('a real run has no badge', async () => {

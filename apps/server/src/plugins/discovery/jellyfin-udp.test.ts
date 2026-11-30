@@ -84,4 +84,22 @@ describe('jellyfinBroadcast', () => {
     stop.abort();
     expect(await pending).toEqual([]);
   });
+
+  it('asks nothing when the run is already canceled', async () => {
+    const server = createSocket('udp4');
+    const asked: string[] = [];
+    server.on('message', (msg) => asked.push(msg.toString()));
+    server.bind(0, '127.0.0.1');
+    await once(server, 'listening');
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const started = Date.now();
+      expect(await jellyfinBroadcast(['127.0.0.1'], AbortSignal.abort(), port)).toEqual([]);
+      expect(Date.now() - started).toBeLessThan(LISTEN_MS);
+      await new Promise((r) => setImmediate(r));
+      expect(asked).toEqual([]);
+    } finally {
+      server.close();
+    }
+  });
 });

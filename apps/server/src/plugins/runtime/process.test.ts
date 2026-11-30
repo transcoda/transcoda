@@ -406,6 +406,20 @@ describe('PluginProcess.call', () => {
     });
     expect(logs).toEqual(['hello']);
   });
+
+  it('cuts a log message over 65,536 characters that a host sent uncut', async () => {
+    const { proc, children, logs } = setup();
+    await proc.start(init);
+    children[0]?.deliver({
+      v: PROTOCOL_VERSION,
+      id: 'log',
+      type: 'log',
+      level: 'info',
+      message: 'x'.repeat(1_000_000),
+      jobId: null,
+    });
+    expect(logs).toEqual([`${'x'.repeat(65_536)}... [truncated]`]);
+  });
 });
 
 describe('PluginProcess.call with a signal', () => {

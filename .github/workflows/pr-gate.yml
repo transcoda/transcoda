@@ -60,7 +60,7 @@ jobs:
       # Read this run: when the push happened.
       actions: read
     steps:
-      - uses: transcoda/.github/actions/pr-gate@6cbab13a1460137b6f20094173bc49b4c39b83e8 # v1.3.0
+      - uses: transcoda/.github/actions/pr-gate@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
         with:
           step: invalidate
 
@@ -72,7 +72,7 @@ jobs:
   evaluate:
     needs: invalidate
     if: >-
-      always() && needs.invalidate.result != 'failure' && needs.invalidate.result != 'cancelled' &&
+      always() &&
       (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request_review')
     concurrency:
@@ -90,9 +90,10 @@ jobs:
       actions: read
       statuses: write
     steps:
-      - uses: transcoda/.github/actions/pr-gate@6cbab13a1460137b6f20094173bc49b4c39b83e8 # v1.3.0
+      - uses: transcoda/.github/actions/pr-gate@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
         with:
           step: evaluate
+          invalidate-result: ${{ needs.invalidate.result }}
           # The high-risk paths (docs/dev/ci-release.md, "The pr-gate check").
           risky: |
             # CI, dependencies and package-manager settings

@@ -2,6 +2,7 @@
 // as told. Nothing here reaches the network.
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { vi } from 'vitest';
 
 export interface Received {
   method: string;
@@ -70,3 +71,31 @@ export function envelopeEvent(body: string): Record<string, unknown> {
   const [, , payload = 'null'] = body.split('\n');
   return JSON.parse(payload) as Record<string, unknown>;
 }
+
+/**
+ * The posts a sink starts to `target`, as fetch's promises (restore with `vi.restoreAllMocks`).
+ * A sink starts its post synchronously in `send`, before the route answers, so once the route's
+ * response is in, this holds every forward that request made: a test learns how many there are,
+ * and that no more are coming, without waiting on the clock (emulation and load outlast any
+ * fixed wait).
+ */
+export function watchPosts(target: () => FakeTracker | null): () => Promise<Response>[] {
+  const spy = vi.spyOn(globalThis, 'fetch');
+  return () => {
+    const host = target()?.host;
+    return spy.mock.calls.flatMap(([url], i) => {
+      const result = spy.mock.results[i];
+      return host && String(url).includes(host) && result?.type === 'return' ? [result.value] : [];
+    });
+  };
+}
+
+/** Whether `p` has settled by now (a promise that settled earlier wins the race). */
+export const settledYet = (p: Promise<unknown>): Promise<boolean> =>
+  Promise.race([
+    p.then(
+      () => true,
+      () => true,
+    ),
+    Promise.resolve(false),
+  ]);
