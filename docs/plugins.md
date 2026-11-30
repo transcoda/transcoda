@@ -1,6 +1,6 @@
 # Plugins: user guide
 
-Plugins add nodes, integrations and finish steps to Transcoda. Six official ones ship with M3: **Sonarr**, **Radarr**, **Jellyfin**, **TMDB**, **ntfy** and **Discord**; **Bazarr**, **Seerr** (Jellyseerr, Overseerr) and **Slack** follow, and **Apprise** is next. This page is for people who run Transcoda; to write a plugin, read [`plugin-sdk.md`](plugin-sdk.md). Variables mentioned here are listed in [`env.md`](env.md).
+Plugins add nodes, integrations and finish steps to Transcoda. Six official ones ship with M3: **Sonarr**, **Radarr**, **Jellyfin**, **TMDB**, **ntfy** and **Discord**; **Bazarr**, **Seerr** (Jellyseerr, Overseerr), **Plex**, **Emby** and **Slack** follow, and **Apprise** is next. This page is for people who run Transcoda; to write a plugin, read [`plugin-sdk.md`](plugin-sdk.md). Variables mentioned here are listed in [`env.md`](env.md).
 
 ## Installing
 
@@ -107,6 +107,46 @@ The node has one setting, **scope**: `file` (default) tells Jellyfin that this f
 **Watched state.** Jellyfin keeps who watched what by item. When a file changes container (for example `.mp4` to `.mkv`), Jellyfin may see a new item instead of the same one. After your first run on a series you care about, check that one watched episode still shows as watched before you let a workflow loose on the whole library.
 
 Newer Jellyfin servers take the API key in the `Authorization` header; some only accept the older `X-Emby-Token`. Transcoda tries the first and falls back, and **Test connection** warns when only the legacy header works.
+
+### Plex
+
+Node: **Refresh in Plex** (`plex:refresh`, a finish step). It asks Plex Media Server to scan a folder after the file is replaced, moved or copied.
+
+| Setting | What it is |
+| --- | --- |
+| URL | For example `http://plex:32400`. |
+| Plex token | The `X-Plex-Token` of the server's owner. Plex's help article "Finding an authentication token" shows where to find it. A secret. |
+| Path mappings | Pairs of the path as Plex sees it and the same folder as Transcoda sees it, for example `/tv` → `/data/shows`. Empty by default: leave it empty when both see the same folders. |
+| Accept a self-signed certificate | As above. |
+
+**Test connection** first asks Plex who it is, without the token, so a wrong address and a wrong token give different answers: `Plex is not reachable at http://plex:32400: …` when nothing answers, `Plex at … answered 404` for another answer, and `The server at … does not look like Plex Media Server` when something else answers. It then lists Plex's libraries with the token (`Plex rejected the token` when Plex refuses it) and reports `Plex Media Server 1.41.3, 4 libraries`. It warns when Plex has no libraries yet, and for each library folder that is not inside a Transcoda library once mapped, which usually means a missing path mapping.
+
+The node has one setting, **scope**:
+
+- `file` (default) scans the file's folder in each Plex library that holds it. After a move or rename it also scans the old folder, so Plex drops the old file.
+- `library` scans each library that holds the file (and the old file, after a move) in full, once.
+
+A folder no Plex library holds ends the step with `No Plex library holds /tv/Example Show/Season 01; check the path mappings`. The other errors are `Plex rejected the token`, `Plex answered 500 to the request to scan …` and `Plex unreachable: …`. The step is optional: the job still ends **done**, with a warning.
+
+### Emby
+
+Node: **Refresh in Emby** (`emby:refresh`, a finish step). It works like Refresh in Jellyfin: it asks Emby to rescan the file, or every library, after the file is replaced, moved or copied.
+
+| Setting | What it is |
+| --- | --- |
+| URL | For example `http://emby:8096`. Transcoda adds `/emby`, the path Emby serves its API under; a URL that already ends in `/emby` is used as it is. |
+| API key | Emby dashboard → Advanced → API Keys. A secret. |
+| Path mappings | Pairs of the path as Emby sees it and the same folder as Transcoda sees it, for example `/shows` → `/data/shows`. Empty by default: leave it empty when both see the same folders. |
+| Accept a self-signed certificate | As above. |
+
+**Test connection** reads Emby's system info with the API key and reports the version and server name (`Emby 4.8.10.0 (Den)`). It fails with `Emby is not reachable at http://emby:8096: …` when nothing answers, `Emby rejected the API key`, `Emby at … answered 500` for another answer, `The server at … does not look like Emby`, and `The server at … is Jellyfin; use the Jellyfin plugin` when the address points to a Jellyfin server. It then lists Emby's libraries and warns for each library folder that is not inside a Transcoda library once mapped, or with `Could not list Emby's libraries: …` when it cannot list them.
+
+The node has one setting, **scope**:
+
+- `file` (default) tells Emby that this file changed and, after a move or a container change, that the old path is gone. When the file was replaced in place, the path is the same and Emby would keep the streams it stored for the old file, so the step also finds the file's item and asks Emby to read it again (its metadata and images are kept). A file Emby has no item for yet ends with `…; Emby has no item for it yet`, which is fine: Emby reads a new file in full.
+- `library` asks Emby to rescan every library.
+
+Errors: `Emby answered 500 to the rescan request`, `…, but could not find its item: …`, `…, but Emby answered 500 to the request to read it again` and `Emby unreachable: …`. The step is optional: the job still ends **done**, with a warning.
 
 ### TMDB
 
@@ -256,7 +296,7 @@ There are no path mappings: Seerr does not know files, so the nodes look titles 
 7. **Refresh in Jellyfin** (scope `file`) tells Jellyfin.
 8. **Notify (ntfy)** sends a push to the topic `transcoda-CHANGE-ME`; change it to your own (see below).
 
-The three finish nodes all hang off Replace original. The order they run in is fixed by their phases, not by the lines: *library manager* (Sonarr, Radarr, Bazarr) before *media server* (Jellyfin) before *notify* (ntfy, Discord, Slack), all after the write. That order is deliberate: the library manager learns about the new file first, the media server is asked next, and the notification goes last so it can report what the earlier steps found (a later step sees the earlier steps' problems, exactly as if they were chained). Finish steps always run after the write, in phase order. Two steps of the same phase on one output run left to right as placed on the canvas, top to bottom when they share a column; a step wired behind another always runs after it.
+The three finish nodes all hang off Replace original. The order they run in is fixed by their phases, not by the lines: *library manager* (Sonarr, Radarr, Bazarr) before *media server* (Jellyfin, Plex, Emby) before *notify* (ntfy, Discord, Slack), all after the write. That order is deliberate: the library manager learns about the new file first, the media server is asked next, and the notification goes last so it can report what the earlier steps found (a later step sees the earlier steps' problems, exactly as if they were chained). Finish steps always run after the write, in phase order. Two steps of the same phase on one output run left to right as placed on the canvas, top to bottom when they share a column; a step wired behind another always runs after it.
 
 Only finish steps can share an output. A file follows one path, so an output wired to two actions or conditions (or to an action and a finish step) is an error when you save (`OUTPUT_MULTIPLE_EDGES`, "only finish steps can share an output"), and the editor draws the offending lines broken. Two more rules apply to a shared output: the **Size gate** must be the only step on its output (`SIZE_GATE_SHARED_OUTPUT`; put the other steps after its Yes or No, because it decides only for the steps wired after it), and only one step that writes the result (Replace original or Move or copy) can be on it (`OUTPUT_MULTIPLE_WRITES`). Data outputs, such as Sonarr's original language, can feed any number of nodes.
 
@@ -385,8 +425,8 @@ A plugin's finish step can have several outputs and pick one when it runs, after
 A finish step runs after the file is replaced, so a failure never undoes the replacement and never loses the file. What the job shows depends on whether the step is required:
 
 - **Required** steps (the Sonarr and Radarr rescans) turn a failure into a **problem**: the job ends **done**, the Jobs page counts it under **Needs attention**, and the job page shows "Finished with a problem" with the step's own text, for example `Sonarr does not know /data/shows/Show/S01E01.mkv; nothing was rescanned`.
-- **Optional** steps (Jellyfin, Bazarr, ntfy, Discord, Slack, Apprise) record a warning on the job and the job stays plainly done.
-- A required step (Sonarr, Radarr) that fails in a way that may pass on a second try (a timeout, a server error, the service unreachable) is retried once after 10 seconds before it counts as a problem. Optional steps (Jellyfin, Bazarr, ntfy, Discord, Slack, Apprise) are not retried.
+- **Optional** steps (Jellyfin, Plex, Emby, Bazarr, ntfy, Discord, Slack, Apprise) record a warning on the job and the job stays plainly done.
+- A required step (Sonarr, Radarr) that fails in a way that may pass on a second try (a timeout, a server error, the service unreachable) is retried once after 10 seconds before it counts as a problem. Optional steps (Jellyfin, Plex, Emby, Bazarr, ntfy, Discord, Slack, Apprise) are not retried.
 
 To fix it, read the text, correct the cause (the API key, a path mapping, a service that was down), use **Test connection** on the Plugins page, and run the file again. To repeat only a failed rescan, use the **Rescan** action in Sonarr or Radarr itself. Plugin crashes are visible on the Plugins page (`restarting in 12 s`, `stopped: …`), and the nodes of a plugin that is not running are marked in the editor.
 
