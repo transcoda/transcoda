@@ -16,7 +16,7 @@ After installing, the plugin appears under **Installed**: its name and version, 
 
 ### Finding a service with Auto-discover
 
-Plugins that describe how their service can be found (Sonarr, Radarr, Bazarr, Seerr and Jellyfin from the official catalog, once their releases add it) show **Auto-discover** under the URL field. Right after an install the settings open, so this is the next step. Transcoda searches by itself, without the plugin and without any API key, and puts what it finds into the URL field. It never saves: check the address, enter the API key and use **Save and test** as usual.
+Plugins that describe how their service can be found (from the official catalog: Sonarr and Radarr from version 1.3, Bazarr, Seerr and Jellyfin from version 1.1) show **Auto-discover** under the URL field. Right after an install the settings open, so this is the next step. Transcoda searches by itself, without the plugin and without any API key, and puts what it finds into the URL field. It never saves: check the address, enter the API key and use **Save and test** as usual.
 
 - **First press.** Transcoda tries the service's usual Docker names (`sonarr`; `jellyseerr`, `overseerr` and `seerr`; …) on its default port, the Docker host or gateway, and for Jellyfin asks the servers on the network to answer (Jellyfin's own discovery). One find with an empty field goes straight into it; several, or a field that already holds an address, show a list to pick from. Each row says how it was found: **Docker name**, **Docker host** or **gateway**, **announced**, or **network**.
 - **Search the local network too.** A second action also checks the 254 addresses around Transcoda's own address (its /24), on the service's default ports. It is a separate step because a network scanner or intrusion detection on your LAN may notice it.
@@ -93,20 +93,27 @@ Nodes: **Original language (Radarr)** (`radarr:original-language`), **Rescan in 
 
 ### Jellyfin
 
-Node: **Refresh in Jellyfin** (`jellyfin:refresh`, a finish step). Needs Jellyfin 10.8 or newer.
+Node: **Refresh in Jellyfin** (`jellyfin:refresh`, a finish step). It asks Jellyfin to rescan the file, or every library, after the file is replaced, moved or copied. Needs Jellyfin 10.8 or newer.
 
 | Setting | What it is |
 | --- | --- |
-| URL | For example `http://jellyfin:8096`. |
+| URL | For example `http://jellyfin:8096`. **Auto-discover** (from plugin version 1.1, see [above](#finding-a-service-with-auto-discover)) tries the Docker name `jellyfin` and the Docker host or gateway on port 8096, and asks the Jellyfin servers on the network to announce themselves. It suggests only a server that calls itself Jellyfin Server, so an Emby server is not offered. |
 | API key | Dashboard → API Keys. A secret. |
-| Path mappings | Here the pair reads **Transcoda's path → Jellyfin's path**. The default is `/data/shows → /shows` and `/data/movies → /movies`, which is right when Jellyfin mounts the same folders as `/shows` and `/movies`. Change it to match your mounts. |
+| Path mappings | Pairs of the path as Jellyfin sees it and the same folder as Transcoda sees it, for example `/shows` → `/data/shows`. The default is `/shows` → `/data/shows` and `/movies` → `/data/movies`, which is right when Jellyfin mounts the folders Transcoda sees as `/data/shows` and `/data/movies` at `/shows` and `/movies`. Change them to match your mounts, or remove both when Jellyfin and Transcoda see the same folders. |
 | Accept a self-signed certificate | As above. |
 
-The node has one setting, **scope**: `file` (default) tells Jellyfin that this file changed (and, after a container change, that the old path is gone); `library` asks Jellyfin to rescan every library. Jellyfin collects such notices and acts on them after about 60 seconds, so a new file shows up a minute later, not instantly. The step is optional: when Jellyfin is down or answers with an error, the job still ends **done** with a warning.
+**Test connection** first reads Jellyfin's public system info, without the key, then its system info with the key, and reports the version and server name (`Jellyfin 10.10.3 (Den)`). It fails with `Jellyfin is not reachable at http://jellyfin:8096: …` when nothing answers, `Jellyfin at … answered 404` for another answer, `The server at … does not look like Jellyfin` when something else answers, `Jellyfin rejected the API key`, and `Jellyfin answered 500 to the system info request`.
+
+The node has one setting, **scope**:
+
+- `file` (default) tells Jellyfin that this file changed and, after a move or a container change, that the old path is gone. When the file was replaced in place (from plugin version 1.1), the path is the same and Jellyfin would keep the streams it stored for the old file, so the step also finds the file's item and asks Jellyfin to read it again (its metadata and images are kept, and Jellyfin is not asked to make its trickplay images again). A file Jellyfin has no item for yet ends with `…; Jellyfin has no item for it yet`, which is fine: Jellyfin reads a new file in full.
+- `library` asks Jellyfin to rescan every library.
+
+Jellyfin collects the notices of a `file` rescan and acts on them after about 60 seconds, so a new file shows up a minute later, not instantly. Errors: `Jellyfin answered 500 to the rescan request`, `…, but could not find its item: …`, `…, but Jellyfin answered 500 to the request to read it again` and `Jellyfin unreachable: …`. The step is optional: the job still ends **done**, with a warning.
 
 **Watched state.** Jellyfin keeps who watched what by item. When a file changes container (for example `.mp4` to `.mkv`), Jellyfin may see a new item instead of the same one. After your first run on a series you care about, check that one watched episode still shows as watched before you let a workflow loose on the whole library.
 
-Newer Jellyfin servers take the API key in the `Authorization` header; some only accept the older `X-Emby-Token`. Transcoda tries the first and falls back, and **Test connection** warns when only the legacy header works.
+Newer Jellyfin servers take the API key in the `Authorization` header; some only accept the older `X-Emby-Token`. Transcoda tries the first and falls back, and **Test connection** warns `Jellyfin accepted only the legacy X-Emby-Token header` when only the legacy header works.
 
 ### Plex
 
