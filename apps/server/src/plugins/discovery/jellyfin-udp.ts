@@ -33,6 +33,10 @@ export const jellyfinBroadcast = (
 ): Promise<UdpReply[]> =>
   new Promise((resolve) => {
     const replies: UdpReply[] = [];
+    if (signal.aborted) {
+      resolve(replies);
+      return;
+    }
     const socket = createSocket({ type: 'udp4', reuseAddr: false });
     let closed = false;
     const close = () => {
