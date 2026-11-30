@@ -71,6 +71,8 @@ export async function devPluginRuntimes(
         integration: checked.integration,
         triggers: checked.triggers,
         hooks: checked.hooks,
+        // The bundle is its own manifest here, so a dev plugin can show Auto-discover too.
+        ...(checked.discovery !== undefined ? { discovery: checked.discovery } : {}),
       },
       settings: {},
       policy: { allowedOrigins: [], allowInsecureTls: false },
