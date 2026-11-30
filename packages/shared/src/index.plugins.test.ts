@@ -134,7 +134,7 @@ describe('plugin vocabulary', () => {
     });
   });
 
-  it('hostSpawn with isolation wraps node in setpriv: exact argv, no --bounding-set', () => {
+  it('hostSpawn with isolation wraps node in setpriv, then nice and choom: exact argv, no --bounding-set', () => {
     const out = hostSpawn({
       execPath: '/usr/local/bin/node',
       execArgv: ['--permission'],
@@ -151,6 +151,11 @@ describe('plugin vocabulary', () => {
         '--inh-caps=-all',
         '--ambient-caps=-all',
         '--no-new-privs',
+        '--',
+        '/usr/bin/nice',
+        '-n10',
+        '/usr/bin/choom',
+        '-n1000',
         '--',
         '/usr/local/bin/node',
         '--permission',

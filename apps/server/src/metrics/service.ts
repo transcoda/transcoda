@@ -22,6 +22,8 @@ export interface MetricsServiceDeps {
   /** How long to wait for `scratchFreeBytes` before reporting it unavailable. */
   scratchTimeoutMs?: number;
   recorder: MetricsRecorder;
+  /** When the plugin blocklist in force was fetched (ISO); null when none is loaded. */
+  blocklistFetchedAt: () => string | null;
 }
 
 /** A stalled filesystem (a hung network mount) must not hold up the snapshot. */
@@ -51,6 +53,7 @@ interface Snapshot {
   media: ReturnType<MetricsRecorder['jobMediaSeconds']>;
   gpus: GpuLoadOutput['gpus'];
   clientErrors: ReturnType<MetricsRecorder['clientErrorCounts']>;
+  blocklistFetchedAt: string | null;
 }
 
 const RUNNING = new Set<string>(RUNNING_JOB_STATES);
@@ -110,6 +113,7 @@ export class MetricsService {
       media: deps.recorder.jobMediaSeconds(),
       gpus: deps.gpuLoad().gpus,
       clientErrors: deps.recorder.clientErrorCounts(),
+      blocklistFetchedAt: deps.blocklistFetchedAt(),
     };
   }
 
@@ -180,6 +184,10 @@ export class MetricsService {
       })),
       transcoda_scratch_free_bytes:
         s.scratchFreeBytes === null ? [] : [{ labels: {}, value: s.scratchFreeBytes }],
+      transcoda_plugin_blocklist_updated_timestamp_seconds:
+        s.blocklistFetchedAt === null
+          ? []
+          : [{ labels: {}, value: Math.floor(Date.parse(s.blocklistFetchedAt) / 1000) }],
       transcoda_client_errors_total: s.clientErrors.map((e) => ({
         labels: { kind: e.kind },
         value: e.value,

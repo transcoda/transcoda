@@ -15,6 +15,7 @@ import { createTestApp, type TestApp } from '../../app/testing/app.ts';
 import type { createCoreRegistry } from '../../nodes/registry.ts';
 import type { PluginIsolation } from '../../platform/config.ts';
 import type { SigningKey } from '../../platform/signing-keys.ts';
+import type { DiscoveryDeps } from '../discovery/discovery.ts';
 import { checkPluginBundle } from '../runtime/check-plugin.ts';
 import { type FixtureName, fixturePluginPath, hostPath } from '../testing/build.ts';
 import { signText } from '../testing/sign.ts';
@@ -191,6 +192,8 @@ function matchingIdentity(iso: PluginIsolation): NonNullable<PluginServiceDeps['
     capPrm: '0000000000000000',
     capAmb: '0000000000000000',
     noNewPrivs: 1,
+    nice: 10,
+    oomScoreAdj: 1000,
   });
 }
 
@@ -203,6 +206,7 @@ export function setup(
       devPlugins?: string[];
       identityOf?: PluginServiceDeps['identityOf'];
       fetchAddresses?: PluginServiceDeps['fetchAddresses'];
+      discovery?: DiscoveryDeps;
     };
     isolation?: PluginIsolation | null;
     /** Keys the official catalog is verified with (default: unsigned). */

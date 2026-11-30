@@ -10,6 +10,55 @@ import { MAX_MESSAGE_BYTES } from '@transcoda/shared';
 /** A frame's characters never exceed its bytes; the host caps its messages at MAX_MESSAGE_BYTES. */
 export const MAX_FRAME_CHARS = MAX_MESSAGE_BYTES + 64 * 1024;
 
+/**
+ * How much a host may write to its channel: `CHANNEL_BURST_CHARS` at once (two messages at the
+ * cap), then `CHANNEL_CHARS_PER_SECOND` sustained. Every frame is parsed on the server's main
+ * thread, so this bounds the work one host can put there whatever it sends. A host over it is not
+ * stopped: the server reads its channel more slowly, and the host's own writes wait.
+ */
+export const CHANNEL_BURST_CHARS = 2 * MAX_FRAME_CHARS;
+export const CHANNEL_CHARS_PER_SECOND = 4 * 1024 * 1024;
+
+export interface ChannelBudget {
+  burstChars: number;
+  charsPerSecond: number;
+  now(): number;
+  setTimer(fn: () => void, ms: number): unknown;
+}
+
+const DEFAULT_BUDGET: ChannelBudget = {
+  burstChars: CHANNEL_BURST_CHARS,
+  charsPerSecond: CHANNEL_CHARS_PER_SECOND,
+  now: () => Date.now(),
+  setTimer: (fn, ms) => setTimeout(fn, ms).unref(),
+};
+
+/**
+ * A token bucket over what is read from `socket`: when a chunk overdraws it, reading pauses until
+ * the bucket is back above zero.
+ */
+function throttle(socket: Duplex, budget: ChannelBudget): (chars: number) => void {
+  let tokens = budget.burstChars;
+  let at = budget.now();
+  let paused = false;
+  return (chars) => {
+    const now = budget.now();
+    tokens = Math.min(budget.burstChars, tokens + ((now - at) / 1000) * budget.charsPerSecond);
+    at = now;
+    tokens -= chars;
+    if (tokens >= 0 || paused) return;
+    paused = true;
+    socket.pause();
+    budget.setTimer(
+      () => {
+        paused = false;
+        if (!socket.destroyed) socket.resume();
+      },
+      Math.ceil((-tokens / budget.charsPerSecond) * 1000),
+    );
+  };
+}
+
 /** The child's env that makes Node open fd 3 as its IPC channel, newline-delimited JSON. */
 export const CHANNEL_ENV = {
   NODE_CHANNEL_FD: '3',
@@ -79,8 +128,10 @@ export interface Channel {
 export function openChannel(
   socket: Duplex,
   emit: (event: 'message' | 'bad-frame' | 'disconnect', arg?: unknown) => void,
+  budget: ChannelBudget = DEFAULT_BUDGET,
 ): Channel {
   let open = true;
+  const spend = throttle(socket, budget);
   const read = createFrameReader({
     onMessage: (m) => {
       if (!isInternal(m)) emit('message', m);
@@ -88,7 +139,10 @@ export function openChannel(
     onBadFrame: (why) => emit('bad-frame', why),
   });
   socket.setEncoding('utf8');
-  socket.on('data', (chunk: string) => read(chunk));
+  socket.on('data', (chunk: string) => {
+    spend(chunk.length);
+    read(chunk);
+  });
   // A broken pipe is the child going away: its `exit` tells the rest.
   socket.on('error', () => {});
   socket.on('close', () => {

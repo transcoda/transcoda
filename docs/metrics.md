@@ -77,6 +77,7 @@ All sizes are bytes (Grafana's `decbytes` unit shows them in SI units, 1 GB = 1,
 | `transcoda_library_files` | gauge | `library` | Files Transcoda has seen in the library. |
 | `transcoda_runs` | gauge | `library`, `source` | Runs (scans) started, all time. `source`: `manual` or `library` (a watched folder or run hours). |
 | `transcoda_scratch_free_bytes` | gauge |  | Free space on the transcode folder; absent when it cannot be read. |
+| `transcoda_plugin_blocklist_updated_timestamp_seconds` | gauge |  | When the plugin blocklist in force was last fetched or confirmed unchanged, as Unix time; absent when none is loaded. Transcoda checks it every hour and keeps the last good list when a check fails, so a value days old means checks keep failing ([plugins](plugins.md)). |
 | `transcoda_client_errors_total` | counter | `kind` | Errors the web UI reported since the server started. `kind`: `error` (uncaught), `rejection` (an unhandled promise rejection), `render` (React could not draw the page), `api` (an API call failed unexpectedly), `csp` (a Content Security Policy violation). Every kind is listed, 0 included. Each report is also a `client_error` line in the server log ([details](dev/server-api.md#web-ui-error-reports)). |
 
 `library` is the library's name. Two libraries with the same name get the first 8 characters of their id added (`Movies (3f2a91c0)`). Renaming a library starts new series under the new name. Deleted libraries are left out.
@@ -120,6 +121,9 @@ sum by (reason) (transcoda_jobs_failed)
 
 # Alert: the queue has been paused for an hour
 min_over_time(transcoda_queue_paused[1h]) == 1
+
+# Alert: the plugin blocklist has not been refreshed for three days
+time() - transcoda_plugin_blocklist_updated_timestamp_seconds > 3 * 86400
 ```
 
 ## Errors in the web UI

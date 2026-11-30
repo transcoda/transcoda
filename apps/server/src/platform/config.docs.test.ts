@@ -20,6 +20,7 @@ const NOT_CONFIG: Record<string, string> = {
   UMASK: 'docker/entrypoint.sh',
   PLUGIN_UID: 'docker/entrypoint.sh, passed on as TRANSCODA_PLUGIN_UID',
   PLUGIN_GID: 'docker/entrypoint.sh, passed on as TRANSCODA_PLUGIN_GID',
+  PLUGIN_UID_COUNT: 'docker/entrypoint.sh, passed on as TRANSCODA_PLUGIN_UID_COUNT',
   TRANSCODA_CHOWN_CONFIG: 'docker/entrypoint.sh',
   TZ: 'the Node runtime',
   TRANSCODA_VERSION: 'the server build (tsdown)',

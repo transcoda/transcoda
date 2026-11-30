@@ -1,7 +1,8 @@
 #!/bin/sh
 # Container entrypoint: drop root to PUID/PGID (linuxserver.io style), then exec the command.
 # The server keeps only CAP_SETUID, CAP_SETGID and CAP_KILL (ambient) so it can start each
-# plugin host as PLUGIN_UID:PLUGIN_GID through setpriv; ids are numeric, nothing is written
+# plugin host as a uid of its own (PLUGIN_UID .. PLUGIN_UID + PLUGIN_UID_COUNT - 1) in the group
+# PLUGIN_GID through setpriv; ids are numeric, nothing is written
 # under /etc (read-only rootfs). When plugin isolation is off (the run dir could not be prepared, or
 # TRANSCODA_PLUGIN_ISOLATION=off) the server will never switch users and gets no capabilities at all.
 set -eu
@@ -13,6 +14,8 @@ CONFIG_DIR="${TRANSCODA_CONFIG_DIR:-/config}"
 TRANSCODE_DIR="${TRANSCODA_TRANSCODE_DIR:-/transcode}"
 PLUGIN_UID="${PLUGIN_UID:-65001}"
 PLUGIN_GID="${PLUGIN_GID:-65001}"
+PLUGIN_UID_COUNT_SET="${PLUGIN_UID_COUNT:+1}"
+PLUGIN_UID_COUNT="${PLUGIN_UID_COUNT:-256}"
 RUN_DIR="${TRANSCODA_PLUGIN_RUN_DIR:-/run/transcoda/plugins}"
 
 log() {
@@ -42,6 +45,29 @@ check_id PLUGIN_GID "$PLUGIN_GID"
 if [ "$PLUGIN_UID" -eq 0 ]; then log "PLUGIN_UID must not be 0"; exit 2; fi
 if [ "$PLUGIN_GID" -eq 0 ]; then log "PLUGIN_GID must not be 0"; exit 2; fi
 if [ "$PLUGIN_UID" -eq "$PUID" ]; then log "PLUGIN_UID must differ from PUID"; exit 2; fi
+# One uid per running plugin host, so hosts cannot signal each other: the whole range must be valid
+# ids and must not hold the server's.
+check_id PLUGIN_UID_COUNT "$PLUGIN_UID_COUNT"
+if [ "$PLUGIN_UID_COUNT" -lt 1 ] || [ "$PLUGIN_UID_COUNT" -gt 65536 ]; then
+  log "PLUGIN_UID_COUNT must be between 1 and 65536, got '$PLUGIN_UID_COUNT'"
+  exit 2
+fi
+plugin_uid_last=$((PLUGIN_UID + PLUGIN_UID_COUNT - 1))
+# An existing install whose PUID lies in the default range keeps starting: the range then ends
+# just below PUID. A count that was set explicitly is never shrunk.
+if [ -z "$PLUGIN_UID_COUNT_SET" ] && [ "$PUID" -gt "$PLUGIN_UID" ] && [ "$PUID" -le "$plugin_uid_last" ]; then
+  PLUGIN_UID_COUNT=$((PUID - PLUGIN_UID))
+  plugin_uid_last=$((PUID - 1))
+  log "PUID $PUID is in the default plugin uid range; using PLUGIN_UID_COUNT=$PLUGIN_UID_COUNT"
+fi
+if [ "$plugin_uid_last" -gt 2147483647 ]; then
+  log "PLUGIN_UID + PLUGIN_UID_COUNT goes past 2147483647"
+  exit 2
+fi
+if [ "$PUID" -ge "$PLUGIN_UID" ] && [ "$PUID" -le "$plugin_uid_last" ]; then
+  log "PUID $PUID is in the plugin uid range $PLUGIN_UID-$plugin_uid_last; change PLUGIN_UID or PLUGIN_UID_COUNT"
+  exit 2
+fi
 if [ "$PLUGIN_GID" -eq "$PGID" ]; then log "PLUGIN_GID must differ from PGID"; exit 2; fi
 
 # Supplementary groups for hardware transcoding devices (VAAPI/QSV render nodes, Rockchip MPP).
@@ -79,13 +105,14 @@ chmod o-rwx "$CONFIG_DIR" "$TRANSCODE_DIR" || log "warning: could not chmod $CON
 isolated=1
 if [ "${TRANSCODA_PLUGIN_ISOLATION:-}" = "off" ]; then
   isolated=0
-  unset TRANSCODA_PLUGIN_UID TRANSCODA_PLUGIN_GID TRANSCODA_PLUGIN_RUN_DIR
+  unset TRANSCODA_PLUGIN_UID TRANSCODA_PLUGIN_UID_COUNT TRANSCODA_PLUGIN_GID TRANSCODA_PLUGIN_RUN_DIR
 elif mkdir -p "$RUN_DIR" 2>/dev/null && chown "$PUID:$PLUGIN_GID" "$RUN_DIR" && chmod 2710 "$RUN_DIR"; then
-  export TRANSCODA_PLUGIN_UID="$PLUGIN_UID" TRANSCODA_PLUGIN_GID="$PLUGIN_GID" TRANSCODA_PLUGIN_RUN_DIR="$RUN_DIR"
+  export TRANSCODA_PLUGIN_UID="$PLUGIN_UID" TRANSCODA_PLUGIN_UID_COUNT="$PLUGIN_UID_COUNT" \
+    TRANSCODA_PLUGIN_GID="$PLUGIN_GID" TRANSCODA_PLUGIN_RUN_DIR="$RUN_DIR"
 else
   log "warning: could not prepare $RUN_DIR (mount a tmpfs at /run/transcoda); plugin isolation is off"
   isolated=0
-  unset TRANSCODA_PLUGIN_UID TRANSCODA_PLUGIN_GID TRANSCODA_PLUGIN_RUN_DIR
+  unset TRANSCODA_PLUGIN_UID TRANSCODA_PLUGIN_UID_COUNT TRANSCODA_PLUGIN_GID TRANSCODA_PLUGIN_RUN_DIR
 fi
 
 # setpriv keeps root's environment; there is no passwd entry for the service user.

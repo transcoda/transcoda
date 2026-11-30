@@ -7,13 +7,15 @@ import { fileURLToPath } from 'node:url';
 import { SDK_VERSION } from '@transcoda/sdk';
 import {
   DEFAULT_LIMITS,
+  HOST_NICE,
+  HOST_OOM_SCORE_ADJ,
   type JsonValue,
   type PluginManifest,
   type SupervisorLimits,
 } from '@transcoda/shared';
 import semver from 'semver';
 import { type PluginIsolation, parseIsolation } from '../../platform/config.ts';
-import { processIdentity } from './isolation.ts';
+import { HostUids, type ProcessIdentity, processIdentity } from './isolation.ts';
 import {
   defaultRssOf,
   describeExit,
@@ -41,15 +43,10 @@ export type CheckResult =
       /** How core can find the integration's service (SDK 1.7.0); absent when it declares none. */
       discovery?: PluginManifest['discovery'];
       probes?: number;
+      /** With --expect-denials: the uid the OS reports for the sibling host (Linux), else null. */
+      siblingUid?: number | null;
       /** What the OS says the host process was while it ran (Linux only); null when unknown. */
-      isolation: {
-        uid: number;
-        gid: number;
-        capEff: string;
-        capPrm: string;
-        capAmb: string;
-        noNewPrivs: number;
-      } | null;
+      isolation: ProcessIdentity | null;
     }
   | {
       ok: false;
@@ -109,26 +106,40 @@ export async function checkPluginBundle(
     return { ok: false, error: `cannot read ${bundlePath}: ${text(e)}` };
   }
   const other = opts.otherBundle === undefined ? bundle : resolve(opts.otherBundle);
-  const proc = new PluginProcess('check', bundle, deps.hostPath, {
-    fork: forkHost,
-    rssOf: defaultRssOf,
-    now: () => Date.now(),
-    setTimer: (fn, ms) => setTimeout(fn, ms),
-    clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
-    log: { info: () => {}, warn: () => {}, error: () => {} },
-    limits,
-    isolation: deps.isolation ?? null,
-    fetch: async () => ({
-      ok: false,
-      error: { kind: 'refused', message: 'no network while checking a plugin' },
-    }),
-    onLog: () => {},
-  });
+  // Uids as the supervisor hands them out: the checked host first, a sibling the next one.
+  const uids = deps.isolation ? new HostUids(deps.isolation) : null;
+  const iso = uids?.take() ?? null;
+  const siblingIso = uids?.take() ?? iso;
+  const host = (isolation: PluginIsolation | null) =>
+    new PluginProcess('check', bundle, deps.hostPath, {
+      fork: forkHost,
+      rssOf: defaultRssOf,
+      now: () => Date.now(),
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+      limits,
+      isolation,
+      fetch: async () => ({
+        ok: false,
+        error: { kind: 'refused', message: 'no network while checking a plugin' },
+      }),
+      onLog: () => {},
+    });
+  const proc = host(iso);
+  // With --expect-denials a second host of the same bundle runs beside it, as another plugin
+  // would, and the checked one tries to signal it.
+  const sibling = opts.expectDenials === true ? host(siblingIso) : null;
   try {
     let ready: Awaited<ReturnType<PluginProcess['start']>>;
     try {
+      const settings: Record<string, JsonValue> = { otherBundle: other };
+      if (sibling !== null) {
+        await sibling.start({ settings, manifest: null, sha256: '' });
+        settings.siblingPid = sibling.pid ?? 0;
+      }
       ready = await proc.start({
-        settings: opts.expectDenials === true ? { otherBundle: other } : {},
+        settings: opts.expectDenials === true ? settings : {},
         manifest: null,
         sha256: '',
       });
@@ -157,6 +168,7 @@ export async function checkPluginBundle(
       isolation: await processIdentity(proc.pid),
     };
     if (opts.expectDenials !== true) return result;
+    const siblingUid = (await processIdentity(sibling?.pid))?.uid ?? null;
     const answer = await proc.call(
       {
         type: 'call',
@@ -174,12 +186,24 @@ export async function checkPluginBundle(
       return { ok: false, error: 'denial report has no value' };
     }
     const failures: Array<{ probe: string; expected: string; got: string }> = [];
-    const iso = deps.isolation ?? null;
     const table =
       iso === null
         ? SANDBOX_EXPECTATIONS
-        : sandboxExpectations({ isolatedUid: iso.uid, ownUid: process.getuid?.() ?? null });
-    if (iso !== null) failures.push(...identityFailures(iso, result.isolation));
+        : sandboxExpectations({
+            isolatedUid: iso.uid,
+            ownUid: process.getuid?.() ?? null,
+            separateUids: (uids?.count ?? 1) > 1,
+          });
+    if (iso !== null) {
+      failures.push(...identityFailures(iso, result.isolation));
+      if (siblingIso !== null && String(siblingUid) !== String(siblingIso.uid)) {
+        failures.push({
+          probe: 'identity.siblingUid',
+          expected: String(siblingIso.uid),
+          got: String(siblingUid ?? '(unknown)'),
+        });
+      }
+    }
     for (const [probe, expected] of Object.entries(table)) {
       const got = report[probe] ?? '(missing)';
       const good = typeof expected === 'string' ? got === expected : expected.test(got);
@@ -193,11 +217,11 @@ export async function checkPluginBundle(
     if (failures.length > 0) {
       return { ok: false, error: `${failures.length} sandbox probes differ`, failures };
     }
-    return { ...result, probes: Object.keys(report).length };
+    return { ...result, probes: Object.keys(report).length, siblingUid };
   } catch (e) {
     return { ok: false, error: text(e) };
   } finally {
-    await proc.stop();
+    await Promise.all([proc.stop(), sibling?.stop()]);
   }
 }
 
@@ -221,6 +245,15 @@ function identityFailures(
   note('identity.capPrm', ZERO_CAPS, got?.capPrm);
   note('identity.capAmb', ZERO_CAPS, got?.capAmb);
   note('identity.noNewPrivs', 1, got?.noNewPrivs);
+  // At least: a server started niced gives its hosts more (see isolationViolation).
+  if (got === null || got.nice < HOST_NICE) {
+    out.push({
+      probe: 'identity.nice',
+      expected: `>= ${HOST_NICE}`,
+      got: String(got?.nice ?? '(unknown)'),
+    });
+  }
+  note('identity.oomScoreAdj', HOST_OOM_SCORE_ADJ, got?.oomScoreAdj);
   return out;
 }
 

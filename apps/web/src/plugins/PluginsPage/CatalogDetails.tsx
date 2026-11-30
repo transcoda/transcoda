@@ -17,6 +17,61 @@ export const CATALOG_UNAVAILABLE =
 export const BLOCKLIST_UNAVAILABLE =
   "Couldn't check the blocklist, so Transcoda can't flag blocked plugins right now.";
 
+/** Whole days since `iso`, at least 1. */
+function daysSince(iso: string, now: Date): number {
+  return Math.max(1, Math.floor((now.getTime() - Date.parse(iso)) / 86_400_000));
+}
+
+/**
+ * The warning for a blocklist kept in force for days because every hourly check failed: a
+ * build blocked since then still runs. The server decides when it is stale (`blocklist.stale`).
+ */
+export function blocklistStaleText(fetchedAt: string, now: Date = new Date()): string {
+  const days = daysSince(fetchedAt, now);
+  return `The plugin blocklist hasn't been updated for ${days} ${days === 1 ? 'day' : 'days'}, so a plugin blocked since then would still run. Transcoda tries again every hour.`;
+}
+
+/** A check that failed while a recent list is still in force: say which copy is used. */
+export function blocklistKeptText(fetchedAt: string, now: Date = new Date()): string {
+  return `Couldn't check the blocklist just now; using the copy from ${fmtAgo(fetchedAt, now)}.`;
+}
+
+/**
+ * Above the plugin list: a warning when the blocklist in force is stale, a quiet note when the
+ * last check failed (none loaded, or a recent copy kept), nothing otherwise. Try again re-checks.
+ */
+export function BlocklistNotice({
+  blocklist,
+  checking,
+  onRetry,
+}: {
+  blocklist: PluginCatalogOutput['blocklist'] | undefined;
+  checking: boolean;
+  onRetry(): void;
+}) {
+  if (!blocklist) return null;
+  const retry = (
+    <button type="button" className="btn btn-ghost btn-sm" disabled={checking} onClick={onRetry}>
+      Try again
+    </button>
+  );
+  if (blocklist.stale && blocklist.fetchedAt) {
+    return (
+      <div className="alert alert-warning" role="alert" title={blocklist.error ?? undefined}>
+        <Icon name="alert" size={16} round />
+        <span>{blocklistStaleText(blocklist.fetchedAt)}</span>
+        {retry}
+      </div>
+    );
+  }
+  if (!blocklist.error) return null;
+  return (
+    <p className="field-hint" title={blocklist.error}>
+      {blocklist.fetchedAt ? blocklistKeptText(blocklist.fetchedAt) : BLOCKLIST_UNAVAILABLE} {retry}
+    </p>
+  );
+}
+
 /** Add a catalog by URL; the warning comes first, the input after it. */
 function AddCatalogForm({ onAdded }: { onAdded(out: PluginCatalogOutput): void }) {
   const id = useId();
@@ -170,9 +225,10 @@ export function CatalogDetails({
             ))}
           </ul>
         ) : null}
-        {blocklist && !blocklist.error ? (
+        {blocklist && (blocklist.fetchedAt || !blocklist.error) ? (
           <p>
-            {`Blocklist: ${blocklist.entries} ${blocklist.entries === 1 ? 'entry' : 'entries'}, checked ${blocklist.fetchedAt ? fmtAgo(blocklist.fetchedAt) : 'never'}`}
+            {`Blocklist: ${blocklist.entries} ${blocklist.entries === 1 ? 'entry' : 'entries'}, ${blocklist.error ? 'last updated' : 'checked'} ${blocklist.fetchedAt ? fmtAgo(blocklist.fetchedAt) : 'never'}`}
+            {blocklist.stale ? <span className="catalog-needs"> (out of date)</span> : null}
           </p>
         ) : null}
         {blocklist ? (
