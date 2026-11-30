@@ -99,7 +99,10 @@ export function refitTrace(
 ): Fit | null {
   if (!sameViewport(current, fitted.viewport)) return null;
   const next = fitTrace(bounds, paneWidth, minZoom, fitted.widest);
-  return sameViewport(next.viewport, fitted.viewport) && next.height === fitted.height
+  // A wider layout at the floor zoom moves nothing, but is kept for the next fit.
+  return sameViewport(next.viewport, fitted.viewport) &&
+    next.height === fitted.height &&
+    next.widest === fitted.widest
     ? null
     : next;
 }

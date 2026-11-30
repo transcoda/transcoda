@@ -457,4 +457,14 @@ describe('refitTrace (the fit follows the icon tiles the first fit turned the ca
   it('does nothing when the layout fits as it is (no refit loop)', () => {
     expect(refitTrace(first, first.viewport, bounds(0, 0, 3600, 900), 1200, 0.1)).toBeNull();
   });
+
+  it('keeps a wider layout that moved nothing (held at the floor) for the next fit', () => {
+    const floor = fitTrace(bounds(0, 0, 3600, 900), 378, 0.1);
+    expect(floor.viewport.zoom).toBe(0.1);
+    const wider = refitTrace(floor, floor.viewport, bounds(0, 0, 4000, 900), 378, 0.1);
+    expect(wider?.viewport).toEqual(floor.viewport);
+    expect(wider?.widest).toBe(4000);
+    const wide = wider && refitTrace(wider, wider.viewport, bounds(0, 0, 1600, 900), 1200, 0.1);
+    expect(wide?.viewport.zoom).toBeCloseTo((1200 - 48) / 4000, 10);
+  });
 });
