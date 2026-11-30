@@ -52,7 +52,7 @@ describe('RunCounts: jobs that only wrote subtitle files (#366)', () => {
     render(<RunCounts counts={counts({ done: 2, sidecarsOnly: 2, total: 2 })} />);
     const items = within(screen.getByRole('list', { name: 'Outcomes' })).getAllByRole('listitem');
     expect(items[0]?.textContent).toBe('Saved0 B');
-    expect(items[0]?.className).toBe('stat-tile is-zero');
+    expect(items[0]?.className).toBe('stat-tile is-zero is-saved');
     expect(tiles()[1]).toBe('Replaced0');
   });
 
@@ -77,5 +77,20 @@ describe('RunCounts: jobs that only wrote subtitle files (#366)', () => {
     render(<RunCounts counts={c} dryRun planOnly />);
     expect(tiles().some((t) => t?.includes('subtitles'))).toBe(false);
     expect(dryRunSummary(c)).toBe('2 would replace · 0 depend on size · 0 nothing to do');
+  });
+});
+
+describe('RunCounts: the Saved tile (#415)', () => {
+  it('a real run marks its Saved tile, so a phone gives it the whole row', () => {
+    render(<RunCounts counts={counts({ done: 1, total: 1, beforeBytes: 2e9, afterBytes: 1e9 })} />);
+    const items = within(screen.getByRole('list', { name: 'Outcomes' })).getAllByRole('listitem');
+    expect(items[0]?.classList.contains('is-saved')).toBe(true);
+    expect(items.slice(1).some((t) => t.classList.contains('is-saved'))).toBe(false);
+  });
+
+  it('a dry run has no Saved tile, so no outcome takes a row of its own', () => {
+    render(<RunCounts dryRun counts={counts({ dry_run: 1, total: 1 })} />);
+    const items = within(screen.getByRole('list', { name: 'Outcomes' })).getAllByRole('listitem');
+    expect(items.some((t) => t.classList.contains('is-saved'))).toBe(false);
   });
 });
