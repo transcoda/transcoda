@@ -178,7 +178,7 @@ Assets: media, `/config`, other plugins' bundles.
 | Plugin user reaches `/config` | I | `/config` has no access for others; the image's `hardening` job checks it | `docker/entrypoint.sh`, `.github/workflows/docker.yml` |
 | Another plugin's staged bundle | I | only the permission model stops it (the plugin group can read the run directory); bundles are public | `docker/entrypoint.sh` |
 
-Residual: media mounts are protected from the plugin user only by their own Unix modes. A world-writable library is exposed to a permission-model flaw; the user docs do not warn about it yet.
+Residual: media mounts are protected from the plugin user only by their own Unix modes. A library anyone can write to is exposed to a permission-model flaw; the user docs (README's install notes, [plugins.md](../plugins.md#what-the-sandbox-does-and-does-not-do)) warn against it and give the fix: the library owned by `PUID:PGID`, no write access for others (#442).
 
 ### B9 Environment and secrets
 
@@ -311,8 +311,7 @@ From this pass:
 | Core does not verify a plugin's build attestation | #438 |
 | A server-wide cap on buffered fetch responses | #433 |
 | An offline key for the blocklist | #292 |
-
-Open questions for the owner: whether the user docs should warn against world-writable media mounts, and whether a uid should be handed out again only once no process runs under it.
+| The user docs did not warn against media folders anyone can write to | #442 |
 
 ## Keeping this page current
 
