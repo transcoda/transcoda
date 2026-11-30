@@ -1,6 +1,6 @@
 # Writing a Transcoda plugin
 
-For plugin authors. The SDK is `@transcoda/sdk` (version `1.6.0`; the surface is frozen for 1.x and the full reference is [`packages/sdk/README.md`](../packages/sdk/README.md)). A plugin is one self-contained JavaScript file, built from TypeScript, that Transcoda installs into `/config/plugins` and runs in its own sandboxed process. Official plugins live in the separate `transcoda-plugins` repository; its `plugins/example` is the smallest working one. Install the SDK from npm with `npm install --save-dev @transcoda/sdk zod` (plugins bundle it, so it is a dev dependency).
+For plugin authors. The SDK is `@transcoda/sdk` (version `1.7.0`; the surface is frozen for 1.x and the full reference is [`packages/sdk/README.md`](../packages/sdk/README.md)). A plugin is one self-contained JavaScript file, built from TypeScript, that Transcoda installs into `/config/plugins` and runs in its own sandboxed process. Official plugins live in the separate `transcoda-plugins` repository; its `plugins/example` is the smallest working one. Install the SDK from npm with `npm install --save-dev @transcoda/sdk zod` (plugins bundle it, so it is a dev dependency).
 
 ## What a plugin is
 
@@ -50,7 +50,39 @@ The manifest is read from the bundle itself (the default export's `name`, `versi
 - A bundle whose default export is not a `definePlugin` object (built against SDK 0.x, or a module with only named exports) is refused: the install is rolled back with `plugin crashed on start: crashed: bundle has no plugin default export` and nothing is registered.
 - The manifest also lists each node's kind and title (`nodeInfo`), so the Plugins page can show what a plugin adds before it is installed; manifests built before that show the bare node types.
 - `network` (SDK 1.3) lists where the plugin may send requests, derived from the integration's `allowedOrigins`: `{ origin }` for a fixed origin, `{ setting, label }` for a `'$settings.<field>'` entry, named by the setting's description up to its first comma (`url().describe('Sonarr URL, for example http://sonarr:8989')` reads "Sonarr URL"), else by its key. `[]` means the plugin makes no requests (no integration, or no origins). There is nothing to write: it is the list `fetch` already enforces. The catalog carries it per version, and the install dialog shows it before install ("Connects to: discord.com", "The Sonarr URL you enter in its settings"); an update that adds a host always asks first. No wildcards: a plugin that needs a host the user chooses takes it from a url setting. The installer refuses a manifest whose list differs from its catalog entry, and a bundle does not start when its own list differs from its manifest or its integration's `allowedOrigins` ask for anything else. `fetch` is allowed exactly the manifest's list. A bundle built with the SDK always agrees with itself, so none of this needs anything from you. Manifests and catalogs from before 1.3 have no list; the dialog says so, and such a build is allowed its integration's `allowedOrigins`.
+- `discovery` (SDK 1.7, optional) is the integration's `discovery`, copied as data (see "Finding the service on the network" below). The catalog carries it per version; the installer refuses a manifest whose `discovery` differs from its catalog entry, and a bundle does not start when its own differs from its stored manifest. Manifests without it, and older cores, simply show no Auto-discover button.
 - `icon` (optional) is the plugin's own mark as SVG markup, at most 16,384 characters, starting with `<svg` (an XML declaration before it is fine). The Plugins page shows it in a 40px tile, as an image only (it is never inserted into the page, so scripts and external references in it do nothing); without one the tile shows a monogram. Ship only a mark you may use: a product's logo is its owner's trademark, and an open-source license for the code does not cover it.
+
+## Finding the service on the network (SDK 1.7)
+
+An integration may describe how its service can be found, so the admin can press **Auto-discover** under its URL field instead of typing the address. The description is data, not code: Transcoda does all of the probing itself, from the stored manifest, and never calls the plugin to discover (it works while the plugin is stopped and before any settings exist). Plugins keep no network of their own, so nothing about the sandbox changes.
+
+```ts
+defineIntegration({
+  id: 'sonarr',
+  title: 'Sonarr',
+  settings: z.object({ url: url().describe('Sonarr URL, for example http://sonarr:8989'), apiKey: secret() }),
+  allowedOrigins: ['$settings.url'],
+  discovery: {
+    setting: 'url',                 // the url() setting it fills; must be '$settings.url' in allowedOrigins
+    hostnames: ['sonarr'],          // Docker service names to try (at most 8, one lower-case label each)
+    ports: [8989],                  // 1 to 3
+    probes: [                       // 1 to 3; every matching probe must match, in order
+      { path: '/ping', json: [{ field: 'status', equals: 'OK' }] },
+      { path: '/login', bodyIncludes: '<title>Login - Sonarr</title>' },
+      { path: '/Content/manifest.json', read: true },  // read only for the name below
+    ],
+    name: { probe: 2, field: 'name' },  // optional; `version` works the same way
+  },
+  async test(ctx) { /* … */ },
+});
+```
+
+- `scheme` is `'http'` (default) or `'https'`. `broadcast: 'jellyfin'` adds Jellyfin's UDP discovery; it is the only broadcast, and no plugin can send a payload of its own.
+- A probe is a `GET` of `path` (absolute, at most 128 characters, no `..`, no fragment) without credentials, cookies or redirects. It matches when the status is `status` (default 200), every `json` check holds (`equals`: the field's value as text; `present: true`: the field holds a string, number or boolean; at most 4 checks, dotted paths such as `data.name`) and the body contains `bodyIncludes` (a literal, at most 80 characters; Transcoda runs no plugin regex). A probe with `read: true` is never a matcher: it is fetched only after the others matched, for `version` or `name`.
+- Only paths that answer without an API key make sense, and a probe must never name a page that can hold one (`/initialize.json` and the like are refused). Nothing of an answer leaves Transcoda's discovery except whether it matched, a `version` that looks like a version (`1.2.3`, `v4.0.20.3014`, `2.4.1-beta.2`) and a `name` of at most 64 printable characters that does not look like a key. `checkIntegration` refuses anything outside these bounds, and Transcoda checks them again.
+- Test a description against recorded answers with `runDiscoveryMatch(discovery, { '/ping': { body: { status: 'OK' } }, … })` from `@transcoda/sdk/testing`; it uses the matcher Transcoda runs.
+- How Transcoda searches (Docker names first, then the Docker host, the broadcast, and the local network only when the admin asks) and what it never touches is in [`plugins.md`](plugins.md).
 
 ## Node versions and migrations
 
