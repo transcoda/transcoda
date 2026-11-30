@@ -7,13 +7,15 @@ import { fileURLToPath } from 'node:url';
 import { SDK_VERSION } from '@transcoda/sdk';
 import {
   DEFAULT_LIMITS,
+  HOST_NICE,
+  HOST_OOM_SCORE_ADJ,
   type JsonValue,
   type PluginManifest,
   type SupervisorLimits,
 } from '@transcoda/shared';
 import semver from 'semver';
 import { type PluginIsolation, parseIsolation } from '../../platform/config.ts';
-import { processIdentity } from './isolation.ts';
+import { type ProcessIdentity, processIdentity } from './isolation.ts';
 import {
   defaultRssOf,
   describeExit,
@@ -42,14 +44,7 @@ export type CheckResult =
       discovery?: PluginManifest['discovery'];
       probes?: number;
       /** What the OS says the host process was while it ran (Linux only); null when unknown. */
-      isolation: {
-        uid: number;
-        gid: number;
-        capEff: string;
-        capPrm: string;
-        capAmb: string;
-        noNewPrivs: number;
-      } | null;
+      isolation: ProcessIdentity | null;
     }
   | {
       ok: false;
@@ -221,6 +216,15 @@ function identityFailures(
   note('identity.capPrm', ZERO_CAPS, got?.capPrm);
   note('identity.capAmb', ZERO_CAPS, got?.capAmb);
   note('identity.noNewPrivs', 1, got?.noNewPrivs);
+  // At least: a server started niced gives its hosts more (see isolationViolation).
+  if (got === null || got.nice < HOST_NICE) {
+    out.push({
+      probe: 'identity.nice',
+      expected: `>= ${HOST_NICE}`,
+      got: String(got?.nice ?? '(unknown)'),
+    });
+  }
+  note('identity.oomScoreAdj', HOST_OOM_SCORE_ADJ, got?.oomScoreAdj);
   return out;
 }
 

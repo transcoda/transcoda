@@ -191,6 +191,8 @@ function matchingIdentity(iso: PluginIsolation): NonNullable<PluginServiceDeps['
     capPrm: '0000000000000000',
     capAmb: '0000000000000000',
     noNewPrivs: 1,
+    nice: 10,
+    oomScoreAdj: 1000,
   });
 }
 

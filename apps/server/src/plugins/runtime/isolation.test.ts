@@ -33,15 +33,20 @@ type Fs = NonNullable<Parameters<typeof assertIsolationUsable>[1]>;
 function fakeFs(over: {
   status?: string;
   setpriv?: boolean;
+  missing?: string;
   runDir?: 'ok' | 'missing' | 'file' | 'readonly';
 }): Fs {
-  const o = { status: STATUS, setpriv: true, runDir: 'ok', ...over };
+  const o = { status: STATUS, setpriv: true, missing: '', runDir: 'ok', ...over };
   const enoent = Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' });
   return {
     readFile: async () => o.status,
     access: async (path: string) => {
       if (path === iso.setprivPath) {
         if (!o.setpriv) throw enoent;
+        return;
+      }
+      if (path === '/usr/bin/nice' || path === '/usr/bin/choom') {
+        if (o.missing === path) throw enoent;
         return;
       }
       if (o.runDir === 'missing') throw enoent;
@@ -83,6 +88,15 @@ describe('assertIsolationUsable', () => {
     );
   });
 
+  it.each([
+    ['nice', '/usr/bin/nice'],
+    ['choom', '/usr/bin/choom'],
+  ])('names a missing %s', async (name, path) => {
+    await expect(assertIsolationUsable(iso, fakeFs({ missing: path }))).rejects.toThrow(
+      `plugin isolation: ${name} not found at ${path}`,
+    );
+  });
+
   it.each(['missing', 'file', 'readonly'] as const)(
     'names an unusable run dir (%s)',
     async (runDir) => {
@@ -93,18 +107,61 @@ describe('assertIsolationUsable', () => {
   );
 });
 
+// A command with spaces and a ')' of its own: fields are counted after the last ')'.
+const STAT =
+  '123 (node (x) y) S 1 123 123 0 -1 4194560 100 0 0 0 5 1 0 0 30 10 7 0 2000 1000000 5000 18446744073709551615\n';
+
+function procFiles(over: Record<string, string> = {}) {
+  const files: Record<string, string> = {
+    '/proc/123/status': STATUS,
+    '/proc/123/stat': STAT,
+    '/proc/123/oom_score_adj': '1000\n',
+    ...over,
+  };
+  return async (path: string) => {
+    const text = files[path];
+    if (text === undefined) throw new Error(`ENOENT: ${path}`);
+    return text;
+  };
+}
+
 describe('processIdentity', () => {
-  it('parses a status sample into ids and capability strings', async () => {
-    const read = async () => STATUS;
-    expect(await processIdentity(123, { platform: 'linux', readFile: read })).toEqual({
+  it('parses status, stat and oom_score_adj into ids, capability strings, niceness and OOM score', async () => {
+    expect(await processIdentity(123, { platform: 'linux', readFile: procFiles() })).toEqual({
       uid: 65001,
       gid: 65002,
       capEff: '00000000000000e0',
       capPrm: '00000000000000e0',
       capAmb: '0000000000000000',
       noNewPrivs: 1,
+      nice: 10,
+      oomScoreAdj: 1000,
     });
   });
+
+  it('reads a negative niceness and OOM score', async () => {
+    const stat = STAT.replace(' 30 10 7 ', ' 15 -5 7 ');
+    const id = await processIdentity(123, {
+      platform: 'linux',
+      readFile: procFiles({ '/proc/123/stat': stat, '/proc/123/oom_score_adj': '-17\n' }),
+    });
+    expect(id).toMatchObject({ nice: -5, oomScoreAdj: -17 });
+  });
+
+  it.each(['/proc/123/stat', '/proc/123/oom_score_adj'])(
+    'is null when %s is unreadable or garbled',
+    async (path) => {
+      const missing = procFiles();
+      const readFile = async (p: string) => {
+        if (p === path) throw new Error('ENOENT');
+        return missing(p);
+      };
+      expect(await processIdentity(123, { platform: 'linux', readFile })).toBeNull();
+      expect(
+        await processIdentity(123, { platform: 'linux', readFile: procFiles({ [path]: 'x' }) }),
+      ).toBeNull();
+    },
+  );
 
   it('is null off Linux, for an unknown pid and for no pid', async () => {
     expect(
@@ -132,6 +189,8 @@ describe('isolationViolation', () => {
     capPrm: '0000000000000000',
     capAmb: '0000000000000000',
     noNewPrivs: 1,
+    nice: 10,
+    oomScoreAdj: 1000,
   };
   it('is null for the expected identity and names the first wrong field otherwise', () => {
     expect(isolationViolation(good, iso)).toBeNull();
@@ -146,6 +205,15 @@ describe('isolationViolation', () => {
       'noNewPrivs expected 1, got 0',
     );
     expect(isolationViolation(null, iso)).toBe('identity expected readable, got unreadable');
+  });
+  it('wants a niceness of at least 10 and the highest OOM score', () => {
+    expect(isolationViolation({ ...good, nice: 0 }, iso)).toBe('nice expected at least 10, got 0');
+    expect(isolationViolation({ ...good, nice: 9 }, iso)).toBe('nice expected at least 10, got 9');
+    // A server started niced gives its hosts more than 10.
+    expect(isolationViolation({ ...good, nice: 15 }, iso)).toBeNull();
+    expect(isolationViolation({ ...good, oomScoreAdj: 0 }, iso)).toBe(
+      'oomScoreAdj expected 1000, got 0',
+    );
   });
   it('compares capability masks by value, not spelling', () => {
     expect(isolationViolation({ ...good, capEff: '0' }, iso)).toBeNull();
