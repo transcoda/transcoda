@@ -75,6 +75,23 @@ export const MAX_PLUGIN_NETWORK = 64;
 /** Empty: the plugin makes no requests through Transcoda's HTTP client. */
 export const PluginNetworkSchema = z.array(PluginNetworkEntrySchema).max(MAX_PLUGIN_NETWORK);
 
+/** The kinds of release note, in the order a release lists them. */
+export const PLUGIN_NOTE_TYPES = ['breaking', 'new', 'improved', 'fixed'] as const;
+/** Most notes a catalog version carries (the catalog builder keeps the first ones). */
+export const MAX_PLUGIN_NOTES = 20;
+/** Longest note text, in UTF-16 code units (the catalog builder cuts a longer one). */
+export const MAX_PLUGIN_NOTE_TEXT = 500;
+/**
+ * One release note of a catalog version (the catalog's `notes`, read from its GitHub release):
+ * plain text, no Markdown.
+ */
+export const PluginNoteSchema = z.strictObject({
+  type: z.enum(PLUGIN_NOTE_TYPES),
+  text: z.string().min(1).max(MAX_PLUGIN_NOTE_TEXT),
+});
+export type PluginNote = z.infer<typeof PluginNoteSchema>;
+export const PluginNotesSchema = z.array(PluginNoteSchema).max(MAX_PLUGIN_NOTES);
+
 export const PluginManifestSchema = z.object({
   name: z
     .string()

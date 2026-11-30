@@ -1,7 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PLUGIN_NAME_PATTERN, PluginDiscoverySchema, PluginNetworkSchema } from '@transcoda/shared';
+import {
+  PLUGIN_NAME_PATTERN,
+  PluginDiscoverySchema,
+  PluginNetworkSchema,
+  PluginNotesSchema,
+} from '@transcoda/shared';
 import semver from 'semver';
 import { z } from 'zod';
 import type { Logger } from '../../platform/logger.ts';
@@ -52,6 +57,12 @@ export function catalogIndexSchema(allowInsecure: boolean) {
             network: PluginNetworkSchema.optional(),
             /** How core can find the service (its manifest's `discovery`); absent: none, or an older catalog. */
             discovery: PluginDiscoverySchema.optional(),
+            /**
+             * The version's release notes, for "What's new"; absent: none, or an older catalog.
+             * Display data only: notes that do not parse are dropped rather than refusing the
+             * whole index, so a bad note never blocks installs.
+             */
+            notes: PluginNotesSchema.optional().catch(undefined),
           }),
         ),
       }),
@@ -59,6 +70,19 @@ export function catalogIndexSchema(allowInsecure: boolean) {
   });
 }
 export const CatalogIndexSchema = catalogIndexSchema(false);
+
+const GITHUB_DOWNLOAD =
+  /^https:\/\/github\.com\/([^/?#]+)\/([^/?#]+)\/releases\/download\/([^/?#]+)\/[^/?#]+$/;
+
+/**
+ * The release page of a bundle served as a GitHub release asset
+ * (`https://github.com/<owner>/<repo>/releases/download/<tag>/<file>` gives
+ * `https://github.com/<owner>/<repo>/releases/tag/<tag>`); null for any other url.
+ */
+export function releasePageOf(bundleUrl: string): string | null {
+  const m = GITHUB_DOWNLOAD.exec(bundleUrl);
+  return m ? `https://github.com/${m[1]}/${m[2]}/releases/tag/${m[3]}` : null;
+}
 export type CatalogVersion = z.infer<
   typeof CatalogIndexSchema
 >['plugins'][number]['versions'][number];

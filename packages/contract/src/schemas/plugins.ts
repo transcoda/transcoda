@@ -4,6 +4,7 @@ import {
   PLUGIN_NAME_PATTERN,
   PluginManifestSchema,
   PluginNetworkSchema,
+  PluginNotesSchema,
   PluginStateSchema,
 } from '@transcoda/shared';
 import { z } from 'zod';
@@ -173,6 +174,13 @@ export const PluginCatalogVersionSchema = z.object({
    * settings the user fills in; empty: none. Null: the build predates the list (SDK 1.3.0).
    */
   network: PluginNetworkSchema.nullable(),
+  /**
+   * What this version changed, from its release (breaking, new, improved, fixed in that order);
+   * empty when the catalog carries no notes for it (an older catalog, or a release without any).
+   */
+  notes: PluginNotesSchema,
+  /** The version's release page (a GitHub release), null when the catalog does not say. */
+  releaseUrl: z.string().nullable(),
 });
 export const PluginCatalogEntrySchema = z.object({
   name: PluginNameSchema,
