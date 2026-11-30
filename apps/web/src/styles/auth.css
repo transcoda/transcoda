@@ -46,9 +46,6 @@
 }
 
 .auth-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--sp-4);
   font-family: var(--font-mono);
   font-size: var(--fs-mono);
   font-weight: 600;
@@ -64,14 +61,6 @@
 .auth-card {
   width: 100%;
   max-width: 400px;
-}
-
-/* Sign in names the host once: in the brand panel's footer beside the form; under the title on a
-   phone, where that footer is hidden. */
-@media (min-width: 900px) {
-  .lead:has(> .auth-host-intro) {
-    display: none;
-  }
 }
 
 .credentials {
