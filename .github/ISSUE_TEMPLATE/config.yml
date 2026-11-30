@@ -5,4 +5,4 @@ contact_links:
     about: Report vulnerabilities privately, never in a public issue.
   - name: Plugin bug or idea
     url: https://github.com/transcoda/transcoda-plugins/issues
-    about: Sonarr, Radarr, Jellyfin, Bazarr, Seerr, TMDB, ntfy and Discord plugins live there.
+    about: Sonarr, Radarr, Jellyfin, Bazarr, Seerr, TMDB, ntfy, Discord and Slack plugins live there.
