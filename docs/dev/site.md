@@ -32,6 +32,12 @@ It runs `scripts/site-replay/record.ts` in the e2e container (`scripts/e2e-docke
 
 `e2e/5-site.e2e.ts` serves the site build (the git-ignored dist-site folder, through `e2e/site-server.mjs`) and takes the page with `?still`: desktop (the light and dark projects) and phone (412 px wide), each in light and dark. `pnpm e2e:docker` builds the site before the tests.
 
+## Visitor stats
+
+`site.html` loads Umami's tracker and session recorder from the project's own Umami server. The tracker counts visits only on `transcoda.app` (`data-domains`), so the dev server, local builds and the browser tests never count. The recorder sends nothing without the tracker's session, so it stays quiet there too. The recorder masks what visitors type.
+
+To tell your own visits apart, open the browser console on `transcoda.app` and run `localStorage.setItem('transcoda.owner', '1')` once per browser. That browser's sessions then carry the ID `owner` and the session property `owner: true`, so you can filter them in or out in Umami. To stop counting a browser entirely, set Umami's own `localStorage.setItem('umami.disabled', '1')` instead. The app itself loads neither script and has no analytics ([metrics.md](../metrics.md#errors-in-the-web-ui)).
+
 ## Deploy
 
 `.github/workflows/site.yml` builds the site on every pull request and push to `main` that touches it, as a check. It deploys to GitHub Pages (the `github-pages` environment) only from a release tag `v*` without a `-`, so a pre-release (`v0.10.0-pre`) never replaces the live site. The environment accepts only `v*` tags, so main never deploys. A manual run (`workflow_dispatch`) deploys too, but only when it is started from such a tag (choose the tag in "Use workflow from"); started from a branch, it builds and stops.
