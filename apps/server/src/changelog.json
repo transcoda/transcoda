@@ -1,5 +1,79 @@
 [
   {
+    "version": "0.11.0",
+    "date": "2026-11-30",
+    "entries": [
+      {
+        "type": "new",
+        "text": "Plugin settings have an Auto-discover button that finds Sonarr, Radarr, Bazarr, Seerr or Jellyfin on your Docker network or local network and fills in the URL, so you only enter the API key. It needs plugin releases that support it."
+      },
+      {
+        "type": "improved",
+        "text": "The browser tab icon now shows the full Transcoda logo, with all three nodes."
+      },
+      {
+        "type": "improved",
+        "text": "The Plugins page lists the new Plex and Emby plugins under Media servers, next to Jellyfin, and the plugin guide explains how to set them up."
+      },
+      {
+        "type": "improved",
+        "text": "The Plugins page now warns when the plugin blocklist hasn't been updated for three days or more, and Catalog details shows when it was last updated. A new metric, `transcoda_plugin_blocklist_updated_timestamp_seconds`, lets you alert on it."
+      },
+      {
+        "type": "improved",
+        "text": "Plugins can no longer reach the documentation, benchmarking and other special-purpose network ranges, and IPv6 addresses that carry an IPv4 address are checked by the address they carry."
+      },
+      {
+        "type": "improved",
+        "text": "In the Docker image, plugins now run at a lower CPU priority than Transcoda and ffmpeg, and are the first processes the system stops when the container runs out of memory. Transcoda also reads a plugin's messages more slowly when it sends too much at once, and cuts plugin log messages after 65,536 characters."
+      },
+      {
+        "type": "improved",
+        "text": "A plugin can now reach only the hosts its install dialog listed, and one whose code asks for any other host does not start. When a catalog doesn't say which hosts a plugin connects to, the install and update dialogs now say so."
+      },
+      {
+        "type": "improved",
+        "text": "The plugin install dialog now says plainly that a plugin can reach only the servers listed for it: its own network connections are refused, and every build of Transcoda now checks that they are."
+      },
+      {
+        "type": "improved",
+        "text": "In the Docker image each plugin now runs as a user of its own, so one plugin can no longer stop or pause another. The users are numbered from `PLUGIN_UID` on, 256 of them by default (`65001` to `65256`); the new `PLUGIN_UID_COUNT` setting changes how many. Nothing to change for existing installs: if your `PUID` falls in that range, the range ends just below it."
+      },
+      {
+        "type": "improved",
+        "text": "On Plugins, clicking an update's \"available\" label shows what the update changes: the release notes of each newer version, newest first, with breaking changes called out and a link to the release. Click the installed version to see its own notes."
+      },
+      {
+        "type": "improved",
+        "text": "The sign-in and first-run setup pages no longer show the server's address; the sign-in form opens straight with its fields."
+      },
+      {
+        "type": "improved",
+        "text": "The Plugins page lists the new Slack plugin under Notifications, next to Discord and ntfy, and the plugin guide explains how to set it up."
+      },
+      {
+        "type": "fixed",
+        "text": "Arrows on the workflow canvas now always point straight into the step they lead to, in the editor and on a job's path, even where a line drops steeply to a step below."
+      },
+      {
+        "type": "fixed",
+        "text": "A job's run diagram fits the window again when you make the window wider, instead of staying at the smaller size it opened with."
+      },
+      {
+        "type": "fixed",
+        "text": "A run's file list now shows a file that only got subtitle files as \"Subtitles written\" (or \"Would write subtitles\" in a dry run), with its original size, instead of \"Replaced\" with a size change."
+      },
+      {
+        "type": "fixed",
+        "text": "The Run page's outcome tiles now wrap into rows on a phone and on a narrow window, so no label is cut off and no tile runs past the edge."
+      },
+      {
+        "type": "fixed",
+        "text": "Likely savings now gives a range for workflows with Encode video's \"Never increase bitrate\" on. Before, the cap put every file in a kind of its own, so the estimate always said there were not enough results yet."
+      }
+    ]
+  },
+  {
     "version": "0.10.1",
     "date": "2026-11-29",
     "entries": [
