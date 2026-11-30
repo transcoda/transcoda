@@ -200,6 +200,7 @@ describe('blocklist', () => {
       error: null,
       fetchedAt: '2026-01-01T00:00:00.000Z',
       entries: 1,
+      stale: false,
     });
   });
 

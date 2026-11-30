@@ -17,7 +17,7 @@ import { usePageTitle } from '../../lib/page-title.ts';
 import { fmtStamp } from '../../lib/time.ts';
 import { type CatalogView, usePlugins } from '../use-plugins.ts';
 import {
-  BLOCKLIST_UNAVAILABLE,
+  BlocklistNotice,
   CATALOG_UNAVAILABLE,
   CATALOG_UNREADABLE,
   CatalogDetails,
@@ -469,19 +469,7 @@ export function PluginsPage() {
             </button>
           </div>
         ))}
-      {blocklist?.error ? (
-        <p className="field-hint" title={blocklist.error}>
-          {BLOCKLIST_UNAVAILABLE}{' '}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            disabled={state.checking}
-            onClick={retry}
-          >
-            Try again
-          </button>
-        </p>
-      ) : null}
+      <BlocklistNotice blocklist={blocklist} checking={state.checking} onRetry={retry} />
 
       {needed && missing ? (
         <NeedCard missing={missing} catalogs={catalogs} onInstall={install} />
