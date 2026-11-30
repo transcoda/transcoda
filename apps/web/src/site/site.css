@@ -209,9 +209,107 @@ button:focus-visible {
   color: var(--kind-condition);
 }
 
-/* The run: the job page's canvas, on the page's background, full width. */
-.site-run .canvas.trace-canvas {
-  border-top: 1px solid var(--line);
+.site-log .is-bad {
+  color: var(--st-failed-text);
+}
+
+/* The run: the job page's canvas, full width, on the canvas's own surface. Folder tabs sit on its
+   top edge: the selected one has the canvas's surface and no bottom edge, so it opens into it. */
+.site-run {
+  background: var(--surface);
+}
+
+/* The canvas's top edge, drawn inside the row so the selected tab can cover it. */
+.site-tabs-row {
+  background: var(--bg);
+  box-shadow: inset 0 -1px 0 var(--line-strong);
+}
+
+/* On a phone the tabs scroll sideways inside their row, never the page. */
+.site-tabs {
+  display: flex;
+  gap: var(--sp-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.site-tab {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--target-min, 44px);
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--line);
+  border-bottom-color: var(--line-strong);
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  background: var(--bg);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .site-tab:hover {
+    color: var(--text);
+  }
+}
+
+.site-tab[aria-selected="true"] {
+  z-index: 1;
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--line-strong);
+  border-bottom-color: var(--surface);
+}
+
+/* The focus ring's 2px of accent, drawn inside: the scroll box would clip it outside. */
+.site-tab:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent-text);
+}
+
+/* The tab's dot: grey; lime on the selected tab, with a ring that fills as its example plays. */
+.site-tab-dot {
+  flex: none;
+}
+
+.site-tab-dot circle {
+  fill: none;
+  stroke-width: 2;
+}
+
+.site-tab-track {
+  stroke: var(--line-strong);
+}
+
+.site-tab-ring {
+  stroke: var(--accent-text);
+  transform: rotate(-90deg);
+  transform-origin: center;
+  transition-property: stroke-dashoffset;
+  transition-timing-function: linear;
+}
+
+.site-tab-dot .site-tab-core {
+  fill: var(--faint);
+  stroke: none;
+}
+
+.site-tab[aria-selected="true"] .site-tab-core {
+  fill: var(--accent-text);
+}
+
+/* Render's and Check source's fill eases between the replay's 5 % steps (a progress fill). */
+.site-run .tc-node .tc-node-fill {
+  transition: clip-path 200ms linear;
 }
 
 /* Run it */

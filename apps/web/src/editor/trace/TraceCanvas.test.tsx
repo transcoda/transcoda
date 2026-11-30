@@ -423,6 +423,18 @@ describe('refitTrace (the fit follows the icon tiles the first fit turned the ca
     expect(refitTrace(first, zoomed, iconLayout, 1200, 0.1)).toBeNull();
   });
 
+  it('fits afresh, up to 100 %, when the pane got wider than at the last fit', () => {
+    // A page opened in a narrow window, then widened: the graph is not held at the narrow zoom.
+    const narrow = fitTrace(bounds(0, 0, 1700, 400), 900, 0.1);
+    expect(narrow.viewport.zoom).toBeLessThan(0.6);
+    const wide = refitTrace(narrow, narrow.viewport, bounds(0, 0, 1700, 400), 1776, 0.1, 900);
+    expect(wide?.viewport.zoom).toBe(1);
+    expect(wide?.height).toBe(fitTrace(bounds(0, 0, 1700, 400), 1776, 0.1).height);
+    // Not once the viewer has zoomed.
+    const zoomed = { ...narrow.viewport, zoom: 0.8 };
+    expect(refitTrace(narrow, zoomed, bounds(0, 0, 1700, 400), 1776, 0.1, 900)).toBeNull();
+  });
+
   it('does nothing when the layout fits as it is (no refit loop)', () => {
     expect(refitTrace(first, first.viewport, bounds(0, 0, 3600, 900), 1200, 0.1)).toBeNull();
   });
