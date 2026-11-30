@@ -5,7 +5,7 @@ import { createTestDb } from '../../db/testing.ts';
 import { parseErrorWebhookUrl } from '../../platform/error-webhook.ts';
 import type { Logger } from '../../platform/logger.ts';
 import type { ClientErrorReport, ClientErrorSink } from './sink.ts';
-import { type FakeTracker, fakeTracker } from './testing.ts';
+import { type FakeTracker, fakeTracker, watchPosts } from './testing.ts';
 import {
   createWebhookSink,
   ERROR_WEBHOOK_SCHEMA,
@@ -149,14 +149,28 @@ describe('createWebhookSink', () => {
   let db: Database;
   let now: Date;
   let log: Logger;
+  // A sink starts its post synchronously in `send`, so `posts()` counts every post at once: a
+  // test that checks nothing more was sent needs no fixed wait, which a slow machine outlasts.
+  let posts: () => Promise<Response>[];
 
   beforeEach(async () => {
     endpoint = await fakeTracker();
     db = createTestDb();
     now = T0;
     log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    posts = watchPosts(() => endpoint);
   });
+  /**
+   * Waits until the sink is done with every post so far: the answers are in, and its remaining
+   * steps after an answer (promise callbacks only) have run, since those come before the next
+   * macrotask. Until then a group's opening is still on its way, and a report is only counted.
+   */
+  const sinkDone = async () => {
+    await Promise.allSettled(posts());
+    await new Promise((r) => setImmediate(r));
+  };
   afterEach(async () => {
+    vi.restoreAllMocks();
     await endpoint.close();
     db.close();
   });
@@ -164,7 +178,6 @@ describe('createWebhookSink', () => {
   const sink = (url = `http://${endpoint.host}/hook/s3cret?token=t0ken`): ClientErrorSink =>
     createWebhookSink(parseErrorWebhookUrl(url), { db, log, now: () => now, timeoutMs: 1_000 });
   const payloads = () => endpoint.received.map((r) => JSON.parse(r.body) as ErrorWebhookPayload);
-  const settle = () => new Promise((r) => setTimeout(r, 50));
   const at = (ms: number) => {
     now = new Date(T0.getTime() + ms);
     return now;
@@ -207,8 +220,7 @@ describe('createWebhookSink', () => {
     await vi.waitFor(() => expect(getClientErrorGroup(db, errorGroupKey(report()))).not.toBeNull());
     s.send(report({ receivedAt: at(1_000), count: 3 }));
     s.send(report({ receivedAt: at(RECURRED_EVERY_MS - 1), count: 1 }));
-    await settle();
-    expect(endpoint.received).toHaveLength(1);
+    expect(posts()).toHaveLength(1);
     s.send(report({ receivedAt: at(RECURRED_EVERY_MS), count: 2, version: '0.10.1' }));
     await vi.waitFor(() => expect(endpoint.received).toHaveLength(2));
     const recurred = payloads()[1];
@@ -233,7 +245,7 @@ describe('createWebhookSink', () => {
       }),
     );
     s.send(report({ receivedAt: at(RECURRED_EVERY_MS + 1_000) }));
-    await settle();
+    expect(posts()).toHaveLength(2);
     expect(endpoint.received).toHaveLength(2);
   });
 
@@ -241,8 +253,7 @@ describe('createWebhookSink', () => {
     endpoint.answerDelayMs = 200;
     const s = sink();
     for (let i = 0; i < 5; i += 1) s.send(report());
-    await settle();
-    expect(endpoint.received).toHaveLength(1);
+    expect(posts()).toHaveLength(1);
     await vi.waitFor(() =>
       expect(getClientErrorGroup(db, errorGroupKey(report()))).toMatchObject({
         totalCount: 5,
@@ -269,7 +280,7 @@ describe('createWebhookSink', () => {
     await vi.waitFor(() => expect(getClientErrorGroup(db, errorGroupKey(report()))).not.toBeNull());
     const restarted = sink();
     restarted.send(report({ receivedAt: at(60_000) }));
-    await settle();
+    expect(posts()).toHaveLength(1);
     expect(endpoint.received).toHaveLength(1);
     expect(getClientErrorGroup(db, errorGroupKey(report()))?.totalCount).toBe(2);
   });
@@ -279,8 +290,10 @@ describe('createWebhookSink', () => {
     const s = sink();
     for (let i = 0; i < OPENED_LIMIT_PER_HOUR + 2; i += 1) {
       s.send(report({ receivedAt: at(i * 1_000) }));
-      await vi.waitFor(() => expect(endpoint.received).toHaveLength(i + 1));
+      expect(posts()).toHaveLength(i + 1);
+      await sinkDone();
     }
+    expect(endpoint.received).toHaveLength(OPENED_LIMIT_PER_HOUR + 2);
     endpoint.answer = 200;
     s.send(report({ receivedAt: at(60_000) }));
     await vi.waitFor(() => expect(getClientErrorGroup(db, errorGroupKey(report()))).not.toBeNull());
@@ -289,8 +302,8 @@ describe('createWebhookSink', () => {
   it(`opens at most ${OPENED_LIMIT_PER_HOUR} new groups an hour and says so once`, async () => {
     const s = sink();
     for (let i = 0; i < OPENED_LIMIT_PER_HOUR + 3; i += 1) s.send(report({ message: `boom ${i}` }));
-    await vi.waitFor(() => expect(endpoint.received).toHaveLength(OPENED_LIMIT_PER_HOUR));
-    await settle();
+    expect(posts()).toHaveLength(OPENED_LIMIT_PER_HOUR);
+    await sinkDone();
     expect(endpoint.received).toHaveLength(OPENED_LIMIT_PER_HOUR);
     expect(log.warn).toHaveBeenCalledTimes(1);
     expect(log.warn).toHaveBeenCalledWith(
