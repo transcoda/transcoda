@@ -79,7 +79,7 @@ export function PluginRow({
   /** What a failed connection test costs, in words. */
   effect: string;
   onChanged(): void;
-  /** Move focus to the row's heading (a plugin that was just installed). */
+  /** Move focus to the row's heading and open its settings (a plugin that was just installed). */
   focusHeading?: boolean;
   onFocused?(): void;
 }) {
@@ -104,11 +104,13 @@ export function PluginRow({
   const id = useId();
   const { name } = plugin;
 
+  // Right after an install the settings open, so the next step (its URL, Auto-discover) is there.
   useEffect(() => {
     if (!focusHeading) return;
+    if (plugin.hasIntegration) setOpen(true);
     heading.current?.focus();
     onFocused?.();
-  }, [focusHeading, onFocused]);
+  }, [focusHeading, onFocused, plugin.hasIntegration]);
 
   async function act(label: string, call: () => Promise<PluginDetail | { ok: boolean }>) {
     if (pending) return false;

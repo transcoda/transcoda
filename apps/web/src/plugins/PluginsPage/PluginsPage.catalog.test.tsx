@@ -28,7 +28,7 @@ vi.mock('../../api/client.ts', async () => {
 });
 
 import { fmtAgo } from '../../lib/time.ts';
-import { catalogOutput, plugin } from '../../testing/fixtures/plugins.ts';
+import { catalogOutput, plugin, serviceDetail } from '../../testing/fixtures/plugins.ts';
 import {
   CUSTOM_CATALOG_WARNING,
   NETWORK_NONE,
@@ -183,6 +183,25 @@ describe('PluginsPage catalog', () => {
     await waitFor(() => row());
     const heading = within(row()).getByRole('heading', { name: 'Example', level: 3 });
     await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+  it('after an install, a plugin with settings opens them: the next step is its address', async () => {
+    mocks.plugins.list.mockResolvedValue(listOf([]));
+    mocks.plugins.get.mockResolvedValue(serviceDetail({ name: 'example' }));
+    mocks.plugins.settingsGet.mockResolvedValue({
+      settings: {},
+      lastTest: null,
+      needsReview: null,
+    });
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'Install Example 1.0.0' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Install Example 1.0.0?' });
+    mocks.plugins.list.mockResolvedValue(listOf([plugin({ hasIntegration: true })]));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Install' }));
+    await waitFor(() => row());
+    const toggle = within(row()).getByRole('button', { name: 'Example settings' });
+    await waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('true'));
+    expect(await within(row()).findByLabelText('Server URL')).toBeTruthy();
   });
 
   it('an install failure shows the reason inside the dialog and keeps it open', async () => {
