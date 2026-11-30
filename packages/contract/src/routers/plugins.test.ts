@@ -43,6 +43,7 @@ const blocklist = {
   error: null,
   fetchedAt: '2026-10-17T12:00:00.000Z',
   entries: 2,
+  stale: false,
 };
 
 describe('plugin schemas', () => {
@@ -125,6 +126,7 @@ describe('plugin schemas', () => {
       { ...blocklist, entries: -1 },
       { ...blocklist, fetchedAt: 'yesterday' },
       { url: blocklist.url, error: null, entries: 0 },
+      { url: blocklist.url, error: null, fetchedAt: null, entries: 0 },
     ]) {
       expect(
         PluginCatalogOutputSchema.safeParse({ catalogs: [catalog], blocklist: bad }).success,
@@ -138,6 +140,7 @@ describe('plugin schemas', () => {
           error: 'blocklist signature missing',
           fetchedAt: null,
           entries: 0,
+          stale: false,
         },
       }).success,
     ).toBe(true);

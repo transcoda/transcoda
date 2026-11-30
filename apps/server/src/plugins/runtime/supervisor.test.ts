@@ -633,6 +633,100 @@ describe('PluginSupervisor verify before every start', () => {
     expect(children[1]?.opts.isolation).toBeNull();
   });
 
+  describe('one uid per host (uidCount)', () => {
+    const iso = {
+      uid: 65001,
+      gid: 65001,
+      uidCount: 2,
+      runDir: '/run/x',
+      setprivPath: '/usr/bin/setpriv',
+    };
+
+    /** Each host is what it was asked to be: the uid its fork got. */
+    function asForked(children: FakeChild[]) {
+      return async (pid: number | undefined) => {
+        const child = children.find((c) => c.pid === pid);
+        return child?.opts.isolation ? isolatedIdentity(child.opts.isolation) : null;
+      };
+    }
+
+    it('gives each running host its own uid, and none when all are in use', async () => {
+      const children: FakeChild[] = [];
+      const t = setup({}, (c) => children.push(c), {
+        isolation: iso,
+        identityOf: (pid) => asForked(children)(pid),
+      });
+      await t.supervisor.add(runtime('a'));
+      await t.supervisor.add(runtime('b'));
+      expect(children.map((c) => c.opts.isolation?.uid)).toEqual([65001, 65002]);
+      expect(t.supervisor.status('a')?.state).toBe('running');
+      expect(t.supervisor.status('b')?.state).toBe('running');
+
+      const why =
+        'no free plugin user id: all 2 are in use; disable another plugin or raise PLUGIN_UID_COUNT';
+      expect(await t.supervisor.add(runtime('c'))).toEqual({
+        error: { kind: 'bad-manifest', message: why },
+      });
+      expect(t.supervisor.status('c')).toMatchObject({ state: 'stopped', stateReason: why });
+      expect(children).toHaveLength(2);
+      await t.supervisor.stopAll();
+    });
+
+    it('a uid is free again only once its host has exited', async () => {
+      const children: FakeChild[] = [];
+      const t = setup({}, (c) => children.push(c), {
+        isolation: iso,
+        identityOf: (pid) => asForked(children)(pid),
+      });
+      await t.supervisor.add(runtime('a'));
+      await t.supervisor.add(runtime('b'));
+      await t.supervisor.disable('a');
+      await vi.advanceTimersByTimeAsync(0);
+      await t.supervisor.add(runtime('c'));
+      expect(children[2]?.opts.isolation?.uid).toBe(65001);
+      expect(t.supervisor.status('c')?.state).toBe('running');
+      await t.supervisor.stopAll();
+    });
+
+    it('a candidate beside its running version takes a uid of its own', async () => {
+      const children: FakeChild[] = [];
+      const t = setup({}, (c) => children.push(c), {
+        isolation: { ...iso, uidCount: 3 },
+        identityOf: (pid) => asForked(children)(pid),
+      });
+      await t.supervisor.add(runtime('a'));
+      const c = await t.supervisor.startCandidate('a', runtime('a'));
+      expect('error' in c).toBe(false);
+      expect(children.map((x) => x.opts.isolation?.uid)).toEqual([65001, 65002]);
+      if (!('error' in c)) await c.discard();
+      await t.supervisor.stopAll();
+    });
+
+    it('checks each host against its own uid', async () => {
+      const t = setup({}, () => {}, {
+        isolation: iso,
+        // Both hosts report the first uid: the second one is not the user it was started as.
+        identityOf: async () => isolatedIdentity(iso),
+      });
+      await t.supervisor.add(runtime('a'));
+      await t.supervisor.add(runtime('b'));
+      expect(t.supervisor.status('a')?.state).toBe('running');
+      expect(t.supervisor.status('b')).toMatchObject({
+        state: 'stopped',
+        stateReason: 'plugin host is not isolated: uid expected 65002, got 65001',
+      });
+      await t.supervisor.stopAll();
+    });
+
+    it('with one uid (or no count) every host shares it, without a limit', async () => {
+      const t = setup({}, () => {}, { isolation: { ...iso, uidCount: 1 } });
+      for (const name of ['a', 'b', 'c']) await t.supervisor.add(runtime(name));
+      expect(t.children.map((c) => c.opts.isolation?.uid)).toEqual([65001, 65001, 65001]);
+      expect(t.supervisor.statuses().every((s) => s.state === 'running')).toBe(true);
+      await t.supervisor.stopAll();
+    });
+  });
+
   describe('post-spawn identity check', () => {
     const iso = { uid: 65001, gid: 65001, runDir: '/run/x', setprivPath: '/usr/bin/setpriv' };
 

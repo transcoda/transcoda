@@ -27,6 +27,7 @@ vi.mock('../../api/client.ts', async () => {
   return { api: mocks, isDefinedError: orpc.isDefinedError, safe: orpc.safe };
 });
 
+import { fmtAgo } from '../../lib/time.ts';
 import { catalogOutput, plugin, serviceDetail } from '../../testing/fixtures/plugins.ts';
 import {
   CUSTOM_CATALOG_WARNING,
@@ -482,6 +483,7 @@ describe('PluginsPage blocklist', () => {
         error: 'blocklist signature missing',
         fetchedAt: null,
         entries: 0,
+        stale: false,
       },
     });
     await open();
@@ -495,5 +497,50 @@ describe('PluginsPage blocklist', () => {
     mocks.plugins.catalog.mockClear();
     fireEvent.click(within(note).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(mocks.plugins.catalog).toHaveBeenCalledWith({ refresh: true }));
+  });
+
+  it('warns when the list in force is days old, says since when in the details, and Try again re-checks (#380)', async () => {
+    const out = catalogOutput();
+    const fetchedAt = new Date(Date.now() - 5 * 86_400_000 - 60_000).toISOString();
+    mocks.plugins.catalog.mockResolvedValue({
+      ...out,
+      blocklist: {
+        url: out.blocklist.url,
+        error: 'blocklist fetch failed: connect ETIMEDOUT',
+        fetchedAt,
+        entries: 3,
+        stale: true,
+      },
+    });
+    await open();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(
+      "The plugin blocklist hasn't been updated for 5 days, so a plugin blocked since then would still run. Transcoda tries again every hour.Try again",
+    );
+    expect(alert.getAttribute('title')).toBe('blocklist fetch failed: connect ETIMEDOUT');
+    expect(within(details()).getByText(/^Blocklist: 3 entries, last updated /).textContent).toBe(
+      `Blocklist: 3 entries, last updated ${fmtAgo(fetchedAt)} (out of date)`,
+    );
+    mocks.plugins.catalog.mockClear();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(mocks.plugins.catalog).toHaveBeenCalledWith({ refresh: true }));
+  });
+
+  it('a failed check with a recent list in force says which copy is used, without a warning', async () => {
+    const out = catalogOutput();
+    const fetchedAt = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    mocks.plugins.catalog.mockResolvedValue({
+      ...out,
+      blocklist: { ...out.blocklist, error: 'blocklist fetch failed: x', fetchedAt, stale: false },
+    });
+    await open();
+    expect(
+      await screen.findByText(
+        "Couldn't check the blocklist just now; using the copy from 2 h ago.",
+        { exact: false },
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(details()).getByText('Blocklist: 3 entries, last updated 2 h ago')).toBeTruthy();
   });
 });

@@ -92,6 +92,33 @@ describe('runCheckPlugin', () => {
     }
   });
 
+  it('with a uid per host configured, hosts that share one uid fail the sibling probes, never ok', async () => {
+    // A stand-in for setpriv that changes nothing and skips nice and choom too: the host keeps the
+    // server's own identity, niceness and OOM score.
+    const dir = mkdtempSync(join(tmpdir(), 'tc-chk-'));
+    try {
+      const fake = join(dir, 'setpriv');
+      const skip = 'while [ "$1" != "--" ]; do shift; done\nshift\n';
+      writeFileSync(fake, `#!/bin/sh\n${skip}${skip}exec "$@"\n`);
+      chmodSync(fake, 0o755);
+      const result = await checkPluginBundle(
+        fixturePluginPath('denial'),
+        {
+          hostPath: hostPath(),
+          isolation: { uid: 65001, gid: 65001, uidCount: 2, runDir: dir, setprivPath: fake },
+        },
+        { expectDenials: true, otherBundle: fixturePluginPath('example') },
+      );
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      const probes = (result.failures ?? []).map((f) => f.probe);
+      // Both hosts kept the server's uid: the checked one can signal its sibling.
+      expect(probes).toEqual(expect.arrayContaining(['identity.siblingUid', 'signalSibling']));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('exits 1 with the reason for a bundle with no plugin export, a missing file, bad usage and a relative host', async () => {
     const bad = await run(['--check-plugin', fixturePluginPath('badexport')]);
     expect(bad.code).toBe(1);
@@ -122,6 +149,6 @@ describe('runCheckPlugin', () => {
       fixturePluginPath('example'),
     ]);
     expect(code).toBe(0);
-    expect(JSON.parse(lines[0] ?? '')).toMatchObject({ ok: true, name: 'denial', probes: 27 });
+    expect(JSON.parse(lines[0] ?? '')).toMatchObject({ ok: true, name: 'denial', probes: 28 });
   });
 });

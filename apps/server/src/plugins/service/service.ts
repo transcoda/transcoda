@@ -84,7 +84,7 @@ export class PluginService {
   private readonly dev = new Map<string, Installed>();
   private readonly provenance = new Map<string, Provenance>();
   private readonly settings: PluginSettings;
-  private readonly blocklist: BlocklistClient;
+  readonly blocklist: BlocklistClient;
   /** What install and update work with (install.ts, update.ts). */
   private readonly ops: ServiceOps;
   /** What the list rows read (listing.ts). */

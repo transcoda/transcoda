@@ -46,7 +46,9 @@ async function callData(h: HostHandle, nodeType: string, ctx: Record<string, unk
 describe('sandbox denial suite', () => {
   it('the host denies every filesystem, process, worker, addon, wasi, inspector and network probe', async () => {
     const other = fixturePluginPath('example');
-    const h = await host('denial', { otherBundle: other });
+    // Another plugin's host to signal: the same user here, so it works (the image checks EPERM).
+    const sibling = await host('example', {});
+    const h = await host('denial', { otherBundle: other, siblingPid: sibling.child.pid ?? 0 });
     const result = await callData(h, 'denial:report');
     if (!result.ok) throw new Error(result.error.message);
     const report = (result.result as { value: Record<string, string> }).value;
@@ -58,6 +60,7 @@ describe('sandbox denial suite', () => {
     });
     expect(Object.keys(report).sort()).toEqual(Object.keys(expectations).sort());
     expect(expectations.signalServer).toBe('OK');
+    expect(expectations.signalSibling).toBe('OK');
     for (const [probe, expected] of Object.entries(expectations)) {
       const got = report[probe] ?? '(missing)';
       if (typeof expected === 'string') expect(got, probe).toBe(expected);
@@ -202,6 +205,17 @@ describe('the expectation table under Rosetta', () => {
     expect((table.fd4 as RegExp).test('OK')).toBe(true);
     expect(table.uid).toBe('65001');
     expect(table.spawn).toBe('ERR_ACCESS_DENIED');
+  });
+
+  it('wants EPERM for signalling a sibling host only when each isolated host has its own uid', () => {
+    const own = { ownUid: 1000, rosetta: false };
+    expect(
+      sandboxExpectations({ ...own, isolatedUid: 65001, separateUids: true }).signalSibling,
+    ).toBe('EPERM');
+    expect(sandboxExpectations({ ...own, isolatedUid: 65001 }).signalSibling).toBe('OK');
+    expect(
+      sandboxExpectations({ ...own, isolatedUid: null, separateUids: true }).signalSibling,
+    ).toBe('OK');
   });
 
   it('detects Rosetta from its runtime in the memory map', () => {

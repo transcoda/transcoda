@@ -183,6 +183,7 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
       return bavail * bsize;
     },
     recorder,
+    blocklistFetchedAt: () => plugins.blocklist.status().fetchedAt,
   });
   return {
     config,

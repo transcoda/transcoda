@@ -22,6 +22,12 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_TTL_MS = 3_600_000;
 
 /**
+ * A list in force that was last fetched (or confirmed unchanged) longer ago than this is stale: the
+ * hourly refresh has kept failing for days, so a block published since then is not enforced (#380).
+ */
+export const BLOCKLIST_STALE_MS = 3 * 24 * 3_600_000;
+
+/**
  * Mirrors `scripts/check-blocklist.mjs` in the plugins repo (strict objects, non-blank range,
  * trimmed reason). That script's two content checks, unique ids and `added` not after `generated`,
  * stay CI-only: a list that is merely untidy must still be enforced.
@@ -86,6 +92,8 @@ export interface BlocklistStatus {
   /** When the entries now in force were fetched (ISO); null when none are loaded. */
   fetchedAt: string | null;
   entries: number;
+  /** True when the list in force is older than `BLOCKLIST_STALE_MS`; false when none is loaded. */
+  stale: boolean;
 }
 
 export interface BlocklistClientDeps {
@@ -165,6 +173,7 @@ export class BlocklistClient {
       error: this.error,
       fetchedAt: this.fetchedAt === null ? null : new Date(this.fetchedAt).toISOString(),
       entries: this.entries.length,
+      stale: this.fetchedAt !== null && this.now().getTime() - this.fetchedAt > BLOCKLIST_STALE_MS,
     };
   }
 
