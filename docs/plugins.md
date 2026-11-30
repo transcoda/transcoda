@@ -34,7 +34,7 @@ Plugins that describe how their service can be found (Sonarr, Radarr, Bazarr, Se
 
 ## Updating
 
-When a catalog has a newer version the plugin's row says so and offers **Update**. Before anything changes, the Update dialog asks the server what the update would do to your workflows and answers in one of four ways:
+When a catalog has a newer version the plugin's row says so and offers **Update**. Click **<version> available** to see what the update changes before you take it: a short "What's new" list of every version after the one you have, up to the one offered, newest first. Each version's notes are grouped New, Improved and Fixed, breaking changes come first in a warning block (they say what you have to change after updating), and each version links to its release on GitHub. Click the installed version number to see that version's own notes. A catalog that does not carry notes (one built before Transcoda 0.11.0, or a custom catalog without them) shows only the link to each release. Before anything changes, the Update dialog asks the server what the update would do to your workflows and answers in one of four ways:
 
 - **No workflow is affected.** Update runs as soon as you confirm.
 - **Unknown.** The release does not say which node versions it serves, so the dialog warns that workflows pinned to older versions may stop running.
