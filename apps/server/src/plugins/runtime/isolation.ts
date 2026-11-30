@@ -213,6 +213,8 @@ export interface HostUidsDeps {
 export class HostUids {
   private readonly taken = new Set<number>();
   private readonly held = new Set<number>();
+  /** Releases still looking at `/proc`; their uids stay taken until they settle. */
+  private readonly pending = new Map<number, Promise<void>>();
 
   constructor(
     private readonly iso: PluginIsolation,
@@ -226,6 +228,16 @@ export class HostUids {
   /** Uids kept out of the range because a process still ran under them after their host. */
   get heldUids(): number[] {
     return [...this.held];
+  }
+
+  /** Whether a release is still looking for processes under its uid. */
+  get releasing(): boolean {
+    return this.pending.size > 0;
+  }
+
+  /** Resolves once every release in progress has freed or held its uid. */
+  async settled(): Promise<void> {
+    await Promise.all(this.pending.values());
   }
 
   /** The isolation for one more host, or null when every uid is in use; `release` gives it back. */
@@ -243,8 +255,16 @@ export class HostUids {
    * Call once the host that had `uid` has exited, never before. The uid is free for the next host
    * once no process runs under it; after RELEASE_CHECKS looks it stays taken for good (`onHeld`).
    */
-  async release(uid: number): Promise<void> {
-    if (this.count === 1 || !this.taken.has(uid) || this.held.has(uid)) return;
+  release(uid: number): Promise<void> {
+    if (this.count === 1 || !this.taken.has(uid) || this.held.has(uid)) return Promise.resolve();
+    const running = this.pending.get(uid);
+    if (running !== undefined) return running;
+    const done = this.check(uid).finally(() => this.pending.delete(uid));
+    this.pending.set(uid, done);
+    return done;
+  }
+
+  private async check(uid: number): Promise<void> {
     const inUse = this.deps.inUse ?? ((u: number) => uidInUse(u));
     const wait =
       this.deps.wait ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));

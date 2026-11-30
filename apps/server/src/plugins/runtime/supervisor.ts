@@ -280,6 +280,8 @@ export class PluginSupervisor {
     rt: PluginRuntime,
   ): Promise<Candidate | { error: ExitReason }> {
     const entry = this.need(name);
+    // A uid freed by a host that just exited (see launch).
+    if (this.uids?.releasing) await this.uids.settled();
     // A candidate for a running plugin replaces its process; one for a stopped plugin takes a slot.
     const full = entry.proc === null ? this.overCap(entry) : null;
     if (full !== null) return { error: { kind: 'bad-manifest', message: full } };
@@ -636,6 +638,9 @@ export class PluginSupervisor {
       }
       e.rt.bundlePath = verdict.bundlePath;
     }
+    // A restart right after a stop waits for the stopped host's uid to be freed (or held). Awaited
+    // only while a release runs: the fork stays in the same tick otherwise.
+    if (this.uids?.releasing) await this.uids.settled();
     // Checked in the same tick as the spawn below, so two launches cannot both take the last slot.
     const full = this.overCap(e);
     if (full !== null) {
