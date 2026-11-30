@@ -177,8 +177,10 @@ describe('runDiscovery: searching the local network too', () => {
   });
 
   it('stops at the time box and answers what it found so far', async () => {
+    // An empty address takes longer than the time box, so only the first batch ever starts.
     const net = fakeNetwork({
-      delayMs: 20,
+      delayMs: 400,
+      serviceDelayMs: 5,
       names: { sonarr: [{ address: '192.168.1.30', family: 4 }] },
       services: { '192.168.1.30:8989': arrService() },
     });
@@ -192,7 +194,7 @@ describe('runDiscovery: searching the local network too', () => {
 
   it('stops when the caller cancels', async () => {
     const stop = new AbortController();
-    const net = fakeNetwork({ delayMs: 20 });
+    const net = fakeNetwork({ delayMs: 400 });
     const pending = runDiscovery(arrSpec, { ...opts, network: true, signal: stop.signal }, net);
     setTimeout(() => stop.abort(), 50);
     const result = await pending;

@@ -72,6 +72,8 @@ export function fakeNetwork(
     replies?: UdpReply[];
     /** How long each answer takes. */
     delayMs?: number;
+    /** How long an address with a service takes to answer, when not `delayMs`. */
+    serviceDelayMs?: number;
     inDocker?: boolean;
   } = {},
 ): FakeNetwork {
@@ -94,9 +96,13 @@ export function fakeNetwork(
       inFlight++;
       net.maxInFlight = Math.max(net.maxInFlight, inFlight);
       try {
-        if (opts.delayMs) {
+        const delay =
+          opts.services?.[`${target.address}:${target.port}`] !== undefined
+            ? (opts.serviceDelayMs ?? opts.delayMs)
+            : opts.delayMs;
+        if (delay) {
           await new Promise<void>((resolve) => {
-            const t = setTimeout(resolve, opts.delayMs);
+            const t = setTimeout(resolve, delay);
             signal.addEventListener('abort', () => {
               clearTimeout(t);
               resolve();
