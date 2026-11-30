@@ -1,6 +1,6 @@
 import type { PluginDetail, PluginSettingsGetOutput, PluginTestOutput } from '@transcoda/contract';
 import type { JsonValue } from '@transcoda/shared';
-import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, safe } from '../../api/client.ts';
 import { describeError } from '../../api/errors.ts';
 import { Disclosure } from '../../components/Disclosure.tsx';
@@ -19,6 +19,7 @@ import {
 } from '../../editor/model/schema-fields.ts';
 import { Field } from '../../editor/ui/fields/Field.tsx';
 import { SettingField } from '../../editor/ui/fields/SettingField.tsx';
+import { AutoDiscover } from './AutoDiscover.tsx';
 import { CreateLibraryButton } from './CreateLibraryButton.tsx';
 import { isNotRunning, pluginFailure, settingsIssuesOf } from './errors.ts';
 import { PathMappingsField } from './PathMappingsField.tsx';
@@ -200,6 +201,7 @@ export function IntegrationSettings({
   /** Stored secrets whose Replace was pressed: they show an input instead of "Stored". */
   const [replacing, setReplacing] = useState<ReadonlySet<string>>(new Set());
   const reasonId = useId();
+  const form = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -332,7 +334,24 @@ export function IntegrationSettings({
   const main = shown.filter((def) => !isAdvancedPluginSetting(def));
   const advanced = shown.filter(isAdvancedPluginSetting);
   const changed = advanced.filter((def) => differsFromDefault(def, values[def.key])).length;
-  const control = (def: FieldDef) =>
+  const discovery = detail.integration.discovery ?? null;
+  // A key still to enter: a secret field with nothing typed and nothing stored.
+  const needsKey = fields.some(
+    (def) =>
+      def.spec.kind === 'password' && (values[def.key] === undefined || values[def.key] === ''),
+  );
+  /** A find goes into the URL field; focus moves to the key still to enter, else to Save and test. */
+  function fillFound(url: string) {
+    if (!discovery) return;
+    change(discovery.setting, url);
+    const key = form.current?.querySelector<HTMLInputElement>('input[type="password"]');
+    const next =
+      needsKey && key
+        ? key
+        : form.current?.querySelector<HTMLButtonElement>('button[type="submit"]');
+    next?.focus();
+  }
+  const field = (def: FieldDef) =>
     def.spec.kind === 'password' && isSetMarker(values[def.key]) && !replacing.has(def.key) ? (
       <StoredSecret
         key={def.key}
@@ -362,8 +381,25 @@ export function IntegrationSettings({
         autoFocus={replacing.has(def.key)}
       />
     );
+  // Auto-discover sits right under the field a find fills.
+  const control = (def: FieldDef) =>
+    discovery && def.key === discovery.setting ? (
+      <div key={def.key} className="plugin-discover-field">
+        {field(def)}
+        <AutoDiscover
+          name={name}
+          title={detail.integration?.title ?? title}
+          value={typeof values[def.key] === 'string' ? (values[def.key] as string) : ''}
+          needsKey={needsKey}
+          onFill={fillFound}
+        />
+      </div>
+    ) : (
+      field(def)
+    );
   return (
     <form
+      ref={form}
       className="plugin-settings"
       aria-label={`Settings for ${name}`}
       onSubmit={(e) => {

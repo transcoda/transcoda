@@ -1,0 +1,103 @@
+/* Plugins page: Auto-discover under an integration's URL field. The searching line, what was
+   found (a radio list, not cards), and what nothing found means. */
+.plugin-discover-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  grid-column: 1 / -1;
+}
+.plugin-discover {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  max-width: 70ch;
+}
+.plugin-discover-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.plugin-discover-filled {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: flex-start;
+  margin: 0;
+  color: var(--accent-text);
+  font-size: var(--fs-ui);
+  overflow-wrap: anywhere;
+}
+.plugin-discover-none {
+  color: var(--muted);
+  font-size: var(--fs-ui);
+}
+.plugin-discover-none p {
+  margin: 0 0 var(--sp-1);
+}
+.plugin-discover-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.plugin-discover-count {
+  margin-bottom: var(--sp-1);
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.plugin-discover-option {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--target-min);
+  padding: var(--sp-2) 0;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+.plugin-discover-option:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.plugin-discover-option input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.plugin-discover-what {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.plugin-discover-product {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-2);
+  font-size: var(--fs-ui);
+  font-weight: 500;
+}
+.plugin-discover-version {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.plugin-discover-name {
+  color: var(--muted);
+  font-weight: 400;
+}
+.plugin-discover-url {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+.plugin-discover-via {
+  flex: none;
+  color: var(--faint);
+  font-size: var(--fs-small);
+}
