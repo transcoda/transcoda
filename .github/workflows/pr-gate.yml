@@ -123,3 +123,4 @@ jobs:
             apps/server/src/platform/official-plugins.ts
             **/signing-keys*
             apps/server/src/plugins/trust/**
+
