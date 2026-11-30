@@ -147,4 +147,5 @@ export const SVG_FILES_OK: Record<string, string> = {
   'components/LoadStrip.tsx': 'a chart',
   'components/WeekBars.tsx': 'a chart',
   'editor/ui/CanvasLegend.tsx': 'edge line samples in the canvas key',
+  'site/LiveRun.tsx': "the website example tab's progress ring",
 };

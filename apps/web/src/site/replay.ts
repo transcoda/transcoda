@@ -1,19 +1,14 @@
-// The run the website plays: three real Save space jobs (replay.json, recorded by
-// scripts/site-replay/record.ts) turned into frames for TraceCanvas, one walk step at a time, the
-// way the job page sees a running job: the steps so far, their trace entries, the node the job is
-// at, and the encode's progress on Render. The last frame of each job is the finished job, with the
-// steps it never reached faded.
-//
-// The sizes are illustrative. The recorded clips are a few seconds of test picture; the site shows
-// them as full films and an episode. `illustrate` swaps only display values (the picture height,
-// the bitrate, the size gate's percentage) and keeps the trace's structure as the engine wrote it.
+// The runs the website plays: real jobs (replay.json, recorded by scripts/site-replay/record.ts)
+// turned into frames for TraceCanvas, one walk step at a time, the way the job page sees a running
+// job: the steps so far, their trace entries, the node the job is at, and the progress of a step
+// that takes a while (Render's encode, Check source's read). The last frame of each job is the
+// finished job, with the steps it never reached faded. The examples and what the site says about
+// their files are in examples.ts.
 import type { Job, WalkStep } from '@transcoda/contract';
 import type { JobState, JsonValue, TraceEntry, WorkflowGraph } from '@transcoda/shared';
 import type { TraceSource } from '../editor/trace/trace-overlay.ts';
 import { activityLine } from '../jobs/job-text.ts';
-import { fmtBytes } from '../lib/bytes.ts';
 import { fmtKbps } from '../lib/rate.ts';
-import recorded from './replay.json';
 
 export interface RecordedJob {
   title: string;
@@ -22,110 +17,77 @@ export interface RecordedJob {
   trace: TraceEntry[];
 }
 
+/** One example's run: its workflow and its jobs. */
 export interface Recorded {
   graph: WorkflowGraph;
   jobs: RecordedJob[];
 }
 
-/** What the site says about each file, in the order the jobs were recorded. */
+export type LogTone = 'file' | 'step' | 'good' | 'keep' | 'bad';
+
+/** What the site says about one file. */
 export interface Demo {
   /** The file as the log names it. */
   file: string;
-  /** The video codec as the log names it. */
-  codec: string;
-  height: number;
-  bitrateKbps: number;
-  /** The file's size, and the result's when it is encoded. */
-  bytes: number;
-  afterBytes?: number;
-  /** The size gate's saving, when the file reaches it. */
-  savedPercent?: number;
+  /** What the log says about it after its name (codec, size, tracks). */
+  about: string;
+  /**
+   * Display values swapped into the trace: the picture height, the bitrate and the size gate's
+   * saving (Save space shows its clips as full films).
+   */
+  shown?: { height: number; bitrateKbps: number; savedPercent?: number };
+  /** A log line when the job has passed a node, by node id. */
+  says?: Record<string, string>;
   /** The last log line: what happened to the file. */
   end: string;
-  tone: 'good' | 'keep';
-  /** The original was replaced, so the difference counts as saved. */
-  replaced: boolean;
+  tone: 'good' | 'keep' | 'bad';
+  /** What the file adds to the example's count (gigabytes saved, tracks removed, …). */
+  counts: number;
 }
 
-export const DEMO: readonly Demo[] = [
-  {
-    file: 'Night of the Living Dead (1968).mkv',
-    codec: 'H.264',
-    height: 2160,
-    bitrateKbps: 29_700,
-    bytes: 21_400_000_000,
-    afterBytes: 8_900_000_000,
-    savedPercent: 58,
-    end: 'replaced · 58% smaller · original in recycle folder',
-    tone: 'good',
-    replaced: true,
-  },
-  {
-    file: 'Flash Gordon (1954) S01E01.mkv',
-    codec: 'HEVC',
-    height: 1080,
-    bitrateKbps: 10_800,
-    bytes: 2_100_000_000,
-    end: 'already HEVC · left alone',
-    tone: 'keep',
-    replaced: false,
-  },
-  {
-    file: 'His Girl Friday (1940).mkv',
-    codec: 'H.264',
-    height: 1080,
-    bitrateKbps: 4_600,
-    bytes: 3_200_000_000,
-    afterBytes: 2_950_000_000,
-    savedPercent: 8,
-    end: 'only 8% smaller · original kept',
-    tone: 'keep',
-    replaced: false,
-  },
-];
-
-/** Gigabytes a file saved: what its replaced original was larger than the result. */
-const savedGbOf = (demo: Demo): number =>
-  demo.replaced && demo.afterBytes !== undefined ? (demo.bytes - demo.afterBytes) / 1e9 : 0;
-
 /** One entry with the demo's display values in place of the clip's. */
-function illustrateEntry(e: TraceEntry, demo: Demo): TraceEntry {
+function illustrateEntry(e: TraceEntry, shown: NonNullable<Demo['shown']>): TraceEntry {
   const reason = e.reason
-    .replace(/\b\d{3,4}p\b/g, `${demo.height}p`)
-    .replace(/at most [\d.]+ [kMG]b\/s/, `at most ${fmtKbps(demo.bitrateKbps)}`)
+    .replace(/\b\d{3,4}p\b/g, `${shown.height}p`)
+    .replace(/at most [\d.]+ [kMG]b\/s/, `at most ${fmtKbps(shown.bitrateKbps)}`)
     .replace(
       /saved [\d.]+%/,
-      demo.savedPercent === undefined ? '$&' : `saved ${demo.savedPercent}%`,
+      shown.savedPercent === undefined ? '$&' : `saved ${shown.savedPercent}%`,
     );
   const findings: Record<string, JsonValue> = { ...e.findings };
-  if ('height' in findings) findings.height = demo.height;
-  if ('bitrateKbps' in findings) findings.bitrateKbps = demo.bitrateKbps;
-  if ('savedPercent' in findings && demo.savedPercent !== undefined) {
-    findings.savedPercent = demo.savedPercent;
+  if ('height' in findings) findings.height = shown.height;
+  if ('bitrateKbps' in findings) findings.bitrateKbps = shown.bitrateKbps;
+  if ('savedPercent' in findings && shown.savedPercent !== undefined) {
+    findings.savedPercent = shown.savedPercent;
   }
   return { ...e, reason, findings };
 }
 
+/** The job with the demo's display values, if it has any; the trace's structure is kept. */
 export function illustrate(job: RecordedJob, demo: Demo): RecordedJob {
-  return { ...job, trace: job.trace.map((e) => illustrateEntry(e, demo)) };
+  const { shown } = demo;
+  if (!shown) return job;
+  return { ...job, trace: job.trace.map((e) => illustrateEntry(e, shown)) };
 }
 
 export interface LogLine {
   text: string;
-  tone: 'file' | 'step' | 'good' | 'keep';
+  tone: LogTone;
 }
 
 export interface Frame {
   source: TraceSource;
-  /** Render's progress while it encodes, else null. */
+  /** The running step's progress while it works (Render, Check source), else null. */
   progress: number | null;
   activity: string | undefined;
   /** How long the frame stays. */
   ms: number;
   /** The log so far (the last few lines). */
   log: LogLine[];
-  /** Gigabytes saved so far in this loop. */
-  savedGb: number;
+  /** The example's count so far (gigabytes saved, tracks removed, …). */
+  count: number;
+  /** How far through its example's run this frame ends, 0 to 1 (the tab's ring). */
+  through: number;
 }
 
 /** How long each kind of step stays lit, and the pauses around a file. */
@@ -134,13 +96,26 @@ const STEP_MS: Record<string, number> = {
   'core:video-is': 1000,
   'core:encode-video': 700,
   'core:encode-audio': 600,
+  'core:keep-languages': 1100,
+  'core:remove-duplicate-audio': 1000,
+  'core:set-default-track': 900,
+  'core:embed-sidecar-subtitles': 1200,
   'core:size-gate': 1100,
   'core:replace-original': 1000,
+  'core:notify-webhook': 1000,
 };
 const RENDER_TYPE = 'core:render';
-/** Render's progress goes up in these steps. */
-const RENDER_TICKS = 10;
-const RENDER_TICK_MS = 320;
+const CHECK_TYPE = 'core:check-source';
+/** The steps that show their progress while they work. */
+const PROGRESS_TYPES: ReadonlySet<string> = new Set([RENDER_TYPE, CHECK_TYPE]);
+/**
+ * Such a step's progress goes up in these steps, one frame each, from 0 to 100 % over about four
+ * seconds; site.css eases the fill between them.
+ */
+const PROGRESS_STEP = 5;
+const PROGRESS_TICK_MS = 200;
+/** A progress step's verdict, once it is done, before the job moves on. */
+const VERDICT_MS = 700;
 const SETTLED_MS = 2800;
 const START_MS = 1200;
 const LOG_LINES = 6;
@@ -148,6 +123,7 @@ const LOG_LINES = 6;
 /** The running state a job is in at a node, for the activity line ("Encoding · 40%"). */
 function stateAt(type: string | undefined, phase: TraceEntry['phase'] | undefined): JobState {
   if (type === RENDER_TYPE) return 'encoding';
+  if (type === CHECK_TYPE) return 'verifying';
   if (type === 'core:replace-original') return 'replacing';
   if (type === 'core:size-gate') return 'verifying';
   if (phase === 'decide') return 'deciding';
@@ -157,6 +133,7 @@ function stateAt(type: string | undefined, phase: TraceEntry['phase'] | undefine
 
 /** activityLine reads only these; the rest of a Job does not matter to it. */
 function activity(state: JobState, percent: number | null): string | undefined {
+  const verify = state === 'verifying' && percent !== null;
   const live: Pick<Job, 'state' | 'paused' | 'approval' | 'progress'> = {
     state,
     paused: false,
@@ -164,42 +141,46 @@ function activity(state: JobState, percent: number | null): string | undefined {
     progress:
       percent === null
         ? null
-        : { percent, outTimeSeconds: 0, speed: null, fps: null, sizeBytes: null, etaSeconds: null },
+        : {
+            percent,
+            outTimeSeconds: 0,
+            speed: null,
+            fps: null,
+            sizeBytes: null,
+            etaSeconds: null,
+            // Check source reads the whole file: "Verifying · checking the source".
+            ...(verify && { verify: { stage: 'source' as const, done: null, total: null } }),
+          },
   };
   return activityLine(live as Job);
 }
 
-const pad = (word: string) => word.toLowerCase().padEnd(11);
-
 /**
- * Every frame of one loop: a still start, then each job step by step (Render in ticks), each
- * ending on the finished job. With `reduced`, Render is one frame (no filling). The log runs on
- * from file to file, and the loop starts with the last lines of the loop before it, so the log is
- * full from the first frame and the wrap from the last file to the first does not empty it.
+ * Every frame of one run: a still start, then each job step by step (Render and Check source
+ * filling from 0 to 100 %), each ending on the finished job. The log starts empty and runs on from
+ * file to file; the count starts at nothing. With `reduced`, the run is one frame: the finished
+ * run, its whole log and its count (nothing moves).
  */
-export function buildFrames(
-  data: Recorded,
-  demos: readonly Demo[] = DEMO,
-  reduced = false,
-): Frame[] {
-  const before = loop(data, demos, reduced, []).log;
-  return loop(data, demos, reduced, before).frames;
+export function buildFrames(data: Recorded, demos: readonly Demo[], reduced = false): Frame[] {
+  const frames = run(data, demos);
+  const total = frames.reduce((sum, f) => sum + f.ms, 0);
+  let elapsed = 0;
+  const timed = frames.map((f) => {
+    elapsed += f.ms;
+    return { ...f, through: total === 0 ? 1 : elapsed / total };
+  });
+  const last = timed.at(-1);
+  return reduced && last ? [{ ...last, through: 1 }] : timed;
 }
 
-/** One loop's frames, its log starting from `seed`; `log` is the log at the loop's end. */
-function loop(
-  data: Recorded,
-  demos: readonly Demo[],
-  reduced: boolean,
-  seed: LogLine[],
-): { frames: Frame[]; log: LogLine[] } {
+function run(data: Recorded, demos: readonly Demo[]): Frame[] {
   const typeOf = new Map(data.graph.nodes.map((n) => [n.id, n.type]));
   const frames: Frame[] = [];
-  let log: LogLine[] = seed.slice(-LOG_LINES);
-  let savedGb = 0;
-  const push = (f: Omit<Frame, 'log' | 'savedGb'>, line?: LogLine) => {
+  let log: LogLine[] = [];
+  let count = 0;
+  const push = (f: Omit<Frame, 'log' | 'count' | 'through'>, line?: LogLine) => {
     if (line) log = [...log, line].slice(-LOG_LINES);
-    frames.push({ ...f, log, savedGb });
+    frames.push({ ...f, log, count, through: 0 });
   };
   push({
     source: { trace: [], steps: [], jobState: 'queued', currentNode: null },
@@ -211,11 +192,19 @@ function loop(
     const demo = demos[j];
     if (!demo) continue;
     const job = illustrate(recordedJob, demo);
+    /** The line due once the job has passed `nodeId`. */
+    const says = (nodeId: string): LogLine | undefined => {
+      const text = demo.says?.[nodeId];
+      return text === undefined ? undefined : { text, tone: 'step' };
+    };
     for (const [i, step] of job.path.entries()) {
       const reached = new Set(job.path.slice(0, i + 1).map((s) => s.nodeId));
       const type = typeOf.get(step.nodeId);
       const trace = job.trace.filter((e) => reached.has(e.nodeId));
       const own = trace.filter((e) => e.nodeId === step.nodeId);
+      // A job with nothing to do ends once it is planned: its finish steps (Render, Replace
+      // original) are on the walk with their planned entries, but never ran.
+      if (job.state === 'nothing_to_do' && own[0]?.phase === 'finish') break;
       const state = stateAt(type, own[0]?.phase);
       const at = (entries: TraceEntry[]): TraceSource => ({
         trace: entries,
@@ -224,34 +213,33 @@ function loop(
         currentNode: { workflowPath: step.workflowPath, nodeId: step.nodeId },
       });
       const first =
-        i === 0
-          ? {
-              text: `› ${demo.file}  ${demo.codec} · ${demo.height}p · ${fmtBytes(demo.bytes)}`,
-              tone: 'file' as const,
-            }
-          : undefined;
-      if (type === RENDER_TYPE) {
-        // While it encodes, Render has only its planned entry; the verdict comes after.
-        const last = own.at(-1);
-        const encoding = own.length > 1 ? trace.filter((e) => e !== last) : trace;
-        const ticks = reduced ? [50] : Array.from({ length: RENDER_TICKS + 1 }, (_, k) => k * 10);
-        for (const p of ticks) {
+        i === 0 ? { text: `› ${demo.file}  ${demo.about}`, tone: 'file' as const } : undefined;
+      if (type !== undefined && PROGRESS_TYPES.has(type)) {
+        // While it works, Render has only its planned entry and Check source none; the verdict
+        // comes after.
+        const working =
+          type === RENDER_TYPE && own.length > 1
+            ? trace.filter((e) => e !== own.at(-1))
+            : trace.filter((e) => type === RENDER_TYPE || e.nodeId !== step.nodeId);
+        // Nor has it left by a port yet, so none of its outputs is lit.
+        const running = {
+          ...at(working),
+          steps: [...job.path.slice(0, i), { ...step, port: null }],
+        };
+        for (let p = 0; p <= 100; p += PROGRESS_STEP) {
           push({
-            source: at(encoding),
+            source: running,
             progress: p,
             activity: activity(state, p),
-            ms: reduced ? 1600 : RENDER_TICK_MS,
+            ms: PROGRESS_TICK_MS,
           });
         }
+        push(
+          { source: at(trace), progress: null, activity: undefined, ms: VERDICT_MS },
+          says(step.nodeId),
+        );
         continue;
       }
-      const line =
-        type === 'core:size-gate' && demo.afterBytes !== undefined
-          ? {
-              text: `  ${pad('render')}encoded and verified · ${fmtBytes(demo.afterBytes)}`,
-              tone: 'step' as const,
-            }
-          : first;
       push(
         {
           source: at(trace),
@@ -259,10 +247,10 @@ function loop(
           activity: activity(state, null),
           ms: (type === undefined ? undefined : STEP_MS[type]) ?? 800,
         },
-        line,
+        first ?? says(step.nodeId),
       );
     }
-    savedGb += savedGbOf(demo);
+    count += demo.counts;
     push(
       {
         source: { trace: job.trace, steps: job.path, jobState: job.state, currentNode: null },
@@ -273,23 +261,20 @@ function loop(
       { text: `  ${demo.end}`, tone: demo.tone },
     );
   }
-  return { frames, log };
+  return frames;
 }
 
-export const REPLAY = recorded as unknown as Recorded;
-
 /**
- * The graph as the site draws it: without the example's "Start here" note, which the headline
- * stands in for (it would only push the steps below the fold). The other note stays.
+ * The graph as the site draws it: without an example's "Start here" note, which the headline
+ * stands in for (it would only push the steps below the fold). Other notes stay.
  */
-export const SITE_GRAPH: WorkflowGraph = {
-  ...REPLAY.graph,
-  groups: (REPLAY.graph.groups ?? []).filter((g) => g.id !== 'start'),
-};
+export function siteGraph(graph: WorkflowGraph): WorkflowGraph {
+  return { ...graph, groups: (graph.groups ?? []).filter((g) => g.id !== 'start') };
+}
 
 /**
  * The frame the page shows still (`?still`, the screenshots): the last file at 60 % through its
- * encode (with reduced motion, its one encoding frame), with the first file's saving counted.
+ * encode, with the first file's saving counted.
  */
 export function stillFrame(frames: readonly Frame[]): number {
   const at60 = frames.findLastIndex((f) => f.progress === 60);

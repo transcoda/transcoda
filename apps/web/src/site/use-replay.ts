@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildFrames, type Frame, type Recorded, stillFrame } from './replay.ts';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Example } from './examples.ts';
+import { buildFrames, type Frame, stillFrame } from './replay.ts';
 
 const REDUCED = '(prefers-reduced-motion: reduce)';
 
@@ -22,29 +23,87 @@ function useReducedMotion(): boolean {
 /** `?still` in the address: one frame, never moving (the screenshot tests). */
 const wantsStill = (): boolean => new URLSearchParams(window.location.search).has('still');
 
+/** Where the hero is: which example, which of its frames, and whether the examples rotate. */
+interface Position {
+  example: number;
+  frame: number;
+  rotate: boolean;
+  /** Counts the starts, so picking the example that plays starts it again. */
+  start: number;
+}
+
+export interface Replay {
+  /** The example on show, and its index. */
+  example: Example;
+  index: number;
+  frame: Frame;
+  /** The run has ended and stays (a picked example, or reduced motion). */
+  finished: boolean;
+  /** Counts the starts of an example (a new start draws its tab's ring afresh). */
+  start: number;
+  still: boolean;
+  reduced: boolean;
+  /** Plays example `i` from its start and stops the rotation. */
+  pick: (i: number) => void;
+}
+
 /**
- * The replay's current frame, looping. With reduced motion the steps still change, but Render
- * does not fill and the counter does not count up. `still` holds one frame.
+ * The hero's replay. The examples play one after the other, each from its first frame to its
+ * finished run. Picking one plays it from the start and stops there: no more rotation. With
+ * reduced motion each example is its finished run, and nothing moves on its own. `still` holds
+ * one frame of the first example.
  */
-export function useReplay(data: Recorded): { frame: Frame; still: boolean; reduced: boolean } {
+export function useReplay(examples: readonly Example[]): Replay {
   const reduced = useReducedMotion();
   const [still] = useState(wantsStill);
-  const frames = useMemo(() => buildFrames(data, undefined, reduced), [data, reduced]);
-  const [index, setIndex] = useState(() => (still ? stillFrame(frames) : 0));
-  // A changed preference builds other frames: start the loop (or the still frame) again.
-  const built = useRef(frames);
+  const [pos, setPos] = useState<Position>(() => {
+    const first = examples[0];
+    const frame = still && first ? stillFrame(buildFrames(first.run, first.demos)) : 0;
+    return { example: 0, frame, rotate: true, start: 0 };
+  });
+  const example = examples[pos.example] ?? (examples[0] as Example);
+  const frames = useMemo(
+    () => buildFrames(example.run, example.demos, reduced),
+    [example, reduced],
+  );
+  const at = Math.min(pos.frame, frames.length - 1);
+  const frame = frames[at] as Frame;
+  const last = at === frames.length - 1;
   useEffect(() => {
-    if (built.current === frames) return;
-    built.current = frames;
-    setIndex(still ? stillFrame(frames) : 0);
-  }, [frames, still]);
-  const frame = frames[index] ?? (frames[0] as Frame);
-  useEffect(() => {
-    if (still) return;
-    const timer = setTimeout(() => setIndex((i) => (i + 1) % frames.length), frame.ms);
+    if (still || reduced || (last && !pos.rotate)) return;
+    const timer = setTimeout(
+      () =>
+        setPos((p) =>
+          last
+            ? { ...p, example: (p.example + 1) % examples.length, frame: 0, start: p.start + 1 }
+            : { ...p, frame: at + 1 },
+        ),
+      frame.ms,
+    );
     return () => clearTimeout(timer);
-  }, [still, frame, frames.length]);
-  return { frame, still, reduced };
+    // `pos` itself: picking the example that plays starts its first frame's timer afresh.
+  }, [still, reduced, last, at, frame, pos, examples.length]);
+  // Held still (`?still`), a picked example shows its finished run, not its empty start.
+  const pick = useCallback(
+    (i: number) =>
+      setPos((p) => ({
+        example: i,
+        frame: still ? Number.MAX_SAFE_INTEGER : 0,
+        rotate: false,
+        start: p.start + 1,
+      })),
+    [still],
+  );
+  return {
+    example,
+    index: pos.example,
+    frame,
+    finished: reduced || (last && !pos.rotate),
+    start: pos.start,
+    still,
+    reduced,
+    pick,
+  };
 }
 
 /** `target`, counted up to over a short time; at once with `instant` or when it goes down. */
@@ -57,7 +116,7 @@ export function useCountUp(target: number, instant: boolean): number {
       current.current = v;
       setShown(v);
     };
-    // A new loop starts again from nothing at once; only a saving counts up.
+    // A new run starts again from nothing at once; only a gain counts up.
     if (instant || target <= from || typeof requestAnimationFrame !== 'function') {
       set(target);
       return;

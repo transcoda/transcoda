@@ -82,7 +82,9 @@ const sameViewport = (a: Viewport, b: Viewport): boolean =>
  * first fit is taken from the full cards; zoomed out that far they turn into icon tiles, which
  * are spread again and can reach below the first fit's canvas. The refit never zooms in past the
  * last fit (so the cards keep their level and the layout settles), and is skipped once the
- * viewer has panned or zoomed (`current` is no longer the viewport the fit set).
+ * viewer has panned or zoomed (`current` is no longer the viewport the fit set). A pane that has
+ * changed width since that fit (`fittedWidth`: a window widened after the page opened) is fitted
+ * afresh, up to 100 %: capped at the old zoom, a page opened narrow would stay small for good.
  */
 export function refitTrace(
   fitted: Fit,
@@ -90,9 +92,11 @@ export function refitTrace(
   bounds: { x: number; y: number; width: number; height: number },
   paneWidth: number,
   minZoom = FIT_MIN_ZOOM,
+  fittedWidth = paneWidth,
 ): Fit | null {
   if (!sameViewport(current, fitted.viewport)) return null;
-  const next = fitTrace(bounds, paneWidth, minZoom, fitted.viewport.zoom);
+  const maxZoom = paneWidth === fittedWidth ? fitted.viewport.zoom : 1;
+  const next = fitTrace(bounds, paneWidth, minZoom, maxZoom);
   return sameViewport(next.viewport, fitted.viewport) && next.height === fitted.height
     ? null
     : next;
@@ -122,6 +126,7 @@ function FitOnce({
   const ready = useNodesInitialized();
   const width = useViewportStore(paneWidth);
   const fitted = useRef<Fit | null>(null);
+  const fittedWidth = useRef(0);
   useEffect(() => {
     if (!ready || !laidOut || width === 0) return;
     // Top-level cards from `nodes` (the spread positions, which the store may not have taken
@@ -130,10 +135,11 @@ function FitOnce({
     if (shown.length === 0) return;
     const bounds = getNodesBounds(shown);
     const fit = fitted.current
-      ? refitTrace(fitted.current, flow.getViewport(), bounds, width, minZoom)
+      ? refitTrace(fitted.current, flow.getViewport(), bounds, width, minZoom, fittedWidth.current)
       : fitTrace(bounds, width, minZoom);
     if (!fit) return;
     fitted.current = fit;
+    fittedWidth.current = width;
     onHeight(fit.height);
     void flow.setViewport(fit.viewport);
   }, [ready, laidOut, width, flow, nodes, onHeight, minZoom]);
