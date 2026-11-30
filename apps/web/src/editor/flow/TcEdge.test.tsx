@@ -1,7 +1,8 @@
 import { cleanup, render } from '@testing-library/react';
 import { Position, ReactFlowProvider } from '@xyflow/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ARROW_SIZE, TcEdge } from './TcEdge.tsx';
+import { ARROW_SIZE, TIP_INSET } from './edge-path.ts';
+import { TcEdge } from './TcEdge.tsx';
 import type { TcEdgeData } from './types.ts';
 
 afterEach(cleanup);
@@ -38,14 +39,15 @@ describe('TcEdge', () => {
   it('uses edge-broken, edge-data and edge-file classes by data', () => {
     const file = draw('f', { portType: 'file', broken: false });
     expect(file.path.classList.contains('edge-file')).toBe(true);
-    expect(file.path.getAttribute('d')).toMatch(/^M ?0,? ?0 ?C/);
-    expect(file.path.getAttribute('marker-end')).toBe('url(#tc-arrow-f)');
+    // Drawn from the input back to the output, starting just short of the input.
+    expect(file.path.getAttribute('d')).toMatch(new RegExp(`^M${300 - TIP_INSET},100 L`));
+    expect(file.path.getAttribute('marker-start')).toBe('url(#tc-arrow-f)');
     expect(file.container.querySelector('marker#tc-arrow-f')).not.toBeNull();
     cleanup();
 
     const data = draw('d', { portType: 'data:language', broken: false });
     expect(data.path.classList.contains('edge-data')).toBe(true);
-    expect(data.path.getAttribute('marker-end')).toBe('url(#tc-arrow-d)');
+    expect(data.path.getAttribute('marker-start')).toBe('url(#tc-arrow-d)');
     expect(data.container.querySelector('marker#tc-arrow-d.tc-arrow.edge-data')).not.toBeNull();
     cleanup();
 
@@ -53,7 +55,7 @@ describe('TcEdge', () => {
     const broken = draw('b', { portType: 'data:language', broken: true });
     expect(broken.path.classList.contains('edge-broken')).toBe(true);
     expect(broken.path.classList.contains('edge-data')).toBe(false);
-    expect(broken.path.getAttribute('marker-end')).toBe('url(#tc-arrow-b)');
+    expect(broken.path.getAttribute('marker-start')).toBe('url(#tc-arrow-b)');
     expect(broken.container.querySelector('marker#tc-arrow-b.tc-arrow.edge-broken')).not.toBeNull();
     cleanup();
 
@@ -64,12 +66,12 @@ describe('TcEdge', () => {
   it('draws trace edges with an arrow: taken, and untaken grey dashed', () => {
     const taken = draw('t', { portType: 'file', broken: false, taken: true });
     expect(taken.path.classList.contains('edge-path')).toBe(true);
-    expect(taken.path.getAttribute('marker-end')).toBe('url(#tc-arrow-t)');
+    expect(taken.path.getAttribute('marker-start')).toBe('url(#tc-arrow-t)');
     cleanup();
 
     const untaken = draw('n', { portType: 'file', broken: false, untaken: true });
     expect(untaken.path.classList.contains('edge-untaken')).toBe(true);
-    expect(untaken.path.getAttribute('marker-end')).toBe('url(#tc-arrow-n)');
+    expect(untaken.path.getAttribute('marker-start')).toBe('url(#tc-arrow-n)');
     expect(
       untaken.container.querySelector('marker#tc-arrow-n.tc-arrow.edge-untaken'),
     ).not.toBeNull();
@@ -78,7 +80,7 @@ describe('TcEdge', () => {
   it('draws one marker per edge, with an id safe for url()', () => {
     const { container, path } = draw('a:b/c', { portType: 'file', broken: false });
     expect(container.querySelectorAll('marker')).toHaveLength(1);
-    expect(path.getAttribute('marker-end')).toBe('url(#tc-arrow-a_b_c)');
+    expect(path.getAttribute('marker-start')).toBe('url(#tc-arrow-a_b_c)');
   });
 
   it('sizes the arrowhead in user space, so a thin data edge gets the same arrow as a thick one', () => {
