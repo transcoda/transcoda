@@ -427,12 +427,31 @@ describe('refitTrace (the fit follows the icon tiles the first fit turned the ca
     // A page opened in a narrow window, then widened: the graph is not held at the narrow zoom.
     const narrow = fitTrace(bounds(0, 0, 1700, 400), 900, 0.1);
     expect(narrow.viewport.zoom).toBeLessThan(0.6);
-    const wide = refitTrace(narrow, narrow.viewport, bounds(0, 0, 1700, 400), 1776, 0.1, 900);
+    const wide = refitTrace(narrow, narrow.viewport, bounds(0, 0, 1700, 400), 1776, 0.1);
     expect(wide?.viewport.zoom).toBe(1);
     expect(wide?.height).toBe(fitTrace(bounds(0, 0, 1700, 400), 1776, 0.1).height);
     // Not once the viewer has zoomed.
     const zoomed = { ...narrow.viewport, zoom: 0.8 };
-    expect(refitTrace(narrow, zoomed, bounds(0, 0, 1700, 400), 1776, 0.1, 900)).toBeNull();
+    expect(refitTrace(narrow, zoomed, bounds(0, 0, 1700, 400), 1776, 0.1)).toBeNull();
+  });
+
+  it('ends where it would have without a passing change of width', () => {
+    // A phone: the first fit from the full cards, then the narrower icon tiles, held at that zoom.
+    const cards = bounds(0, -330, 1650, 750);
+    const tiles = bounds(0, -330, 1600, 750);
+    const opened = fitTrace(cards, 378, 0.1);
+    const settled = refitTrace(opened, opened.viewport, tiles, 378, 0.1) ?? opened;
+    expect(settled.viewport.zoom).toBe(opened.viewport.zoom);
+    // The pane is narrower for a moment (a full-page screenshot, a scrollbar), then back.
+    const brief = refitTrace(settled, settled.viewport, tiles, 363, 0.1) ?? settled;
+    const back = refitTrace(brief, brief.viewport, tiles, 378, 0.1) ?? brief;
+    expect(back.viewport).toEqual(settled.viewport);
+    expect(back.height).toBe(settled.height);
+    // The same when the tiles came while the pane was another width.
+    const early = fitTrace(cards, 363, 0.1);
+    const late = refitTrace(early, early.viewport, tiles, 378, 0.1) ?? early;
+    expect(late.viewport).toEqual(settled.viewport);
+    expect(late.height).toBe(settled.height);
   });
 
   it('does nothing when the layout fits as it is (no refit loop)', () => {
