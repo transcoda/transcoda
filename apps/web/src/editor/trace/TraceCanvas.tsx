@@ -50,24 +50,26 @@ const FIT_MIN_HEIGHT = 240;
 const FIT_MIN_ZOOM = READABLE_ZOOM;
 
 /**
- * The viewport that shows the whole graph in a pane `paneWidth` wide (at most `maxZoom`, 100 % by
- * default, never below `minZoom`), and the canvas height the graph needs at that zoom: the pane is
- * sized to the graph, not the graph squeezed into a fixed box. A graph narrower than the pane is
- * centred; one wider than the floor allows starts `FIT_PAD` in from the left.
+ * The viewport that shows the whole graph in a pane `paneWidth` wide (at most 100 %, never below
+ * `minZoom`), and the canvas height the graph needs at that zoom: the pane is sized to the graph,
+ * not the graph squeezed into a fixed box. The zoom is taken from `widest`, the widest layout the
+ * graph has been fitted with (by default this one; see `refitTrace`). A graph narrower than the
+ * pane is centred; one wider than the floor allows starts `FIT_PAD` in from the left.
  */
 export function fitTrace(
   bounds: { x: number; y: number; width: number; height: number },
   paneWidth: number,
   minZoom = FIT_MIN_ZOOM,
-  maxZoom = 1,
-): { viewport: Viewport; height: number } {
+  widest = bounds.width,
+): { viewport: Viewport; height: number; widest: number } {
   const room = paneWidth - 2 * FIT_PAD;
-  const zoom = Math.min(maxZoom, Math.max(minZoom, room / Math.max(bounds.width, 1)));
+  const zoom = Math.min(1, Math.max(minZoom, room / Math.max(widest, bounds.width, 1)));
   const contentWidth = bounds.width * zoom;
   const left = contentWidth <= room ? (paneWidth - contentWidth) / 2 : FIT_PAD;
   return {
     viewport: { x: left - bounds.x * zoom, y: FIT_PAD - bounds.y * zoom, zoom },
     height: Math.max(FIT_MIN_HEIGHT, Math.ceil(bounds.height * zoom + FIT_PAD + CONTROLS_ROOM)),
+    widest: Math.max(widest, bounds.width),
   };
 }
 
@@ -78,13 +80,15 @@ const sameViewport = (a: Viewport, b: Viewport): boolean =>
   Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.zoom - b.zoom) < 1e-6;
 
 /**
- * The fit again after the layout changed under the last one (`fitted`), or null to leave it. The
- * first fit is taken from the full cards; zoomed out that far they turn into icon tiles, which
- * are spread again and can reach below the first fit's canvas. The refit never zooms in past the
- * last fit (so the cards keep their level and the layout settles), and is skipped once the
- * viewer has panned or zoomed (`current` is no longer the viewport the fit set). A pane that has
- * changed width since that fit (`fittedWidth`: a window widened after the page opened) is fitted
- * afresh, up to 100 %: capped at the old zoom, a page opened narrow would stay small for good.
+ * The fit again after the layout or the pane's width changed under the last one (`fitted`), or
+ * null to leave it. The first fit is taken from the full cards; zoomed out that far they turn into
+ * icon tiles, which are spread again and can reach below the first fit's canvas. The refit never
+ * zooms in past what the widest layout so far allows (`fitted.widest`), so the cards keep their
+ * level and the layout settles; a wider pane still gets a larger graph, up to 100 % (a page opened
+ * in a narrow window, then widened). The zoom follows from the current width and that widest
+ * layout alone, not from the widths the pane had on the way: a pane narrower for a moment (a
+ * full-page screenshot) ends at the same fit. Skipped once the viewer has panned or zoomed
+ * (`current` is no longer the viewport the fit set).
  */
 export function refitTrace(
   fitted: Fit,
@@ -92,12 +96,13 @@ export function refitTrace(
   bounds: { x: number; y: number; width: number; height: number },
   paneWidth: number,
   minZoom = FIT_MIN_ZOOM,
-  fittedWidth = paneWidth,
 ): Fit | null {
   if (!sameViewport(current, fitted.viewport)) return null;
-  const maxZoom = paneWidth === fittedWidth ? fitted.viewport.zoom : 1;
-  const next = fitTrace(bounds, paneWidth, minZoom, maxZoom);
-  return sameViewport(next.viewport, fitted.viewport) && next.height === fitted.height
+  const next = fitTrace(bounds, paneWidth, minZoom, fitted.widest);
+  // A wider layout at the floor zoom moves nothing, but is kept for the next fit.
+  return sameViewport(next.viewport, fitted.viewport) &&
+    next.height === fitted.height &&
+    next.widest === fitted.widest
     ? null
     : next;
 }
@@ -108,8 +113,8 @@ const paneWidth = (s: ViewportStore) => s.width;
  * The first fit, once the cards are measured and spread (`laidOut`), and the pane has a size (a
  * page opened in a background tab has none yet): the whole graph across the pane's width
  * (`fitTrace`), and the canvas height that goes with it, reported through `onHeight`. When the
- * fit's zoom re-lays the cards (the icon tiles), it fits again to the new layout (`refitTrace`)
- * until the viewer pans or zooms.
+ * fit's zoom re-lays the cards (the icon tiles), or the pane changes width, it fits again
+ * (`refitTrace`) until the viewer pans or zooms.
  */
 function FitOnce({
   nodes,
@@ -126,7 +131,6 @@ function FitOnce({
   const ready = useNodesInitialized();
   const width = useViewportStore(paneWidth);
   const fitted = useRef<Fit | null>(null);
-  const fittedWidth = useRef(0);
   useEffect(() => {
     if (!ready || !laidOut || width === 0) return;
     // Top-level cards from `nodes` (the spread positions, which the store may not have taken
@@ -135,11 +139,10 @@ function FitOnce({
     if (shown.length === 0) return;
     const bounds = getNodesBounds(shown);
     const fit = fitted.current
-      ? refitTrace(fitted.current, flow.getViewport(), bounds, width, minZoom, fittedWidth.current)
+      ? refitTrace(fitted.current, flow.getViewport(), bounds, width, minZoom)
       : fitTrace(bounds, width, minZoom);
     if (!fit) return;
     fitted.current = fit;
-    fittedWidth.current = width;
     onHeight(fit.height);
     void flow.setViewport(fit.viewport);
   }, [ready, laidOut, width, flow, nodes, onHeight, minZoom]);
