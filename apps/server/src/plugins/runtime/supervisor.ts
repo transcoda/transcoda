@@ -103,6 +103,8 @@ export interface SupervisorDeps {
   isolation?: PluginIsolation | null | undefined;
   /** Reads a host's OS identity for the post-start isolation check (default: `/proc/<pid>/status`). */
   identityOf?: ((pid: number | undefined) => Promise<ProcessIdentity | null>) | undefined;
+  /** Whether a process still runs under a plugin uid before it is reused (default: `/proc`). */
+  uidInUse?: ((uid: number) => Promise<boolean>) | undefined;
   /** Host with an inspector (dev only). */
   inspect?: boolean | undefined;
   onState(status: PluginStatus): void;
@@ -153,7 +155,16 @@ export class PluginSupervisor {
   private readonly uids: HostUids | null;
 
   constructor(private readonly deps: SupervisorDeps) {
-    this.uids = deps.isolation ? new HostUids(deps.isolation) : null;
+    this.uids = deps.isolation
+      ? new HostUids(deps.isolation, {
+          ...(deps.uidInUse ? { inUse: deps.uidInUse } : {}),
+          onHeld: (uid) =>
+            deps.log.warn({
+              msg: 'plugin user id kept out of use: a process still runs under it after its plugin host exited; restart Transcoda to free it',
+              uid,
+            }),
+        })
+      : null;
   }
 
   async add(rt: PluginRuntime): Promise<StartResult | null> {
@@ -510,12 +521,17 @@ export class PluginSupervisor {
 
   private noFreeUid(): string {
     const count = this.uids?.count ?? 1;
-    return `no free plugin user id: all ${count} are in use; disable another plugin or raise PLUGIN_UID_COUNT`;
+    const held = this.uids?.heldUids.length ?? 0;
+    const why = `no free plugin user id: all ${count} are in use; disable another plugin or raise PLUGIN_UID_COUNT`;
+    return held === 0
+      ? why
+      : `${why} (${held} kept out because a process stayed behind; restarting Transcoda frees them)`;
   }
 
   /**
    * A process over `rt`'s bundle (the entry's own, or a candidate version's), wired to the entry,
-   * as `isolation` (from `hostIsolation`; its uid goes back to the range when the process exits).
+   * as `isolation` (from `hostIsolation`; its uid goes back to the range once the process has
+   * exited and nothing else runs under it).
    */
   private spawn(e: Entry, rt: PluginRuntime, isolation: PluginIsolation | null): PluginProcess {
     const proc = this.newProcess(e, rt, isolation);

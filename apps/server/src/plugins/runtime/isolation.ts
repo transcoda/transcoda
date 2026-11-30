@@ -145,18 +145,87 @@ export function isolationViolation(
   return null;
 }
 
+/** Reads `/proc` for `uidInUse`; a fake in tests. */
+export interface ProcFs {
+  readdir(path: string): Promise<string[]>;
+  readFile(path: string): Promise<string>;
+}
+
+const procFs: ProcFs = {
+  readdir: (path) => nodeFs.readdir(path),
+  readFile: (path) => nodeFs.readFile(path, 'utf8'),
+};
+
+/**
+ * Whether any process runs under `uid` as its real, effective, saved or filesystem uid (Linux
+ * `/proc/<pid>/status`, zombies included). Fails closed: an unreadable `/proc` or status counts as
+ * in use; a process that ended during the scan does not.
+ */
+export async function uidInUse(uid: number, fs: ProcFs = procFs): Promise<boolean> {
+  let entries: string[];
+  try {
+    entries = await fs.readdir('/proc');
+  } catch {
+    return true;
+  }
+  const found = await Promise.all(
+    entries
+      .filter((name) => /^\d+$/.test(name))
+      .map(async (pid) => {
+        let status: string;
+        try {
+          status = await fs.readFile(`/proc/${pid}/status`);
+        } catch (e) {
+          const code = (e as { code?: unknown }).code;
+          return !(code === 'ENOENT' || code === 'ESRCH');
+        }
+        const ids = /^Uid:\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/m.exec(status);
+        return ids === null || ids.slice(1).some((n) => Number(n) === uid);
+      }),
+  );
+  return found.includes(true);
+}
+
+/** How often, and how far apart, `release` looks for processes left under a uid. */
+export const RELEASE_CHECKS = 5;
+export const RELEASE_WAIT_MS = 200;
+
+export interface HostUidsDeps {
+  /** Whether any process still runs under `uid` (default `uidInUse`, a scan of `/proc`). */
+  inUse?: (uid: number) => Promise<boolean>;
+  /** Waits between two checks (default a timer). */
+  wait?: (ms: number) => Promise<void>;
+  /** Told once when a uid is kept out of the range because processes still run under it. */
+  onHeld?: (uid: number) => void;
+}
+
 /**
  * One uid per running host, from `iso.uid` to `iso.uid + uidCount - 1`, lowest free first, so no
  * host can signal another: a process may signal only processes of its own uid. With one uid (or
  * no count) every host shares `iso.uid`, as before the range existed.
+ *
+ * A uid goes back to the range only once no process at all runs under it, so a process a host
+ * left behind never shares a uid with the next plugin. Hosts cannot start processes, so none is
+ * expected; if one stays, its uid is kept out of the range until the server restarts. Leftovers are
+ * not killed: a pid read from `/proc` can be reused before the signal lands, and the server may
+ * signal any process.
  */
 export class HostUids {
   private readonly taken = new Set<number>();
+  private readonly held = new Set<number>();
 
-  constructor(private readonly iso: PluginIsolation) {}
+  constructor(
+    private readonly iso: PluginIsolation,
+    private readonly deps: HostUidsDeps = {},
+  ) {}
 
   get count(): number {
     return Math.max(1, this.iso.uidCount ?? 1);
+  }
+
+  /** Uids kept out of the range because a process still ran under them after their host. */
+  get heldUids(): number[] {
+    return [...this.held];
   }
 
   /** The isolation for one more host, or null when every uid is in use; `release` gives it back. */
@@ -170,8 +239,24 @@ export class HostUids {
     return null;
   }
 
-  /** Call once the host that had `uid` has exited, never before: its uid is free for the next. */
-  release(uid: number): void {
-    this.taken.delete(uid);
+  /**
+   * Call once the host that had `uid` has exited, never before. The uid is free for the next host
+   * once no process runs under it; after RELEASE_CHECKS looks it stays taken for good (`onHeld`).
+   */
+  async release(uid: number): Promise<void> {
+    if (this.count === 1 || !this.taken.has(uid) || this.held.has(uid)) return;
+    const inUse = this.deps.inUse ?? ((u: number) => uidInUse(u));
+    const wait =
+      this.deps.wait ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+    for (let check = 1; check <= RELEASE_CHECKS; check += 1) {
+      const busy = await inUse(uid).catch(() => true);
+      if (!busy) {
+        this.taken.delete(uid);
+        return;
+      }
+      if (check < RELEASE_CHECKS) await wait(RELEASE_WAIT_MS);
+    }
+    this.held.add(uid);
+    this.deps.onHeld?.(uid);
   }
 }
