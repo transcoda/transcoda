@@ -88,6 +88,22 @@ describe('catalog', () => {
     expect(t.deps.plugins.get('example')?.updateAvailable).toBeNull();
   });
 
+  it("carries each version's notes to the catalog listing; a version without any has none", async () => {
+    const notes = [
+      { type: 'breaking' as const, text: 'Set the server URL again after updating.' },
+      { type: 'new' as const, text: 'Adds a node.' },
+    ];
+    await serve('example');
+    await serve('example', '0.2.0', { indexNotes: notes });
+    const t = setup();
+    await t.deps.plugins.start();
+    const versions = (await t.deps.plugins.catalog(true)).catalogs[0]?.plugins[0]?.versions;
+    expect(versions?.map((v) => [v.version, v.notes, v.releaseUrl])).toEqual([
+      ['0.1.0', [], null],
+      ['0.2.0', notes, null],
+    ]);
+  });
+
   it('an unreachable catalog is an error line on that catalog, not a failure', async () => {
     const t = setup();
     t.deps.plugins.addCatalog('http://127.0.0.1:1/index.json');

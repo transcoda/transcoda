@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { OFFICIAL_CATALOG_URL } from '../../platform/official-plugins.ts';
 import type { SigningKey } from '../../platform/signing-keys.ts';
-import { CatalogClient } from './catalog.ts';
+import { CatalogClient, CatalogIndexSchema, releasePageOf } from './catalog.ts';
 
 const index = {
   schema: 1,
@@ -204,6 +204,35 @@ describe('CatalogClient', () => {
     (withNetwork.plugins[0]?.versions[0] as Record<string, unknown>).network = [{ origin: '*' }];
     writeFileSync(file, JSON.stringify(withNetwork));
     expect((await client().list([url])).entries).toEqual([]);
+  });
+
+  it("carries a version's notes through list(); bad notes are dropped, not the index", async () => {
+    const withNotes = structuredClone(index);
+    const notes = [
+      { type: 'breaking', text: 'Set the server URL again after updating.' },
+      { type: 'fixed', text: 'Finds a file whose container changed.' },
+    ];
+    const v0 = withNotes.plugins[0]?.versions[0] as Record<string, unknown>;
+    v0.notes = notes;
+    const file = join(dir, 'notes.json');
+    writeFileSync(file, JSON.stringify(withNotes));
+    const url = pathToFileURL(file).href;
+    const r = await client().list([url]);
+    expect(r.entries[0]?.versions[0]?.notes).toEqual(notes);
+    expect(r.entries[0]?.versions[1]?.notes).toBeUndefined();
+    for (const bad of [
+      [{ type: 'security', text: 'x' }],
+      [{ type: 'new', text: '' }],
+      [{ type: 'new', text: 'x'.repeat(501) }],
+      Array.from({ length: 21 }, () => ({ type: 'new', text: 'x' })),
+      'not a list',
+    ]) {
+      v0.notes = bad;
+      writeFileSync(file, JSON.stringify(withNotes));
+      const listed = await client().list([url]);
+      expect(listed.errors).toEqual([]);
+      expect(listed.entries[0]?.versions[0]?.notes).toBeUndefined();
+    }
   });
 
   it('refuses a catalog whose version is not valid semver or whose urls are not https', async () => {
@@ -617,5 +646,37 @@ describe('CatalogClient', () => {
         expect(r2.errors[0]?.message).toBe('catalog signature missing');
       });
     });
+  });
+});
+
+describe('CatalogIndexSchema', () => {
+  it('drops keys it does not know, so a newer catalog still parses (as older cores read notes)', () => {
+    const newer = structuredClone(index) as Record<string, unknown> & typeof index;
+    (newer.plugins[0]?.versions[0] as Record<string, unknown>).someFutureField = { a: 1 };
+    (newer.plugins[0] as Record<string, unknown>).someFutureField = 'x';
+    newer.someFutureField = [1];
+    const parsed = CatalogIndexSchema.parse(newer);
+    expect(parsed.plugins[0]?.versions[0]).not.toHaveProperty('someFutureField');
+    expect(parsed.plugins[0]).not.toHaveProperty('someFutureField');
+    expect(parsed).not.toHaveProperty('someFutureField');
+  });
+});
+
+describe('releasePageOf', () => {
+  it("names a GitHub release asset's release page, and nothing for other urls", () => {
+    expect(
+      releasePageOf(
+        'https://github.com/transcoda/transcoda-plugins/releases/download/radarr-v1.3.0/radarr-1.3.0.js',
+      ),
+    ).toBe('https://github.com/transcoda/transcoda-plugins/releases/tag/radarr-v1.3.0');
+    for (const other of [
+      'https://example.com/b.js',
+      'https://github.com/o/r/releases/download/t/f.js?x=1',
+      'https://github.com/o/r/releases/download/t/sub/f.js',
+      'http://github.com/o/r/releases/download/t/f.js',
+      'https://github.com.evil.example/o/r/releases/download/t/f.js',
+    ]) {
+      expect(releasePageOf(other)).toBeNull();
+    }
   });
 });

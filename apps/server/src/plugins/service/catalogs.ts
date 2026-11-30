@@ -7,7 +7,7 @@ import { parseSigningKeys, type SigningKey } from '../../platform/signing-keys.t
 import { PluginServiceError } from '../errors.ts';
 import type { Installer } from '../installer.ts';
 import type { BlocklistClient } from '../trust/blocklist.ts';
-import { CatalogClient, type CatalogEntry } from '../trust/catalog.ts';
+import { CatalogClient, type CatalogEntry, releasePageOf } from '../trust/catalog.ts';
 import { messageOf } from './helpers.ts';
 import type { Installed, PluginCatalogOutput, PluginServiceDeps, Provenance } from './types.ts';
 
@@ -217,6 +217,8 @@ export class PluginCatalogs {
         releasedAt: v.releasedAt,
         blocked: this.blockedVersion(e.name, v),
         network: v.network ?? null,
+        notes: v.notes ?? [],
+        releaseUrl: releasePageOf(v.url),
       })),
       icon: manifest?.icon ?? null,
       nodes: this.catalogNodes(e.name, manifest, installed !== null && installed === latest),

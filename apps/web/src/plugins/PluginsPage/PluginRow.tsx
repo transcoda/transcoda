@@ -26,6 +26,7 @@ import {
   webLink,
 } from './plugin-text.ts';
 import { UpdateDialog } from './UpdateDialog.tsx';
+import { hasNotes, WhatsNew } from './WhatsNew.tsx';
 
 /** Ticks once a second while `on` (the countdown of a restarting plugin). */
 function useNow(on: boolean): Date {
@@ -101,6 +102,8 @@ export function PluginRow({
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const updateReturn = useRef<HTMLElement | null>(null);
+  /** Which "What's new" is open: the update's versions, or the installed version's notes. */
+  const [notesFor, setNotesFor] = useState<'update' | 'installed' | null>(null);
   const id = useId();
   const { name } = plugin;
 
@@ -203,6 +206,7 @@ export function PluginRow({
   const reason = reasonLine(plugin, now);
   const update = plugin.updateAvailable;
   const busy = pending !== null;
+  const installedVersion = entry?.versions.find((v) => v.version === plugin.version);
   const others = (entry?.versions ?? [])
     .filter((v) => v.version !== plugin.version)
     .sort((a, b) => compareVersions(b.version, a.version));
@@ -258,8 +262,32 @@ export function PluginRow({
               <h3 ref={heading} id={`${id}-name`} tabIndex={-1}>
                 {title}
               </h3>
-              <span className="mono plugin-version">{plugin.version}</span>
-              {update ? <span className="plugin-row-update">{`${update} available`}</span> : null}
+              {hasNotes(installedVersion) ? (
+                <button
+                  type="button"
+                  className="mono plugin-version plugin-notes-button"
+                  aria-label={`${plugin.version} release notes`}
+                  aria-haspopup="dialog"
+                  onClick={() => setNotesFor('installed')}
+                >
+                  {plugin.version}
+                </button>
+              ) : (
+                <span className="mono plugin-version">{plugin.version}</span>
+              )}
+              {update && entry ? (
+                <button
+                  type="button"
+                  className="plugin-row-update plugin-notes-button"
+                  aria-label={`${update} available, what's new`}
+                  aria-haspopup="dialog"
+                  onClick={() => setNotesFor('update')}
+                >
+                  {`${update} available`}
+                </button>
+              ) : update ? (
+                <span className="plugin-row-update">{`${update} available`}</span>
+              ) : null}
             </div>
             <span className="plugin-row-used">{usedByText(plugin.usedBy)}</span>
             {reason ? <span className="plugin-row-reason">{reason}</span> : null}
@@ -373,6 +401,15 @@ export function PluginRow({
             ) : null}
             {name === 'tmdb' ? <TmdbAttribution /> : null}
           </div>
+        ) : null}
+        {notesFor !== null && entry ? (
+          <WhatsNew
+            title={title}
+            installed={plugin.version}
+            update={notesFor === 'update' ? update : null}
+            versions={entry.versions}
+            onClose={() => setNotesFor(null)}
+          />
         ) : null}
         {updating ? (
           <UpdateDialog

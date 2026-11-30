@@ -125,6 +125,8 @@ export function catalogOutput(over: Partial<PluginCatalogOutput['catalogs'][numb
                 releasedAt: at,
                 blocked: null,
                 network: [{ setting: 'url', label: 'Example URL' }] as Network,
+                notes: [],
+                releaseUrl: null,
               },
               {
                 version: '2.0.0',
@@ -138,6 +140,8 @@ export function catalogOutput(over: Partial<PluginCatalogOutput['catalogs'][numb
                 releasedAt: at,
                 blocked: null,
                 network: null as Network,
+                notes: [],
+                releaseUrl: null,
               },
             ],
             icon: null,

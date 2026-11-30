@@ -192,6 +192,43 @@ describe('PluginsPage updates', () => {
     );
   });
 
+  it('"<version> available" and the installed version open What\'s new; focus returns to the button', async () => {
+    mocks.plugins.list.mockResolvedValue(listOf([plugin({ updateAvailable: '1.1.0' })]));
+    const version = (v: string, text: string) => ({
+      ...catalogOutput().catalogs[0]?.plugins[0]?.versions[0],
+      version: v,
+      notes: [{ type: 'fixed', text }],
+      releaseUrl: `https://github.com/transcoda/transcoda-plugins/releases/tag/example-v${v}`,
+    });
+    mocks.plugins.catalog.mockResolvedValue(
+      catalogWith({
+        installed: '1.0.0',
+        latest: '1.1.0',
+        versions: [version('1.0.0', 'Installed fix.'), version('1.1.0', 'Update fix.')],
+      }),
+    );
+    renderAt(
+      '/plugins',
+      <EventsProvider>
+        <PluginsPage />
+      </EventsProvider>,
+    );
+    const available = await screen.findByRole('button', { name: "1.1.0 available, what's new" });
+    expect(available.getAttribute('aria-haspopup')).toBe('dialog');
+    available.focus();
+    fireEvent.click(available);
+    let dialog = await screen.findByRole('dialog', { name: "What's new in Example 1.1.0" });
+    expect(dialog.textContent).toContain('Update fix.');
+    expect(dialog.textContent).not.toContain('Installed fix.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(available);
+
+    fireEvent.click(screen.getByRole('button', { name: '1.0.0 release notes' }));
+    dialog = await screen.findByRole('dialog', { name: 'Example 1.0.0' });
+    expect(dialog.textContent).toContain('Installed fix.');
+  });
+
   it('Update all with nothing to look at ends with a toast', async () => {
     mocks.plugins.list.mockResolvedValue(three());
     renderAt(
