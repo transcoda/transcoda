@@ -2,6 +2,91 @@
 
 All notable changes to Transcoda, newest first. Generated from the notes in `.changes/` when a release is cut.
 
+## 0.10.1 — 2026-11-29
+
+### Fixed
+
+- On a job's workflow drawing, the step that is running no longer has its outline cut off along the bottom, and the progress text on an encoding step is readable in dark mode.
+
+## 0.10.0 — 2026-11-29
+
+#### A Quality gate that checks the result still looks like the source
+
+The Size gate checks that a result is smaller; the new **Quality gate** checks that it still looks like the original. Added to the finish steps, it scores the result against its source with VMAF and keeps the original when the score is below the minimum you set (93 by default). It samples six short parts of the file, or every frame if you choose, and the job's page shows the score.
+
+![A replaced job's steps: Size gate says the result was 53% smaller, and Quality gate says the result scored VMAF 98.0 (at least 93 needed), so the finish steps went ahead and the original was replaced](docs/releases/0.10.0/quality-gate.png)
+
+#### Encode video can scale down, deinterlace and crop black bars
+
+Encode video has three new settings: a maximum resolution that scales larger videos down to fit (never up), deinterlacing for interlaced video, and cropping black bars, found on its own or set by hand. Dry runs and the plan show each change, and the job's page shows the output resolution. It works with software, NVIDIA and Intel encoders; on an NVIDIA GPU the picture is changed on the GPU too.
+
+![Encode video's settings in the workflow editor: Max resolution set to 1080p, Deinterlace set to Auto, and Crop black bars set to Auto](docs/releases/0.10.0/encode-video-picture.png)
+
+AMD GPUs can now encode through VA-API: pick `hevc_vaapi`, `h264_vaapi` or `av1_vaapi` in Encode video, and choose the AMD GPU under **Settings → Queue → Encoding device**. This is new and not yet checked on real AMD hardware, so the automatic encoder choice doesn't pick it, and a failed GPU encode falls back to software.
+
+#### See what your library holds, and what a workflow would save
+
+Each library has a **Statistics** page: its files by video codec, resolution and HDR, audio codec and language, and subtitle language, with file counts, sizes and the space replacing has saved so far. It can also estimate the space a workflow would save if it ran on the files now, as a range worked out from what Transcoda last read of each file and the sizes it measured on earlier runs. Nothing is encoded or read from disk for it.
+
+![A library's Statistics page: 45 files, 138 GB saved by replacing 18 files, and Likely savings estimating 80.8 GB to 96.7 GB if the Save space workflow ran on the files now](docs/releases/0.10.0/library-statistics.png)
+
+#### Subtitle files for Jellyfin and Plex
+
+**Extract subtitles to files** writes subtitle tracks as files next to the video, named so Jellyfin and Plex find them (`Example.en.srt`, `Example.de.forced.ass`), and can take those tracks out of the file. When that is the only change a workflow makes, the video is left alone: it is not rewritten or replaced. The Jobs page shows such a job as **Subtitles written**, and it no longer counts as a replaced file or as space saved.
+
+![A job marked Subtitles written: wrote 2 subtitle files next to the video, and the video was kept as it is](docs/releases/0.10.0/subtitle-files.png)
+
+#### Smaller fixes you may notice
+
+After an update, a **What's new** button in the top bar lists what changed since the version you last saw. Encode audio can add a loudness-normalized stereo track so quiet dialogue is easier to hear, you can step through a job's path on its workflow drawing node by node, a plugin's finish step can send the workflow down one of several outputs, and results waiting for approval can be answered with an API token or through the MCP server.
+
+### New
+
+- AMD GPUs can encode through VA-API: pick `hevc_vaapi`, `h264_vaapi` or `av1_vaapi` in Encode video, and choose the AMD GPU under Settings → Queue → Encoding device. When the GPU can decode the source, deinterlacing, cropping and scaling run on the GPU too (otherwise on the CPU before the upload), and a failed GPU encode falls back to software. This is new and not yet checked on real AMD hardware, so the automatic encoder choice does not pick it.
+- The Approval step has a third output, Waiting: notifications wired to it say that a result waits for your approval, and remind you once a day before it expires. Notify webhook sends the outcome `waiting_for_approval` with the expiry.
+- Results waiting for approval can now be approved or rejected with an API token that has the new `jobs:approve` scope, and through the MCP server, so a script or an agent can answer them. Approving stays a scope of its own: existing tokens cannot approve until you create one with it.
+- Encode video can now scale large videos down to a maximum resolution (never up), deinterlace interlaced video and crop black bars, found on its own or set by hand. Dry runs and the plan show each change, and it works with software, NVIDIA and Intel encoders.
+- Extract subtitles to files writes subtitle tracks as files next to the video, named so Jellyfin and Plex find them (`Example.en.srt`, `Example.de.forced.ass`). It can also remove those tracks from the file. Blu-ray image subtitles can be written as `.sup` files.
+- If you run your own GlitchTip or Sentry, set `TRANSCODA_ERROR_TRACKER_DSN` to a project's DSN and the web UI's error reports are forwarded there too, scrubbed the same way as in the log. Nothing is sent unless you set it.
+- Open in editor, on a finished job, opens its workflow with that job's file pinned: change the workflow, press Dry run again and it plans the same file. The editor says which version the job ran next to the one you're editing, and tells you when the file is no longer there.
+- Step through a job's path on its workflow drawing, node by node, with Previous and Next or the arrow keys. Each node shows where the file came from, the values it got, the output it took and why, what it found and where the file went next.
+- Each library has a Statistics page: its files by video codec, resolution and HDR, audio codec and language, and subtitle language, with file counts, sizes and the space replacing has saved so far.
+- A library's Statistics page can estimate the space a workflow would save if it ran on the files now: a range, worked out from what Transcoda last read of each file and the sizes it measured on earlier runs, with how many files it rests on. Nothing is encoded or read from disk for it.
+- Encode audio can add a loudness-normalized stereo track next to the original, so quiet dialogue is easier to hear. It is measured in a first pass and normalized to -16 LUFS by default (EBU R128); the original track stays in the file.
+- Set `TRANSCODA_ERROR_WEBHOOK_URL` to a webhook of your own (for example an n8n workflow) and each new kind of web UI error opens one issue in GitHub, Gitea or another tracker, with later repeats sent at most once a day as a count. Nothing is sent unless you set it.
+- A plugin's finish step can now have several outputs and pick one when it runs, so a workflow can go on differently depending on what it found, for example after a library rescan that does or does not list the new file. The job page shows which output the step took.
+- A new Quality gate finish step scores each result against its source with VMAF and keeps the original when the score is below the minimum you set (93 by default). It samples six short parts of the file, or every frame if you choose, and the job page shows the score.
+- After an update, a "What's new" button in the top bar lists the release notes of every version since the one you last saw, from the notes that come with Transcoda (no internet needed). Closing them hides the button in every browser you use; Settings → About opens them again. A new install starts without it.
+
+### Improved
+
+- A result waiting for approval now survives a server restart: as long as it is still in the transcode folder, the job keeps waiting with the same expiry, and you can still approve or reject it. The Waiting notifications are not sent a second time. If the result is gone, the job fails with a reason that says so, and the original is untouched.
+- Jobs waiting for room to hold their result for approval now go in queue order: a large result is no longer passed over again and again by smaller ones behind it. Activating a new version of the workflow starts its waiting jobs again at once, so a job whose workflow no longer asks for approval no longer waits for room.
+- A job whose result would go past the space for results waiting for approval now waits in the queue and starts again on its own once waiting results are approved, rejected or expire, instead of failing. The job page says it is waiting for room and how much it needs, and the other jobs keep running meanwhile.
+- A plugin node's card now shows what a grouped, list or choice-of-kind setting holds, such as "Destination · url: https://…" or "Renames · 2 · intro, opening", instead of just "set".
+- When a plugin's path mapping or connection test finds a folder that is outside every library, it now offers "Create a library for …", which opens New library with that folder filled in.
+- The workflow editor's dropdowns (in the inspector and on the node cards) now look and work like the rest of the app's, including choosing an option by typing its first letters. At 1024 px the node palette no longer splits "sub-workflow" across two lines or cuts off its search hint.
+- The Encode video step on the job page now shows the output resolution on its After side, and says when the video was deinterlaced or cropped. Stepping through the path shows it too.
+- Encode video on an NVIDIA GPU now scales, deinterlaces and crops on the GPU, so a large scale-down no longer costs CPU time. If this ffmpeg lacks the GPU filters, or the GPU can't do it, the picture is changed on the CPU as before.
+- When a page fails to draw, it now shows "This page hit an error" with a Reload button instead of a blank tab, and the navigation stays so you can go elsewhere.
+- Plugin settings that hold a group of values, a list of rows, a list of numbers, a choice of numbers or a choice between kinds of target now get real form controls instead of a box of raw JSON, and a problem with one value inside them shows right under that value. Plugins can also put a setting under Advanced, and a setting that may be empty can be set to none.
+- The Plugins page now shows each plugin's triggers, such as the Sonarr and Radarr import triggers, under the plugin's Settings: the webhook URL to paste into Sonarr or Radarr with a Copy button, how the call signs in, and that it needs an API token with the jobs:create scope.
+- When writing subtitle files is the only change a workflow makes, Transcoda now writes them next to the video and leaves the video alone: it is not rewritten or replaced, and no copy of it goes to the recycle folder. The Jobs page shows such a job as "Subtitles written", and a dry run as "Would write subtitles".
+- Jobs that only wrote subtitle files are no longer counted as replaced files. The Jobs page has their own "Subtitles written" and "Would write subtitles" filters, the Files done card shows them apart, and Saved all time, the run page, the library's show counts, likely savings and the Prometheus metrics (outcome `subtitles_written`) leave them out of replaced files and space saved.
+- When you create an API token, pick when it expires with one click (30 days, 90 days, 1 year or never) or enter a custom date. The exact day it stops working is shown as you choose, in the same date format as the rest of Transcoda.
+- Stepping through a job's path now shows what each step got: the file's tracks as they reached it and the settings it ran with, defaults included (web addresses show only their host, and anything that may be a password is hidden). Picking a data node on the drawing shows its inputs, settings and the values it gave.
+- When Sonarr or Radarr sends the same import to a trigger again within 5 minutes, for example a retry, Transcoda now answers that the file was already delivered instead of looking it up again. A server restart starts the 5 minutes afresh.
+- The Docker image now includes a second ffmpeg that is used only by the Quality gate, to measure picture quality (VMAF). Jobs still encode with the same ffmpeg as before. The image download grows by about 60 MB (arm64) to 80 MB (amd64).
+
+### Fixed
+
+- In the workflow editor, the "+" search on the Size gate's Yes now offers Approval (and another Size gate), the same steps the workflow check accepts there.
+- The job page's Before and after no longer marks a video as downscaled when it was only cropped (black bars removed); it says downscaled only when the picture is made smaller than the cropped one.
+- Plugin steps can no longer change ffmpeg's global or input options, only the streams, container and targets of the file they work on. A job whose plugin tries to fails with a plain reason and leaves the original as it is.
+- In the editor, the note under the "+" search now names the step and output you clicked, such as Approval's Rejected or Waiting, and says which steps may follow there.
+- On a job canceled while it waited for approval, the job page now shows the steps that already ran as run: the notifications behind Waiting on the canvas and in the steps list, and Render in the steps list.
+- On a job canceled while the notifications behind an Approval's Waiting were still sending, the job page now shows the ones that never started as not run, on the drawing, in the steps list and when stepping through the path.
+
 ## 0.9.0 — 2026-11-28
 
 #### Approve a result before it replaces your file

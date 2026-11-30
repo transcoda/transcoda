@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - uses: transcoda/.github/actions/screenshots@690ae52154e1b41a4cbd3b33069f1e590daa011d # v1.1.1
+      - uses: transcoda/.github/actions/screenshots@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
         with:
           paths: |
             apps/web/src/**

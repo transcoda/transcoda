@@ -33,6 +33,11 @@ describe('devPluginRuntimes', () => {
     expect(runtimes[0]?.sha256).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it("a dev bundle's manifest carries its discovery", async () => {
+    const { runtimes } = await run([fixturePluginPath('finder')]);
+    expect(runtimes[0]?.manifest.discovery).toMatchObject({ setting: 'url', ports: [7000] });
+  });
+
   it('refuses a name that an installed plugin already has', async () => {
     const path = fixturePluginPath('example');
     expect(await run([path], ['example'])).toEqual({

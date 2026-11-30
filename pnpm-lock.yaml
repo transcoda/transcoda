@@ -182,8 +182,8 @@ importers:
         specifier: 1.65.1
         version: 1.65.1
       '@transcoda/dev-config':
-        specifier: github:transcoda/.github#v1.1.1
-        version: https://codeload.github.com/transcoda/.github/tar.gz/690ae52154e1b41a4cbd3b33069f1e590daa011d
+        specifier: github:transcoda/.github#v1.3.1
+        version: https://codeload.github.com/transcoda/.github/tar.gz/4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5
       '@types/node':
         specifier: 26.6.6
         version: 26.6.6
@@ -1200,9 +1200,9 @@ packages:
       '@types/react-dom':
         optional: true
 
-  '@transcoda/dev-config@https://codeload.github.com/transcoda/.github/tar.gz/690ae52154e1b41a4cbd3b33069f1e590daa011d':
-    resolution: {gitHosted: true, integrity: sha512-9sN10hxC7amxjycAFyZICH4n+cShv71/SuT/AbOv1oZ1lD6TJ3+ryprKwCjz++6zrpujfIGiYJeV0Qh3d+dClQ==, tarball: https://codeload.github.com/transcoda/.github/tar.gz/690ae52154e1b41a4cbd3b33069f1e590daa011d}
-    version: 1.1.1
+  '@transcoda/dev-config@https://codeload.github.com/transcoda/.github/tar.gz/4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5':
+    resolution: {gitHosted: true, integrity: sha512-mTCOsiX4jZYCG6b4rbgnG8vTx/DkiBUoVjh0jNQqJsVy8XZYMT9mjbdEsGQSDkS6WiPgtq+7Q2MppS1xeIukYw==, tarball: https://codeload.github.com/transcoda/.github/tar.gz/4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5}
+    version: 1.3.1
     hasBin: true
 
   '@tybys/wasm-util@0.10.5':
@@ -3150,7 +3150,7 @@ snapshots:
       '@types/react': 19.3.0
       '@types/react-dom': 19.3.0(@types/react@19.3.0)
 
-  '@transcoda/dev-config@https://codeload.github.com/transcoda/.github/tar.gz/690ae52154e1b41a4cbd3b33069f1e590daa011d': {}
+  '@transcoda/dev-config@https://codeload.github.com/transcoda/.github/tar.gz/4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5': {}
 
   '@tybys/wasm-util@0.10.5':
     dependencies:

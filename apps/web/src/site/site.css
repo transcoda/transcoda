@@ -1,0 +1,405 @@
+/* The website's own rules (transcoda.app). The canvas is the app's: its stylesheets are imported
+   before this one by site/main.tsx. Colours, spacing and radii come from tokens.css and
+   variables.css (DESIGN.md); the site only sets larger display type than the app needs. */
+
+:root {
+  --topbar-h: 0px;
+  --site-max: 1240px;
+}
+
+html {
+  scroll-padding-top: var(--sp-4);
+}
+
+body {
+  font-size: var(--fs-body);
+  line-height: 1.5;
+}
+
+.site-wrap {
+  max-width: var(--site-max);
+  margin: 0 auto;
+  padding-left: max(var(--sp-4), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--sp-4), env(safe-area-inset-right, 0px));
+}
+
+.skip-link {
+  position: absolute;
+  top: var(--sp-2);
+  left: var(--sp-2);
+  z-index: 100;
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-md);
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 700;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--r-sm);
+}
+
+/* Header */
+.site-header .site-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--sp-5);
+}
+
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-6);
+  font-family: var(--font-mono);
+  font-size: var(--fs-ui);
+}
+
+.site-nav a {
+  color: var(--muted);
+  text-decoration: none;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (hover: hover) {
+  .site-nav a:hover {
+    color: var(--text);
+  }
+}
+
+/* Above the fold: the headline and the meter, then the run, full width. */
+.site-hero {
+  border-bottom: 1px solid var(--line);
+}
+
+.site-hero-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-8);
+  justify-content: space-between;
+  align-items: flex-start;
+  padding-block: var(--sp-8) var(--sp-6);
+}
+
+.site-hero-head {
+  flex: 1 1 520px;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.site-hero h1 {
+  font-size: clamp(40px, 5.6vw, 72px);
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.site-hero h1 em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 0.86em;
+  letter-spacing: -0.04em;
+  color: var(--accent-text);
+}
+
+.site-hero-head p {
+  font-size: 18px;
+  color: var(--muted);
+  max-width: 46ch;
+}
+
+.site-meter {
+  flex: 0 1 380px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.site-live {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--faint);
+}
+
+/* The live dot is static (DESIGN.md, Motion). */
+.site-live::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+}
+
+.site-saved {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: clamp(44px, 5vw, 64px);
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.site-saved small {
+  font-size: 0.42em;
+  color: var(--muted);
+  letter-spacing: 0;
+  margin-left: var(--sp-2);
+}
+
+.site-log {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4);
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  line-height: 1.7;
+  color: var(--muted);
+  min-height: 132px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.site-log li {
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.site-log .is-file {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.site-log .is-good {
+  color: var(--accent-text);
+}
+
+.site-log .is-keep {
+  color: var(--kind-condition);
+}
+
+/* The run: the job page's canvas, on the page's background, full width. */
+.site-run .canvas.trace-canvas {
+  border-top: 1px solid var(--line);
+}
+
+/* Run it */
+.site-start .site-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--sp-8);
+  padding-block: 72px;
+  align-items: start;
+}
+
+.site-start h2,
+.site-more h2 {
+  margin: 0 0 var(--sp-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.site-code {
+  background: var(--surface);
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.site-code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  color: var(--faint);
+}
+
+.site-copy {
+  min-height: var(--target-min, 44px);
+  min-width: 72px;
+  padding: 0 var(--sp-4);
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: var(--font-mono);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.site-copy:focus-visible {
+  box-shadow: var(--focus-ring-on-accent, var(--focus-ring));
+}
+
+.site-code pre {
+  margin: 0;
+  overflow-x: auto;
+  padding: var(--sp-4);
+  font-family: var(--font-mono);
+  font-size: var(--fs-ui);
+  line-height: 1.65;
+  color: var(--text);
+}
+
+.site-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  display: grid;
+  gap: var(--sp-3);
+}
+
+.site-steps li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  gap: var(--sp-2);
+  font-size: 17px;
+}
+
+.site-steps li::before {
+  content: counter(step);
+  font-family: var(--font-mono);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  color: var(--accent-text);
+  padding-top: 2px;
+}
+
+.site-steps code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-ui);
+  background: var(--raised);
+  padding: 2px var(--sp-2);
+  border-radius: var(--r-sm);
+  justify-self: start;
+}
+
+.site-small {
+  margin-top: var(--sp-4);
+  font-size: var(--fs-ui);
+  color: var(--faint);
+}
+
+@media (max-width: 799px) {
+  .site-start .site-wrap {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: var(--sp-12);
+  }
+}
+
+/* Other examples and the docs */
+.site-more .site-wrap {
+  padding-block: 0 80px;
+}
+
+.site-rows,
+.site-docs {
+  margin: 0 0 var(--sp-12);
+  padding: 0;
+  list-style: none;
+}
+
+/* A line under the rows, before the docs: the rows give up their gap to it. */
+.site-rows:has(+ .site-small) {
+  margin-bottom: 0;
+}
+
+.site-rows + .site-small {
+  margin: var(--sp-4) 0 var(--sp-12);
+}
+
+.site-rows li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-6);
+  padding: var(--sp-4) 0;
+  border-top: 1px solid var(--line);
+}
+
+.site-rows li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.site-rows a {
+  flex: 0 0 200px;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.site-rows span {
+  flex: 1 1 360px;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.site-docs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-6);
+  font-family: var(--font-mono);
+  font-size: var(--fs-ui);
+}
+
+.site-docs a,
+.site-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+/* Footer */
+.site-footer .site-wrap {
+  border-top: 1px solid var(--line);
+  padding-block: 28px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  color: var(--faint);
+}

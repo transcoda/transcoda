@@ -242,6 +242,19 @@ describe('loadConfig', () => {
     expect(c.ffprobePath).toBe('/x/ffprobe');
   });
 
+  it('scores VMAF with the main ffmpeg unless a scoring ffmpeg is named', () => {
+    expect(loadConfig({}).vmafFfmpegPath).toBe('ffmpeg');
+    expect(loadConfig({ TRANSCODA_FFMPEG_PATH: '/opt/ff/ffmpeg' }).vmafFfmpegPath).toBe(
+      '/opt/ff/ffmpeg',
+    );
+    expect(
+      loadConfig({
+        TRANSCODA_FFMPEG_PATH: '/opt/ff/ffmpeg',
+        TRANSCODA_VMAF_FFMPEG_PATH: '/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg',
+      }).vmafFfmpegPath,
+    ).toBe('/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg');
+  });
+
   it('parses output roots', () => {
     expect(loadConfig({}).outputRoots).toEqual([]);
     expect(loadConfig({ TRANSCODA_OUTPUT_ROOTS: '/out, /mnt/x' }).outputRoots).toEqual([
@@ -390,6 +403,7 @@ describe('parseIsolation', () => {
     expect(parse({ TRANSCODA_PLUGIN_UID: '65001', TRANSCODA_PLUGIN_GID: '65001' })).toEqual({
       uid: 65001,
       gid: 65001,
+      uidCount: 1,
       runDir: '/run/transcoda/plugins',
       setprivPath: '/usr/bin/setpriv',
     });
@@ -400,7 +414,44 @@ describe('parseIsolation', () => {
         TRANSCODA_PLUGIN_RUN_DIR: '/tmp/run',
         TRANSCODA_SETPRIV: '/bin/setpriv',
       }),
-    ).toEqual({ uid: 70000, gid: 70001, runDir: '/tmp/run', setprivPath: '/bin/setpriv' });
+    ).toEqual({
+      uid: 70000,
+      gid: 70001,
+      uidCount: 1,
+      runDir: '/tmp/run',
+      setprivPath: '/bin/setpriv',
+    });
+  });
+
+  it('reads TRANSCODA_PLUGIN_UID_COUNT: one uid per running host from TRANSCODA_PLUGIN_UID on', () => {
+    const ids = { TRANSCODA_PLUGIN_UID: '65001', TRANSCODA_PLUGIN_GID: '65001' };
+    expect(parse({ ...ids, TRANSCODA_PLUGIN_UID_COUNT: '256' })?.uidCount).toBe(256);
+    expect(parse({ ...ids, TRANSCODA_PLUGIN_UID_COUNT: '' })?.uidCount).toBe(1);
+    for (const bad of ['0', '-1', 'x', '65537', '1.5']) {
+      expect(() => parse({ ...ids, TRANSCODA_PLUGIN_UID_COUNT: bad })).toThrow(
+        new ConfigError(`TRANSCODA_PLUGIN_UID_COUNT must be between 1 and 65536, got "${bad}"`),
+      );
+    }
+    expect(() =>
+      parse({
+        TRANSCODA_PLUGIN_UID: '2147483600',
+        TRANSCODA_PLUGIN_GID: '65001',
+        TRANSCODA_PLUGIN_UID_COUNT: '100',
+      }),
+    ).toThrow(
+      new ConfigError(
+        'TRANSCODA_PLUGIN_UID_COUNT goes past 2147483647 (TRANSCODA_PLUGIN_UID 2147483600 + 100 - 1)',
+      ),
+    );
+    // The server's own uid inside the range: a host could get it and signal the server.
+    expect(() => parse({ ...ids, TRANSCODA_PLUGIN_UID_COUNT: '256' }, 'linux', 65100)).toThrow(
+      new ConfigError(
+        "the server's uid 65100 is in the plugin uid range 65001-65256 (TRANSCODA_PLUGIN_UID, TRANSCODA_PLUGIN_UID_COUNT)",
+      ),
+    );
+    expect(parse({ ...ids, TRANSCODA_PLUGIN_UID_COUNT: '256' }, 'linux', 65257)?.uidCount).toBe(
+      256,
+    );
   });
 
   it('refuses each bad input with its exact message (never silently same-uid)', () => {

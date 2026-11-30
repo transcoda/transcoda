@@ -155,6 +155,35 @@ describe('Installer', () => {
     ).toMatchObject({ ok: false, reason: 'network', message: 'plugin urls must be https' });
   });
 
+  it('a catalog entry that lists a discovery must match the manifest; an entry without one takes any', async () => {
+    const i = installer();
+    const discovery = {
+      setting: 'url',
+      ports: [8989],
+      probes: [{ path: '/ping', json: [{ field: 'status', equals: 'OK' }] }],
+    };
+    manifestBody = manifest({ discovery });
+    expect(await i.fetchManifest(req({ discovery }), SDK)).toMatchObject({
+      ok: true,
+      manifest: { discovery },
+    });
+    expect(await i.fetchManifest(req(), SDK)).toMatchObject({ ok: true });
+    const wider = { ...discovery, ports: [8989, 22] };
+    expect(await i.fetchManifest(req({ discovery: wider }), SDK)).toEqual({
+      ok: false,
+      reason: 'manifest',
+      message: 'the manifest describes another discovery than the catalog entry',
+    });
+    manifestBody = manifest();
+    expect(await i.fetchManifest(req({ discovery }), SDK)).toMatchObject({
+      ok: false,
+      reason: 'manifest',
+    });
+    manifestBody = manifest({ discovery: { ...discovery, ports: [1, 2, 3, 4] } });
+    expect(await i.fetchManifest(req(), SDK)).toMatchObject({ ok: false, reason: 'manifest' });
+    expect(() => readdirSync(pluginsDir)).toThrow();
+  });
+
   it('a catalog entry that lists a network must match the manifest; an entry without one takes any', async () => {
     const i = installer();
     const network = [{ setting: 'url', label: 'Server URL' }];

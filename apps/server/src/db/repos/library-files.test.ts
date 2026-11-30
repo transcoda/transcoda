@@ -754,6 +754,29 @@ describe('titles and seasons', () => {
     });
   });
 
+  it('a latest job that only wrote subtitle files is not counted as replaced (#366)', () => {
+    seedHollowbrook();
+    file('e4', '/media/tv/e4.mkv', 1000);
+    job('j-e4', 'e4', {
+      state: 'done',
+      queuedAt: 1,
+      media: ep(2, 2),
+      result: {
+        beforeBytes: 1000,
+        afterBytes: 1000,
+        replacedTo: null,
+        plan: {
+          container: { from: 'mkv', to: 'mkv' },
+          streams: [],
+          rewrite: true,
+          sidecarsOnly: true,
+        },
+      },
+    });
+    expect(showCard().outcomes).toEqual({ replaced: 1, kept: 1, failed: 1, other: 1 });
+    expect(showCard().savedBytes).toBe(400);
+  });
+
   it('a restored replace no longer counts as replaced or as space saved; running jobs are other', () => {
     seedHollowbrook();
     insertRestore(db, {

@@ -1,0 +1,985 @@
+{
+  "graph": {
+    "formatVersion": 2,
+    "kind": "workflow",
+    "nodes": [
+      {
+        "id": "input",
+        "type": "core:input-manual",
+        "typeVersion": 1,
+        "settings": {},
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "is-hevc",
+        "type": "core:video-is",
+        "typeVersion": 1,
+        "settings": {
+          "codecs": ["hevc"]
+        },
+        "position": {
+          "x": 240,
+          "y": 0
+        },
+        "label": "Already HEVC?"
+      },
+      {
+        "id": "encode",
+        "type": "core:encode-video",
+        "typeVersion": 2,
+        "settings": {
+          "codec": "hevc",
+          "encoder": "auto",
+          "quality": 23,
+          "preset": "medium",
+          "skipIf": "already-target-codec",
+          "targets": []
+        },
+        "position": {
+          "x": 480,
+          "y": 120
+        }
+      },
+      {
+        "id": "audio",
+        "type": "core:encode-audio",
+        "typeVersion": 3,
+        "settings": {
+          "mode": "copy"
+        },
+        "position": {
+          "x": 720,
+          "y": 120
+        }
+      },
+      {
+        "id": "render",
+        "type": "core:render",
+        "typeVersion": 1,
+        "settings": {},
+        "position": {
+          "x": 960,
+          "y": 120
+        }
+      },
+      {
+        "id": "gate",
+        "type": "core:size-gate",
+        "typeVersion": 3,
+        "settings": {
+          "minSavingPercent": 15,
+          "belowMinimum": "keep-original"
+        },
+        "position": {
+          "x": 1200,
+          "y": 120
+        }
+      },
+      {
+        "id": "replace",
+        "type": "core:replace-original",
+        "typeVersion": 1,
+        "settings": {},
+        "position": {
+          "x": 1440,
+          "y": 120
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "input-is-hevc",
+        "from": {
+          "node": "input",
+          "port": "file"
+        },
+        "to": {
+          "node": "is-hevc",
+          "port": "file"
+        }
+      },
+      {
+        "id": "is-hevc-encode",
+        "from": {
+          "node": "is-hevc",
+          "port": "else"
+        },
+        "to": {
+          "node": "encode",
+          "port": "file"
+        }
+      },
+      {
+        "id": "encode-audio",
+        "from": {
+          "node": "encode",
+          "port": "file"
+        },
+        "to": {
+          "node": "audio",
+          "port": "file"
+        }
+      },
+      {
+        "id": "audio-render",
+        "from": {
+          "node": "audio",
+          "port": "file"
+        },
+        "to": {
+          "node": "render",
+          "port": "file"
+        }
+      },
+      {
+        "id": "render-gate",
+        "from": {
+          "node": "render",
+          "port": "done"
+        },
+        "to": {
+          "node": "gate",
+          "port": "file"
+        }
+      },
+      {
+        "id": "gate-replace",
+        "from": {
+          "node": "gate",
+          "port": "pass"
+        },
+        "to": {
+          "node": "replace",
+          "port": "file"
+        }
+      }
+    ],
+    "groups": [
+      {
+        "id": "start",
+        "name": "Start here",
+        "collapsed": false,
+        "position": {
+          "x": 0,
+          "y": -330
+        },
+        "size": {
+          "width": 600,
+          "height": 280
+        },
+        "note": "## Save space\n\nMakes video files smaller by re-encoding the video to **HEVC** (H.265). Most files shrink by a third or more without a visible difference. Audio and subtitles are copied as they are.\n\n1. Try a **Dry run** on a few files first: it shows what would change and writes nothing.\n2. Want smaller files? Raise **Quality (CRF)** on Encode video. Lower numbers look better and take more space.\n3. A file that doesn't get at least **15 %** smaller keeps its original."
+      },
+      {
+        "id": "hevc-note",
+        "name": "Already HEVC",
+        "collapsed": false,
+        "position": {
+          "x": 240,
+          "y": 220
+        },
+        "size": {
+          "width": 210,
+          "height": 200
+        },
+        "note": "Files that are already HEVC take **Yes** and are left alone: that output is open on purpose."
+      }
+    ]
+  },
+  "jobs": [
+    {
+      "title": "Night of the Living Dead (1968)",
+      "state": "done",
+      "path": [
+        {
+          "workflowPath": [],
+          "nodeId": "input",
+          "port": "file"
+        },
+        {
+          "workflowPath": [],
+          "nodeId": "is-hevc",
+          "port": "else"
+        },
+        {
+          "workflowPath": [],
+          "nodeId": "encode",
+          "port": "file"
+        },
+        {
+          "workflowPath": [],
+          "nodeId": "audio",
+          "port": "file"
+        },
+        {
+          "workflowPath": [],
+          "nodeId": "render",
+          "port": "done"
+        },
+        {
+          "workflowPath": [],
+          "nodeId": "gate",
+          "port": "pass"
+        },
+        {
+          "workflowPath": [],
+          "nodeId": "replace",
+          "port": "file"
+        }
+      ],
+      "trace": [
+        {
+          "seq": 1,
+          "attempt": 1,
+          "nodeId": "input",
+          "workflowPath": [],
+          "phase": "pass",
+          "port": "file",
+          "reason": "start: Manual input",
+          "findings": {},
+          "source": "core",
+          "startedAt": "2026-11-29T16:00:39.689Z",
+          "endedAt": "2026-11-29T16:00:39.689Z"
+        },
+        {
+          "seq": 2,
+          "attempt": 1,
+          "nodeId": "is-hevc",
+          "workflowPath": [],
+          "phase": "decide",
+          "port": "else",
+          "reason": "video is h264 360p, wanted hevc → no",
+          "findings": {
+            "codec": "h264",
+            "height": 360,
+            "bitrateKbps": 3282
+          },
+          "source": "core",
+          "input": {
+            "tracks": [
+              {
+                "index": 0,
+                "type": "video",
+                "codec": "h264",
+                "language": null,
+                "default": false,
+                "forced": false
+              },
+              {
+                "index": 1,
+                "type": "audio",
+                "codec": "aac",
+                "language": null,
+                "default": false,
+                "forced": false
+              }
+            ],
+            "settings": {
+              "codecs": ["hevc"]
+            }
+          },
+          "startedAt": "2026-11-29T16:00:39.690Z",
+          "endedAt": "2026-11-29T16:00:39.692Z"
+        },
+        {
+          "seq": 3,
+          "attempt": 1,
+          "nodeId": "encode",
+          "workflowPath": [],
+          "phase": "build",
+          "port": "file",
+          "reason": "video h264 → hevc (libx265 crf 23 medium, at most 3.3 Mb/s: the whole file’s bitrate)",
+          "findings": {},
+          "source": "core",
+          "changes": {
+            "dropped": [],
+            "added": [],
+            "converted": [
+              {
+                "index": 0,
+                "type": "video",
+                "codec": "hevc",
+                "language": null,
+                "forced": false,
+                "from": "h264",
+                "encoder": "libx265",
+                "quality": 23,
+                "preset": "medium",
+                "bitrateKbps": 3282,
+                "channels": null,
+                "pixelFormat": "yuv420p"
+              }
+            ],
+            "defaults": [],
+            "reordered": false,
+            "other": false
+          },
+          "input": {
+            "tracks": [
+              {
+                "index": 0,
+                "type": "video",
+                "codec": "h264",
+                "language": null,
+                "default": false,
+                "forced": false
+              },
+              {
+                "index": 1,
+                "type": "audio",
+                "codec": "aac",
+                "language": null,
+                "default": false,
+                "forced": false
+              }
+            ],
+            "settings": {
+              "codec": "hevc",
+              "encoder": "auto",
+              "rateControl": "quality",
+              "quality": 23,
+              "bitrateKbps": 6000,
+              "neverIncreaseBitrate": true,
+              "preset": "medium",
+              "maxResolution": "source",
+              "deinterlace": "off",
+              "crop": "off",
+              "cropTop": 0,
+              "cropBottom": 0,
+              "cropLeft": 0,
+              "cropRight": 0,
+              "skipIf": "already-target-codec",
+              "targets": []
+            }
+          },
+          "startedAt": "2026-11-29T16:00:39.696Z",
+          "endedAt": "2026-11-29T16:00:39.698Z"
+        },
+        {
+          "seq": 4,
+          "attempt": 1,
+          "nodeId": "audio",
+          "workflowPath": [],
+          "phase": "build",
+          "port": "file",
+          "reason": "audio copied",
+          "findings": {},
+          "source": "core",
+          "changes": {
+            "dropped": [],
+            "added": [],
+            "converted": [],
+            "defaults": [],
+            "reordered": false,
+            "other": false
+          },
+          "input": {
+            "tracks": [
+              {
+                "index": 0,
+                "type": "video",
+                "codec": "hevc",
+                "language": null,
+                "default": false,
+                "forced": false
+              },
+              {
+                "index": 1,
+                "type": "audio",
+                "codec": "aac",
+                "language": null,
+                "default": false,
+                "forced": false
+              }
+            ],
+            "settings": {
+              "mode": "copy",
+              "codec": "aac",
+              "bitrateKbps": 160,
+              "neverIncreaseBitrate": true,
+              "downmixTo": "none",
+              "updateTitles": true,
+              "targets": [],
+              "whenUnsupported": "add-track",
+              "normalizeLoudness": false,
+              "loudnessTarget": -16,
+              "truePeak": -2,
+              "loudnessRange": 11,
+              "normalizedTitle": "Normalized",
+              "normalizedDefault": true
+            }
+          },
+          "startedAt": "2026-11-29T16:00:39.699Z",
+          "endedAt": "2026-11-29T16:00:39.700Z"
+        },
+        {
+          "seq": 5,
+          "attempt": 1,
+          "nodeId": "render",
+          "workflowPath": [],
+          "phase": "finish",
+          "port": "done",
+          "reason": "render",
+          "findings": {},
+          "source": "core",
+          "input": {
+            "tracks": [
+              {
+                "index": 0,
+                "type": "video",
+                "codec": "hevc",
+                "language": null,
+                "default": false,
+                "forced": false
+              },
+              {
+                "index": 1,
+                "type": "audio",
+                "codec": "aac",
+                "language": null,
+                "default": false,
+                "forced": false
+              }
+            ],
+            "settings": {
+              "qualityCheck": false
+            }
+          },
+          "startedAt": "2026-11-29T16:00:39.701Z",
+          "endedAt": "2026-11-29T16:00:39.701Z"
+        },
+        {
+          "seq": 6,
+          "attempt": 1,
+          "nodeId": "gate",
+          "workflowPath": [],
+          "phase": "finish",
+          "port": "pass",
+          "reason": "size gate: at least 15% smaller",
+          "findings": {},
+          "source": "core",
+          "input": {
+            "tracks": [
+              {
+                "index": 0,
+                "type": "video",
+                "codec": "hevc",
+                "language": null,
+                "default": false,
+                "forced": false
+              },
+              {
+                "index": 1,
+                "type": "audio",
+                "codec": "aac",
+                "language": null,
+                "default": false,
+                "forced": false
+              }
+            ],
+            "settings": {
+              "minSavingPercent": 15,
+              "belowMinimum": "keep-original"
+            }
+          },
+          "startedAt": "2026-11-29T16:00:39.701Z",
+          "endedAt": "2026-11-29T16:00:39.701Z"
+        },
+        {
+          "seq": 7,
+          "attempt": 1,
+          "nodeId": "replace",
+          "workflowPath": [],
+          "phase": "finish",
+          "port": "file",
+          "reason": "replace the original (recycle folder: library default)",
+          "findings": {},
+          "source": "core",
+          "input": {
+            "tracks": [
+              {
+                "index": 0,
+                "type": "video",
+                "codec": "hevc",
+                "language": null,
+                "default": false,
+                "forced": false
+              },
+              {
+                "index": 1,
+                "type": "audio",
+                "codec": "aac",
+                "language": null,
+                "default": false,
+                "forced": false
+              }
+            ],
+            "settings": {}
+          },
+          "startedAt": "2026-11-29T16:00:39.702Z",
+          "endedAt": "2026-11-29T16:00:39.702Z"
+        },
+        {
+          "seq": 8,
+          "attempt": 1,
+          "nodeId": "render",
+          "workflowPath": [],
+          "phase": "finish",
+          "port": "done",
+          "reason": "Render: encoded and verified → Done",
+          "findings": {},
+          "source": "core",
+          "startedAt": "2026-11-29T16:00:42.542Z",
+          "endedAt": "2026-11-29T16:00:42.542Z"
+        },
+        {
+          "seq": 9,
+          "attempt": 1,
+          "nodeId": "gate",
+          "workflowPath": [],
+          "phase": "finish",
+          "port": "pass",
+          "reason": "Size gate: saved 75.2%, at least 15% → yes",
+          "findings": {
+            "minSavingPercent": 15,
+            "savedPercent": 75.2
+          },
+          "source": "core",
+          "startedAt": "2026-11-29T16:00:42.544Z",
+          "endedAt": "2026-11-29T16:00:42.544Z"
+        }
+      ]
+    },
+    {
+      "title": "Flash Gordon (1954) S01E01",
+      "state": "nothing_to_do",
+      "path": [
+        {
+          "workflowPath": [],
+          "nodeId": "input",
+          "port": "file"
+        },
+        {
+          "workflowPath": [],
+          "nodeId": "is-hevc",
+          "port": "pass"
+        }
+      ],
+      "trace": [
+        {
+          "seq": 1,
+          "attempt": 1,
+          "nodeId": "input",
+          "workflowPath": [],
+          "phase": "pass",
+          "port": "file",
+          "reason": "start: Manual input",
+          "findings": {},
+          "source": "core",
+          "startedAt": "2026-11-29T16:00:42.778Z",
+          "endedAt": "2026-11-29T16:00:42.778Z"
+        },
+        {
+          "seq": 2,
+          "attempt": 1,
+          "nodeId": "is-hevc",
+          "workflowPath": [],
+          "phase": "decide",
+          "port": "pass",
+          "reason": "video is hevc 360p → yes",
+          "findings": {
+            "codec": "hevc",
+            "height": 360,
+            "bitrateKbps": 533
+          },
+          "source": "core",
+          "input": {
+            "tracks": [
+              {
+                "index": 0,
+                "type": "video",
+                "codec": "hevc",
+                "language": null,
+                "default": false,
+                "forced": false
+              },
+              {
+                "index": 1,
+                "type": "audio",
+                "codec": "aac",
+                "language": null,
+                "default": false,
+                "forced": false
+              }
+            ],
+            "settings": {
+              "codecs": ["hevc"]
+            }
+          },
+          "startedAt": "2026-11-29T16:00:42.778Z",
+          "endedAt": "2026-11-29T16:00:42.779Z"
+        }
+      ]
+    },
+    {
+      "title": "His Girl Friday (1940)",
+      "state": "kept_original",
+      "path": [
+        {
+          "workflowPath": [],
+          "nodeId": "input",
+          "port": "file"
+        },
+        {
+          "workflowPath": [],
+          "nodeId": "is-hevc",
+          "port": "else"
+        },
+        {
+          "workflowPath": [],
+          "nodeId": "encode",
+          "port": "file"
+        },
+        {
+          "workflowPath": [],
+          "nodeId": "audio",
+          "port": "file"
+        },
+        {
+          "workflowPath": [],
+          "nodeId": "render",
+          "port": "done"
+        },
+        {
+          "workflowPath": [],
+          "nodeId": "gate",
+          "port": "else"
+        }
+      ],
+      "trace": [
+        {
+          "seq": 1,
+          "attempt": 1,
+          "nodeId": "input",
+          "workflowPath": [],
+          "phase": "pass",
+          "port": "file",
+          "reason": "start: Manual input",
+          "findings": {},
+          "source": "core",
+          "startedAt": "2026-11-29T16:00:43.354Z",
+          "endedAt": "2026-11-29T16:00:43.354Z"
+        },
+        {
+          "seq": 2,
+          "attempt": 1,
+          "nodeId": "is-hevc",
+          "workflowPath": [],
+          "phase": "decide",
+          "port": "else",
+          "reason": "video is h264 360p, wanted hevc → no",
+          "findings": {
+            "codec": "h264",
+            "height": 360,
+            "bitrateKbps": 846
+          },
+          "source": "core",
+          "input": {
+            "tracks": [
+              {
+                "index": 0,
+                "type": "video",
+                "codec": "h264",
+                "language": null,
+                "default": false,
+                "forced": false
+              },
+              {
+                "index": 1,
+                "type": "audio",
+                "codec": "aac",
+                "language": null,
+                "default": false,
+                "forced": false
+              }
+            ],
+            "settings": {
+              "codecs": ["hevc"]
+            }
+          },
+          "startedAt": "2026-11-29T16:00:43.354Z",
+          "endedAt": "2026-11-29T16:00:43.354Z"
+        },
+        {
+          "seq": 3,
+          "attempt": 1,
+          "nodeId": "encode",
+          "workflowPath": [],
+          "phase": "build",
+          "port": "file",
+          "reason": "video h264 → hevc (libx265 crf 23 medium, at most 845 kb/s: the whole file’s bitrate)",
+          "findings": {},
+          "source": "core",
+          "changes": {
+            "dropped": [],
+            "added": [],
+            "converted": [
+              {
+                "index": 0,
+                "type": "video",
+                "codec": "hevc",
+                "language": null,
+                "forced": false,
+                "from": "h264",
+                "encoder": "libx265",
+                "quality": 23,
+                "preset": "medium",
+                "bitrateKbps": 845,
+                "channels": null,
+                "pixelFormat": "yuv420p"
+              }
+            ],
+            "defaults": [],
+            "reordered": false,
+            "other": false
+          },
+          "input": {
+            "tracks": [
+              {
+                "index": 0,
+                "type": "video",
+                "codec": "h264",
+                "language": null,
+                "default": false,
+                "forced": false
+              },
+              {
+                "index": 1,
+                "type": "audio",
+                "codec": "aac",
+                "language": null,
+                "default": false,
+                "forced": false
+              }
+            ],
+            "settings": {
+              "codec": "hevc",
+              "encoder": "auto",
+              "rateControl": "quality",
+              "quality": 23,
+              "bitrateKbps": 6000,
+              "neverIncreaseBitrate": true,
+              "preset": "medium",
+              "maxResolution": "source",
+              "deinterlace": "off",
+              "crop": "off",
+              "cropTop": 0,
+              "cropBottom": 0,
+              "cropLeft": 0,
+              "cropRight": 0,
+              "skipIf": "already-target-codec",
+              "targets": []
+            }
+          },
+          "startedAt": "2026-11-29T16:00:43.356Z",
+          "endedAt": "2026-11-29T16:00:43.356Z"
+        },
+        {
+          "seq": 4,
+          "attempt": 1,
+          "nodeId": "audio",
+          "workflowPath": [],
+          "phase": "build",
+          "port": "file",
+          "reason": "audio copied",
+          "findings": {},
+          "source": "core",
+          "changes": {
+            "dropped": [],
+            "added": [],
+            "converted": [],
+            "defaults": [],
+            "reordered": false,
+            "other": false
+          },
+          "input": {
+            "tracks": [
+              {
+                "index": 0,
+                "type": "video",
+                "codec": "hevc",
+                "language": null,
+                "default": false,
+                "forced": false
+              },
+              {
+                "index": 1,
+                "type": "audio",
+                "codec": "aac",
+                "language": null,
+                "default": false,
+                "forced": false
+              }
+            ],
+            "settings": {
+              "mode": "copy",
+              "codec": "aac",
+              "bitrateKbps": 160,
+              "neverIncreaseBitrate": true,
+              "downmixTo": "none",
+              "updateTitles": true,
+              "targets": [],
+              "whenUnsupported": "add-track",
+              "normalizeLoudness": false,
+              "loudnessTarget": -16,
+              "truePeak": -2,
+              "loudnessRange": 11,
+              "normalizedTitle": "Normalized",
+              "normalizedDefault": true
+            }
+          },
+          "startedAt": "2026-11-29T16:00:43.357Z",
+          "endedAt": "2026-11-29T16:00:43.357Z"
+        },
+        {
+          "seq": 5,
+          "attempt": 1,
+          "nodeId": "render",
+          "workflowPath": [],
+          "phase": "finish",
+          "port": "done",
+          "reason": "render",
+          "findings": {},
+          "source": "core",
+          "input": {
+            "tracks": [
+              {
+                "index": 0,
+                "type": "video",
+                "codec": "hevc",
+                "language": null,
+                "default": false,
+                "forced": false
+              },
+              {
+                "index": 1,
+                "type": "audio",
+                "codec": "aac",
+                "language": null,
+                "default": false,
+                "forced": false
+              }
+            ],
+            "settings": {
+              "qualityCheck": false
+            }
+          },
+          "startedAt": "2026-11-29T16:00:43.358Z",
+          "endedAt": "2026-11-29T16:00:43.358Z"
+        },
+        {
+          "seq": 6,
+          "attempt": 1,
+          "nodeId": "gate",
+          "workflowPath": [],
+          "phase": "finish",
+          "port": "pass",
+          "reason": "size gate: at least 15% smaller",
+          "findings": {},
+          "source": "core",
+          "input": {
+            "tracks": [
+              {
+                "index": 0,
+                "type": "video",
+                "codec": "hevc",
+                "language": null,
+                "default": false,
+                "forced": false
+              },
+              {
+                "index": 1,
+                "type": "audio",
+                "codec": "aac",
+                "language": null,
+                "default": false,
+                "forced": false
+              }
+            ],
+            "settings": {
+              "minSavingPercent": 15,
+              "belowMinimum": "keep-original"
+            }
+          },
+          "startedAt": "2026-11-29T16:00:43.358Z",
+          "endedAt": "2026-11-29T16:00:43.358Z"
+        },
+        {
+          "seq": 7,
+          "attempt": 1,
+          "nodeId": "replace",
+          "workflowPath": [],
+          "phase": "finish",
+          "port": "file",
+          "reason": "replace the original (recycle folder: library default)",
+          "findings": {},
+          "source": "core",
+          "input": {
+            "tracks": [
+              {
+                "index": 0,
+                "type": "video",
+                "codec": "hevc",
+                "language": null,
+                "default": false,
+                "forced": false
+              },
+              {
+                "index": 1,
+                "type": "audio",
+                "codec": "aac",
+                "language": null,
+                "default": false,
+                "forced": false
+              }
+            ],
+            "settings": {}
+          },
+          "startedAt": "2026-11-29T16:00:43.358Z",
+          "endedAt": "2026-11-29T16:00:43.358Z"
+        },
+        {
+          "seq": 8,
+          "attempt": 1,
+          "nodeId": "render",
+          "workflowPath": [],
+          "phase": "finish",
+          "port": "done",
+          "reason": "Render: encoded and verified → Done",
+          "findings": {},
+          "source": "core",
+          "startedAt": "2026-11-29T16:00:46.254Z",
+          "endedAt": "2026-11-29T16:00:46.254Z"
+        },
+        {
+          "seq": 9,
+          "attempt": 1,
+          "nodeId": "gate",
+          "workflowPath": [],
+          "phase": "finish",
+          "port": "else",
+          "reason": "Size gate: saved 5.5%, below 15% → no",
+          "findings": {
+            "minSavingPercent": 15,
+            "savedPercent": 5.5
+          },
+          "source": "core",
+          "startedAt": "2026-11-29T16:00:46.255Z",
+          "endedAt": "2026-11-29T16:00:46.255Z"
+        }
+      ]
+    }
+  ]
+}

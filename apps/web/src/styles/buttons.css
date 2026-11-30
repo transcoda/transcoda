@@ -135,8 +135,3 @@
   font-size: var(--fs-body);
   padding: 0 var(--sp-5);
 }
-
-.wordmark {
-  font-weight: var(--fw-wordmark);
-  letter-spacing: -0.04em;
-}

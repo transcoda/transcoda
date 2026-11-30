@@ -117,7 +117,7 @@ export async function doUpdate(
     },
     ops.deps.now(),
   );
-  ops.supervisor.setPolicy(name, policyOf(candidate.ready.integration, settings));
+  ops.supervisor.setPolicy(name, policyOf(candidate.ready, settings));
   await ops.unstage(name, rec.version);
   // A disabled plugin only took the new bundle: it stages again when it is enabled.
   if (!rec.enabled) await ops.unstage(name, version);

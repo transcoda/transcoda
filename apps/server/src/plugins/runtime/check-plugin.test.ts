@@ -63,11 +63,13 @@ describe('runCheckPlugin', () => {
   });
 
   it('with isolation configured, a host that is not that user fails the identity probes, never ok', async () => {
-    // A stand-in for setpriv that changes nothing: the host keeps the server's own identity.
+    // A stand-in for setpriv that changes nothing and skips nice and choom too: the host keeps the
+    // server's own identity, niceness and OOM score.
     const dir = mkdtempSync(join(tmpdir(), 'tc-chk-'));
     try {
       const fake = join(dir, 'setpriv');
-      writeFileSync(fake, '#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n');
+      const skip = 'while [ "$1" != "--" ]; do shift; done\nshift\n';
+      writeFileSync(fake, `#!/bin/sh\n${skip}${skip}exec "$@"\n`);
       chmodSync(fake, 0o755);
       const result = await checkPluginBundle(
         fixturePluginPath('denial'),
@@ -84,6 +86,34 @@ describe('runCheckPlugin', () => {
       // own probes catch the same thing everywhere.
       expect(probes).toEqual(expect.arrayContaining(['identity.uid', 'signalServer', 'uid']));
       expect(probes).toContain('identity.noNewPrivs');
+      expect(probes).toEqual(expect.arrayContaining(['identity.nice', 'identity.oomScoreAdj']));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('with a uid per host configured, hosts that share one uid fail the sibling probes, never ok', async () => {
+    // A stand-in for setpriv that changes nothing and skips nice and choom too: the host keeps the
+    // server's own identity, niceness and OOM score.
+    const dir = mkdtempSync(join(tmpdir(), 'tc-chk-'));
+    try {
+      const fake = join(dir, 'setpriv');
+      const skip = 'while [ "$1" != "--" ]; do shift; done\nshift\n';
+      writeFileSync(fake, `#!/bin/sh\n${skip}${skip}exec "$@"\n`);
+      chmodSync(fake, 0o755);
+      const result = await checkPluginBundle(
+        fixturePluginPath('denial'),
+        {
+          hostPath: hostPath(),
+          isolation: { uid: 65001, gid: 65001, uidCount: 2, runDir: dir, setprivPath: fake },
+        },
+        { expectDenials: true, otherBundle: fixturePluginPath('example') },
+      );
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      const probes = (result.failures ?? []).map((f) => f.probe);
+      // Both hosts kept the server's uid: the checked one can signal its sibling.
+      expect(probes).toEqual(expect.arrayContaining(['identity.siblingUid', 'signalSibling']));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -119,6 +149,6 @@ describe('runCheckPlugin', () => {
       fixturePluginPath('example'),
     ]);
     expect(code).toBe(0);
-    expect(JSON.parse(lines[0] ?? '')).toMatchObject({ ok: true, name: 'denial', probes: 19 });
+    expect(JSON.parse(lines[0] ?? '')).toMatchObject({ ok: true, name: 'denial', probes: 28 });
   });
 });

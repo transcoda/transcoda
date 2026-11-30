@@ -9,7 +9,7 @@ import {
   type StoredJobMedia,
 } from '@transcoda/shared';
 import type { Database } from '../../open.ts';
-import { SIDECARS_ONLY_SQL } from './prior-runs.ts';
+import { SIDECARS_ONLY_MATCH_SQL, SIDECARS_ONLY_SQL } from './prior-runs.ts';
 import {
   ACTIVE_SQL,
   type DbJob,
@@ -103,6 +103,11 @@ export interface JobListFilter {
   awaitingApproval?: true;
   /** true: only dry runs (plan-only and test encodes); false: only real runs. */
   dryRun?: boolean;
+  /**
+   * true: only jobs that wrote (or would write) subtitle files alone, the video kept as it is;
+   * false: every job but those (the Replaced and Would replace filters).
+   */
+  sidecarsOnly?: boolean;
 }
 
 /** The list's scope: what it and its counts cover (the state filter and paging do not apply). */
@@ -249,6 +254,8 @@ export function listJobs(db: Database, filter: JobListFilter): JobListRow[] {
   if (filter.problems === true) where.push(`${problemCountSql('r.problems_json')} > 0`);
   if (filter.dependsOnSize === true) where.push(DEPENDS_ON_SIZE_SQL);
   if (filter.awaitingApproval === true) where.push('a.job_id IS NOT NULL');
+  if (filter.sidecarsOnly === true) where.push(SIDECARS_ONLY_MATCH_SQL('r'));
+  if (filter.sidecarsOnly === false) where.push(`${SIDECARS_ONLY_SQL('r')} = 0`);
   let cursor: Cursor | null = null;
   if (filter.before !== undefined) {
     cursor =
@@ -346,4 +353,25 @@ export function countAwaitingApproval(db: Database, filter: JobListScope): numbe
     )
     .get(...scope.values) as { n: number };
   return row.n;
+}
+
+/**
+ * Jobs that wrote subtitle files alone (`done`) or would (`dry_run`), within the list's scope; no
+ * state filter. The Replaced and Would replace counts leave them out (#366).
+ */
+export function countSidecarsOnly(
+  db: Database,
+  filter: JobListScope,
+): { done: number; dryRun: number } {
+  const scope = scopeWhere(filter, 'j');
+  const where = [SIDECARS_ONLY_MATCH_SQL('r'), "j.state IN ('done', 'dry_run')", ...scope.where];
+  const rows = db
+    .prepare(
+      // CROSS JOIN keeps the results outside: the partial index finds them, the jobs follow by id.
+      `SELECT j.state AS state, COUNT(*) AS n FROM job_results r CROSS JOIN jobs j ON j.id = r.job_id
+       WHERE ${where.join(' AND ')} GROUP BY j.state`,
+    )
+    .all(...scope.values) as { state: JobState; n: number }[];
+  const n = (state: JobState) => rows.find((r) => r.state === state)?.n ?? 0;
+  return { done: n('done'), dryRun: n('dry_run') };
 }

@@ -18,6 +18,12 @@ export const FIXTURE_CAPABILITIES: Capabilities = {
   encoders: ['libx265', 'aac'],
   filters: ['pan'],
   hwaccels: [],
+  vmaf: {
+    available: true,
+    path: '/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg',
+    version: 'n8.1.3',
+    models: ['vmaf_v0.6.1', 'vmaf_4k_v0.6.1'],
+  },
 };
 
 /** The core catalogue as `nodes.list` returns it (same mapping as WorkflowService.listNodes). */

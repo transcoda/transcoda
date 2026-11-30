@@ -1,8 +1,9 @@
 name: PR gate
 
-# The run title records which event started it. scripts/pr-gate.ts reads the titles of this pull
-# request's runs to learn when its head commit was pushed (`PR gate #<number> synchronize`), so
-# keep the format in step with PUSH_TITLE there. Only event fields GitHub sets go into it.
+# The run title records which event started it. The shared pr-gate action reads the titles of this
+# pull request's runs to learn when its head commit was pushed (`PR gate #<number> synchronize`), so
+# keep the format in step with PUSH_TITLE in transcoda/.github's actions/pr-gate/rules.mjs. Only
+# event fields GitHub sets go into it.
 run-name: >-
   ${{ github.event_name == 'pull_request_target'
   && format('PR gate #{0} {1}', github.event.pull_request.number,
@@ -10,13 +11,15 @@ run-name: >-
   || github.event_name == 'workflow_run' && 'PR gate after a review'
   || 'PR gate by hand' }}
 
-# Posts the `pr-gate` commit status on a pull request's head commit (scripts/pr-gate.ts): a
-# high-risk path needs the `risk-approved` label, added after the last push, and an external pull
-# request needs CodeRabbit's and the owner's approval on its head commit.
+# Posts the `pr-gate` commit status on a pull request's head commit (transcoda/.github's
+# actions/pr-gate, pinned by commit): a high-risk path needs the `risk-approved` label, added after
+# the last push, and an external pull request needs CodeRabbit's and the owner's approval on its
+# head commit.
 #
-# pull_request_target and workflow_run run main's copy of this file and of the script, never the
-# pull request's: the job checks out main and reads the pull request only through the API. Never
-# check out, install or run the pull request's code here, and pass event fields only through env.
+# pull_request_target and workflow_run run main's copy of this file, never the pull request's, and
+# the action comes from the pinned commit of transcoda/.github, not from this repository: nothing
+# is checked out, and the action reads the pull request only through the API. Never check out,
+# install or run the pull request's code here, and pass event fields only through env.
 # A check run of pull_request_target would attach to main's commit, so the result is a commit
 # status on the head commit instead. Rules: docs/dev/ci-release.md, "The pr-gate check".
 on:
@@ -49,7 +52,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      # main's copy of the script.
       contents: read
       # Remove the label; read the pull request.
       pull-requests: write
@@ -58,19 +60,9 @@ jobs:
       # Read this run: when the push happened.
       actions: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: transcoda/.github/actions/pr-gate@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
         with:
-          ref: main
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - name: Remove the label after a push
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GATE_STEP: invalidate
-        run: node scripts/pr-gate.ts
+          step: invalidate
 
   # Not named pr-gate: this job's own check run would then share the status's name, and a
   # required `pr-gate` check could be met by the job finishing rather than by the verdict.
@@ -80,7 +72,7 @@ jobs:
   evaluate:
     needs: invalidate
     if: >-
-      always() && needs.invalidate.result != 'failure' && needs.invalidate.result != 'cancelled' &&
+      always() &&
       (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request_review')
     concurrency:
@@ -89,7 +81,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      # main's copy of the script.
       contents: read
       # Read the pull request, its files and reviews (GraphQL: its review threads).
       pull-requests: read
@@ -99,16 +90,36 @@ jobs:
       actions: read
       statuses: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: transcoda/.github/actions/pr-gate@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
         with:
-          ref: main
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - name: Evaluate and post the status
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ inputs.pr }}
-        run: node scripts/pr-gate.ts
+          step: evaluate
+          invalidate-result: ${{ needs.invalidate.result }}
+          # The high-risk paths (docs/dev/ci-release.md, "The pr-gate check").
+          risky: |
+            # CI, dependencies and package-manager settings
+            .github/**
+            scripts/**
+            **/package.json
+            pnpm-lock.yaml
+            pnpm-workspace.yaml
+            **/.npmrc
+            .node-version
+            renovate.json
+            .coderabbit.{yaml,yml}
+            # Tool configs that run as code (vite, vitest, playwright, tsdown) or steer one
+            **/?*.config.?*
+            # What coding agents and editors read and run: instructions, settings, MCP servers, tasks
+            **/{AGENTS,CLAUDE}.md
+            **/.{claude,vscode,cursor,devcontainer}/**
+            **/.mcp.json
+            # Git attributes (filters, diff and merge drivers) and submodules (code from elsewhere)
+            **/.git{attributes,modules}
+            # Docker images and the browser tests' container
+            docker/**
+            **/Dockerfile*
+            **/.dockerignore
+            e2e/**
+            # The plugin trust chain: pinned keys, signature, catalog and blocklist checks
+            apps/server/src/platform/official-plugins.ts
+            **/signing-keys*
+            apps/server/src/plugins/trust/**

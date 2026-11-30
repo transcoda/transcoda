@@ -42,10 +42,12 @@ export function runLine(r: RunBrief): string {
     `${r.id} ${r.dryRun ? '[dry run] ' : ''}${r.workflowName} v${r.workflowVersion} ` +
     `on ${r.requestedPath}: ${r.counts.total} files, ${r.counts.queued} queued, ${r.counts.in_progress} in progress, ` +
     (r.dryRun
-      ? `${r.counts.done + r.counts.dry_run - r.counts.dependsOnSize} would replace, ` +
+      ? `${r.counts.done + r.counts.dry_run - r.counts.dependsOnSize - r.counts.sidecarsOnly} would replace, ` +
         (r.counts.dependsOnSize > 0 ? `${r.counts.dependsOnSize} depend on size, ` : '') +
+        (r.counts.sidecarsOnly > 0 ? `${r.counts.sidecarsOnly} would write subtitles, ` : '') +
         `${r.counts.kept_original} would keep original, ${r.counts.nothing_to_do} nothing to do, `
-      : `${r.counts.done} replaced, `) +
+      : `${r.counts.done - r.counts.sidecarsOnly} replaced, ` +
+        (r.counts.sidecarsOnly > 0 ? `${r.counts.sidecarsOnly} subtitles written, ` : '')) +
     `${r.counts.failed} failed`
   );
 }

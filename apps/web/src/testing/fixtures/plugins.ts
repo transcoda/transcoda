@@ -152,6 +152,7 @@ export function catalogOutput(over: Partial<PluginCatalogOutput['catalogs'][numb
       error: null,
       fetchedAt: at,
       entries: 3,
+      stale: false,
     },
   } satisfies PluginCatalogOutput;
 }

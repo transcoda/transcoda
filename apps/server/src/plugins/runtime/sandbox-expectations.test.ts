@@ -1,10 +1,13 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fakeHookContext } from '@transcoda/sdk/testing';
 import type { JsonValue } from '@transcoda/shared';
 import { PROTOCOL_VERSION } from '@transcoda/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type FixtureName, fixturePluginPath, hostPath } from '../testing/build.ts';
 import { type HostHandle, type SpawnedHost, spawnHost, startHost } from '../testing/spawn.ts';
-import { sandboxExpectations } from './sandbox-expectations.ts';
+import { runningUnderRosetta, sandboxExpectations } from './sandbox-expectations.ts';
 
 const started: HostHandle[] = [];
 afterEach(async () => {
@@ -41,9 +44,11 @@ async function callData(h: HostHandle, nodeType: string, ctx: Record<string, unk
 }
 
 describe('sandbox denial suite', () => {
-  it('the host denies every filesystem, process, worker, addon, wasi and inspector probe', async () => {
+  it('the host denies every filesystem, process, worker, addon, wasi, inspector and network probe', async () => {
     const other = fixturePluginPath('example');
-    const h = await host('denial', { otherBundle: other });
+    // Another plugin's host to signal: the same user here, so it works (the image checks EPERM).
+    const sibling = await host('example', {});
+    const h = await host('denial', { otherBundle: other, siblingPid: sibling.child.pid ?? 0 });
     const result = await callData(h, 'denial:report');
     if (!result.ok) throw new Error(result.error.message);
     const report = (result.result as { value: Record<string, string> }).value;
@@ -55,6 +60,7 @@ describe('sandbox denial suite', () => {
     });
     expect(Object.keys(report).sort()).toEqual(Object.keys(expectations).sort());
     expect(expectations.signalServer).toBe('OK');
+    expect(expectations.signalSibling).toBe('OK');
     for (const [probe, expected] of Object.entries(expectations)) {
       const got = report[probe] ?? '(missing)';
       if (typeof expected === 'string') expect(got, probe).toBe(expected);
@@ -184,3 +190,42 @@ async function callOf(h: HostHandle, hook: 'decide', nodeType: string) {
   });
   return h.next('result');
 }
+
+describe('the expectation table under Rosetta', () => {
+  it('natively accepts exactly PATH and NODE_ENV and an unreadable fd 4', () => {
+    const table = sandboxExpectations({ isolatedUid: null, ownUid: 1000, rosetta: false });
+    expect(table.envKeys).toBe('NODE_ENV,PATH');
+    expect(table.fd4).toBeInstanceOf(RegExp);
+    expect((table.fd4 as RegExp).test('OK')).toBe(false);
+  });
+
+  it('under Rosetta accepts only its UV_USE_IO_URING and its readable fd 4, nothing else', () => {
+    const table = sandboxExpectations({ isolatedUid: 65001, ownUid: 0, rosetta: true });
+    expect(table.envKeys).toBe('NODE_ENV,PATH,UV_USE_IO_URING');
+    expect((table.fd4 as RegExp).test('OK')).toBe(true);
+    expect(table.uid).toBe('65001');
+    expect(table.spawn).toBe('ERR_ACCESS_DENIED');
+  });
+
+  it('wants EPERM for signalling a sibling host only when each isolated host has its own uid', () => {
+    const own = { ownUid: 1000, rosetta: false };
+    expect(
+      sandboxExpectations({ ...own, isolatedUid: 65001, separateUids: true }).signalSibling,
+    ).toBe('EPERM');
+    expect(sandboxExpectations({ ...own, isolatedUid: 65001 }).signalSibling).toBe('OK');
+    expect(
+      sandboxExpectations({ ...own, isolatedUid: null, separateUids: true }).signalSibling,
+    ).toBe('OK');
+  });
+
+  it('detects Rosetta from its runtime in the memory map', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'maps-'));
+    const translated = join(dir, 'translated');
+    writeFileSync(translated, '7ffff000-7ffff800 r-xp 00000000 00:2a 12 /run/rosetta/rosetta\n');
+    const native = join(dir, 'native');
+    writeFileSync(native, '55550000-55551000 r-xp 00000000 08:01 34 /usr/local/bin/node\n');
+    expect(runningUnderRosetta(translated)).toBe(true);
+    expect(runningUnderRosetta(native)).toBe(false);
+    expect(runningUnderRosetta(join(dir, 'missing'))).toBe(false);
+  });
+});

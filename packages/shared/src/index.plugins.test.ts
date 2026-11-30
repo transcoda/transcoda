@@ -134,7 +134,7 @@ describe('plugin vocabulary', () => {
     });
   });
 
-  it('hostSpawn with isolation wraps node in setpriv: exact argv, no --bounding-set', () => {
+  it('hostSpawn with isolation wraps node in setpriv, then nice and choom: exact argv, no --bounding-set', () => {
     const out = hostSpawn({
       execPath: '/usr/local/bin/node',
       execArgv: ['--permission'],
@@ -151,6 +151,11 @@ describe('plugin vocabulary', () => {
         '--inh-caps=-all',
         '--ambient-caps=-all',
         '--no-new-privs',
+        '--',
+        '/usr/bin/nice',
+        '-n10',
+        '/usr/bin/choom',
+        '-n1000',
         '--',
         '/usr/local/bin/node',
         '--permission',
@@ -187,6 +192,19 @@ describe('plugin vocabulary', () => {
       ],
       viaFork: false,
     });
+  });
+
+  it('hostExecArgv never grants the network, nor any permission but reading the two files', () => {
+    const base = { hostPath: '/h/main.js', bundlePath: '/p/x.js', heapMb: 128 };
+    for (const inspect of [false, true]) {
+      const argv = hostExecArgv({ ...base, inspect });
+      expect(argv).toContain('--permission');
+      expect(argv.some((flag) => flag.startsWith('--allow-net'))).toBe(false);
+      const grants = argv.filter((flag) => flag.startsWith('--allow-'));
+      for (const grant of grants) {
+        expect(grant, grant).toMatch(/^--allow-(fs-read=\/(h\/main|p\/x)\.js|inspector)$/);
+      }
+    }
   });
 
   it('hostExecArgv is exactly the five flags, plus the two inspector flags only when asked', () => {

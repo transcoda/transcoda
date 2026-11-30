@@ -84,7 +84,7 @@ export class PluginService {
   private readonly dev = new Map<string, Installed>();
   private readonly provenance = new Map<string, Provenance>();
   private readonly settings: PluginSettings;
-  private readonly blocklist: BlocklistClient;
+  readonly blocklist: BlocklistClient;
   /** What install and update work with (install.ts, update.ts). */
   private readonly ops: ServiceOps;
   /** What the list rows read (listing.ts). */
@@ -645,7 +645,7 @@ export class PluginService {
       sha256: rec.sha256,
       manifest: rec.manifest,
       settings,
-      policy: policyOf(rec.integration, settings),
+      policy: policyOf(rec, settings),
       enabled: rec.enabled,
       secretKeys: rec.integration ? secretPaths(rec.integration.settingsSchema) : [],
     };

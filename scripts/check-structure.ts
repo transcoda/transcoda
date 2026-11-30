@@ -76,6 +76,9 @@ export const LAYERS: Record<string, Layer[]> = {
       ],
     },
     { name: 'app', paths: ['App.tsx', 'main.tsx'] },
+    // The website (site.html): a second entry that draws with the app's own parts. Above the app,
+    // so it may import any area and nothing imports it.
+    { name: 'site', paths: ['site/'] },
   ],
 };
 

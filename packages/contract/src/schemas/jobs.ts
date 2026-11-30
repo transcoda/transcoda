@@ -14,10 +14,11 @@ import { PathStringSchema, SeasonParamSchema } from './libraries.ts';
 /**
  * Where a verify stands. `checks`: the output probe, each stream end and each spot decode, `done`
  * of `total`; `full-decode`: the whole-file decode, measured by its time (the progress's percent,
- * speed and eta); `source`: re-decoding the source where the output failed (no measure).
+ * speed and eta); `source`: re-decoding the source where the output failed (no measure);
+ * `quality`: a Quality gate scoring the verified result with VMAF (the progress's percent).
  */
 export const VerifyProgressSchema = z.object({
-  stage: z.enum(['checks', 'full-decode', 'source']),
+  stage: z.enum(['checks', 'full-decode', 'source', 'quality']),
   done: z.number().int().nullable(),
   total: z.number().int().nullable(),
 });
@@ -386,6 +387,11 @@ export const JobsListInputSchema = z.object({
   awaitingApproval: z.boolean().optional(),
   /** true: only dry runs; false: only real runs. A scope: the counts cover it too. */
   dryRun: z.boolean().optional(),
+  /**
+   * true: only jobs that wrote (or would write) subtitle files alone and kept the video as it is;
+   * false: every job but those.
+   */
+  sidecarsOnly: z.boolean().optional(),
 });
 export const JobsListOutputSchema = z.object({
   jobs: z.array(JobSchema),
@@ -400,12 +406,17 @@ export const JobsListOutputSchema = z.object({
   dependsOnSizeCount: z.number().int(),
   /** Jobs waiting for approval within the list's scope; the `state` filter and paging do not apply. */
   awaitingApprovalCount: z.number().int(),
+  /**
+   * Jobs that wrote subtitle files alone (`done`) or would (`dryRun`: state `dry_run`), within the
+   * list's scope; part of `counts.done` and `counts.dry_run`. The `state` filter and paging do not apply.
+   */
+  sidecarsOnlyCount: z.object({ done: z.number().int(), dryRun: z.number().int() }),
 });
 
 /** `since` omitted: the start of today in the server's time zone. */
 export const JobStatsInputSchema = z.object({ since: z.iso.datetime().optional() });
 export const JobStatsOutputSchema = z.object({
-  /** Replaced files since `since`. */
+  /** Replaced files since `since` (not the jobs that only wrote subtitle files). */
   files: z.number().int(),
   savedBytes: z.number().int(),
   /** Jobs that ended `failed` since `since` (counted from the jobs, not their results). */
@@ -423,10 +434,12 @@ export const JobHistoryDaySchema = z.object({
   date: z.string(),
   /** Before − after of the files replaced that day, never below 0. */
   savedBytes: z.number().int(),
-  /** Files replaced (`done`). */
+  /** Files replaced (`done`, not the jobs that only wrote subtitle files). */
   replaced: z.number().int(),
   /** Files encoded but kept as the original (`kept_original`). */
   kept: z.number().int(),
+  /** Files whose job only wrote subtitle files and kept the video as it is (`done`). */
+  subtitlesWritten: z.number().int(),
   /** Seconds of source video encoded (replaced and kept). */
   seconds: z.number(),
 });
@@ -435,7 +448,10 @@ export const JobHistoryOutputSchema = z.object({
   timeZone: z.string(),
   /** Oldest first; the last is today. */
   days: z.array(JobHistoryDaySchema).length(7),
-  /** Every replaced file ever; `since` is the first result's time (null: none yet). */
+  /**
+   * Every replaced file ever (not the jobs that only wrote subtitle files); `since` is the first
+   * result's time (null: none yet).
+   */
   allTime: z.object({
     savedBytes: z.number().int(),
     files: z.number().int(),

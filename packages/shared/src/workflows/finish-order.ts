@@ -13,8 +13,12 @@ export interface FinishStepFacts {
   finishPhase?: FinishPhase | null | undefined;
 }
 
-/** The size gate and Approval: `else` (No, Rejected) keeps the original. */
-const GATE_TYPES: ReadonlySet<string> = new Set(['core:size-gate', 'core:approval']);
+/** The size gate, the quality gate and Approval: `else` (No, Rejected) keeps the original. */
+const GATE_TYPES: ReadonlySet<string> = new Set([
+  'core:size-gate',
+  'core:quality-gate',
+  'core:approval',
+]);
 const GATE_ELSE_PORT = 'else';
 /** Approval's Waiting: runs while the result waits, so only notify steps follow it. */
 const APPROVAL_TYPE = 'core:approval';

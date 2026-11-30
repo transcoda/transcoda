@@ -29,7 +29,9 @@ jobs:
       # Before the install: every package comes from the npm registry or transcoda/.github's
       # pinned tooling, so an edited lockfile cannot fetch (and run) a package from elsewhere.
       # pnpm check runs it again. It needs nothing installed.
-      - run: node scripts/check-lockfile.ts
+      - uses: transcoda/.github/actions/lockfile@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
+        with:
+          package-locks: docker/corepack/package-lock.json
       - run: pnpm install --frozen-lockfile
       # typecheck + lint + knip + check-deps + check-structure + check-licences + file size + test (`pnpm ci` is reserved by pnpm 12).
       # Licence allow-list: part of pnpm check (scripts/third-party-notices.ts --check).
@@ -58,7 +60,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: transcoda/.github/actions/file-size@690ae52154e1b41a4cbd3b33069f1e590daa011d # v1.1.1
+      - uses: transcoda/.github/actions/file-size@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
         with:
           max-lines: 1200
           allowlist: .github/file-size-allowlist.json

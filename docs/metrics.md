@@ -60,14 +60,14 @@ All sizes are bytes (Grafana's `decbytes` unit shows them in SI units, 1 GB = 1,
 | `transcoda_queue_paused` | gauge |  | 1 while the whole queue is paused, else 0. |
 | `transcoda_jobs` | gauge | `library`, `state`, `lane` | Jobs not finished yet. `state`: `queued`, `probing`, `deciding`, `building`, `encoding`, `verifying`, `replacing`. `lane`: `encode`, `quick`, or empty before a job has one. Only combinations with at least one job are listed. |
 | `transcoda_jobs_paused` | gauge | `library` | Unfinished jobs paused one by one. |
-| `transcoda_jobs_finished` | gauge | `library`, `outcome` | Finished jobs, all time. `outcome`: `done` (replaced), `kept_original`, `nothing_to_do`, `failed`, `cancelled`, `dry_run`, `skipped`, `already_processed`. |
+| `transcoda_jobs_finished` | gauge | `library`, `outcome` | Finished jobs, all time. `outcome`: `done` (replaced), `subtitles_written` (only subtitle files written next to the video, which was kept as it is), `kept_original`, `nothing_to_do`, `failed`, `cancelled`, `dry_run`, `skipped`, `already_processed`. |
 | `transcoda_jobs_failed` | gauge | `library`, `reason` | Jobs whose final state is failed, by failure code (see [Failure codes](#failure-codes)). Sums to the `failed` row of `transcoda_jobs_finished`. Retry failed takes jobs back out, so the count can go down and `delta()` is a net change. Every code is listed for every library, 0 included; `unknown` only when it has jobs. |
 | `transcoda_job_retries` | gauge | `library` | Attempts beyond the first, summed over all jobs. |
-| `transcoda_source_bytes` | gauge | `library` | Size of the originals of replaced files, restored ones left out. |
+| `transcoda_source_bytes` | gauge | `library` | Size of the originals of replaced files, restored ones left out (a job that only wrote subtitle files replaced nothing). |
 | `transcoda_output_bytes` | gauge | `library` | Size of their replacements. |
 | `transcoda_saved_bytes` | gauge | `library` | Source minus output: the space saved. Matches "Saved all time" on the Jobs page. |
 | `transcoda_processed_media_seconds` | gauge | `library` | Duration of the videos encoded, replaced or kept original. |
-| `transcoda_job_duration_seconds` | histogram | `lane`, `outcome` | Start to finish of the jobs finished since the server started. Buckets from 10 seconds to 8 hours. |
+| `transcoda_job_duration_seconds` | histogram | `lane`, `outcome` | Start to finish of the jobs finished since the server started, with the same `outcome` values as `transcoda_jobs_finished`. Buckets from 10 seconds to 8 hours. |
 | `transcoda_job_media_seconds_total` | counter | `lane`, `outcome` | Video duration of the same jobs as `transcoda_job_duration_seconds` (0 for a job never probed), so the two divide into an encode speed. |
 | `transcoda_encoder_busy` | gauge | `encoder` | 1 while the encode slot runs a job. `encoder` is the slot: `encode` with one encoder, a GPU id (`nvidia:0`, `intel:…`) with several. |
 | `transcoda_encoder_busy_seconds_total` | counter | `encoder` | Seconds the encode slot ran a job since the server started. |
@@ -77,6 +77,7 @@ All sizes are bytes (Grafana's `decbytes` unit shows them in SI units, 1 GB = 1,
 | `transcoda_library_files` | gauge | `library` | Files Transcoda has seen in the library. |
 | `transcoda_runs` | gauge | `library`, `source` | Runs (scans) started, all time. `source`: `manual` or `library` (a watched folder or run hours). |
 | `transcoda_scratch_free_bytes` | gauge |  | Free space on the transcode folder; absent when it cannot be read. |
+| `transcoda_plugin_blocklist_updated_timestamp_seconds` | gauge |  | When the plugin blocklist in force was last fetched or confirmed unchanged, as Unix time; absent when none is loaded. Transcoda checks it every hour and keeps the last good list when a check fails, so a value days old means checks keep failing ([plugins](plugins.md)). |
 | `transcoda_client_errors_total` | counter | `kind` | Errors the web UI reported since the server started. `kind`: `error` (uncaught), `rejection` (an unhandled promise rejection), `render` (React could not draw the page), `api` (an API call failed unexpectedly), `csp` (a Content Security Policy violation). Every kind is listed, 0 included. Each report is also a `client_error` line in the server log ([details](dev/server-api.md#web-ui-error-reports)). |
 
 `library` is the library's name. Two libraries with the same name get the first 8 characters of their id added (`Movies (3f2a91c0)`). Renaming a library starts new series under the new name. Deleted libraries are left out.
@@ -120,6 +121,9 @@ sum by (reason) (transcoda_jobs_failed)
 
 # Alert: the queue has been paused for an hour
 min_over_time(transcoda_queue_paused[1h]) == 1
+
+# Alert: the plugin blocklist has not been refreshed for three days
+time() - transcoda_plugin_blocklist_updated_timestamp_seconds > 3 * 86400
 ```
 
 ## Errors in the web UI

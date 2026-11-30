@@ -79,12 +79,12 @@ export function webLink(url: string | null): string | null {
 }
 
 export const CUSTOM_CATALOG_WARNING =
-  'Plugins are code that runs inside Transcoda. Only install from sources you trust. The sandbox stops file writes and new processes, not the network; an unsigned catalog is only as trustworthy as whoever controls its URL.';
+  'Plugins are code that runs inside Transcoda. Only install from sources you trust. The sandbox limits what a plugin can do, but it is not a wall; an unsigned catalog is only as trustworthy as whoever controls its URL.';
 
 /** The design's "Security promise", verbatim; paragraphs are separated by a blank line. */
 export const SECURITY_PROMISE = `Plugins are code that runs inside Transcoda. Treat installing one like installing software on the server. Each plugin runs in its own process under Node's permission model: it can read only its own bundle, cannot write files, start programs, load native code or read other plugins' settings, and it never touches your media or the database — Transcoda does all file work and gives plugins data only. Its memory and the time each call may take are limited, and a plugin that crashes is restarted and, if it keeps crashing, stopped, with its nodes marked in the editor.
 
-This is accident protection, not a wall. A malicious plugin could still use the network freely (Transcoda offers a controlled HTTP client, but cannot block raw sockets: the network is outside Node's permission model) or exhaust memory the heap limit does not count. In the Docker image every plugin process runs as a separate unprivileged user, shared by all plugins, so it cannot signal Transcoda's own process or read \`/config\` (plugins can still signal each other); outside the image, when the container is started with \`--user\`, or with \`TRANSCODA_PLUGIN_ISOLATION=off\`, plugins share Transcoda's user and can do both. The official catalog only lists builds made by our CI from the public source, signed with a key this version of Transcoda knows; the signature and checksum are verified before every start, and a blocklist we publish stops known-bad builds within an hour. Custom catalogs are unsigned unless you pin their key, and show a warning for this reason. Install only what you would run on the server yourself.`;
+This is accident protection, not a wall. A plugin reaches the network only through Transcoda's controlled HTTP client, which connects only to the servers its settings allow: Node's permission model refuses sockets and DNS lookups of its own, so only a flaw in that model would get past it. A malicious plugin could still exhaust memory the heap limit does not count. In the Docker image every plugin process runs as an unprivileged user of its own, so it cannot signal Transcoda's own process or another plugin's, or read \`/config\` (with \`PLUGIN_UID_COUNT=1\` all plugins share one user and can signal each other); outside the image, when the container is started with \`--user\`, or with \`TRANSCODA_PLUGIN_ISOLATION=off\`, plugins share Transcoda's user and can do all three. The official catalog only lists builds made by our CI from the public source, signed with a key this version of Transcoda knows; the signature and checksum are verified before every start, and a blocklist we publish stops known-bad builds within an hour. Custom catalogs are unsigned unless you pin their key, and show a warning for this reason. Install only what you would run on the server yourself.`;
 
 /**
  * The remove confirmation. A removed plugin's nodes read "plugin missing" in the editor (design
@@ -223,9 +223,12 @@ export function updateHosts(
 
 /** Under the hosts: what Transcoda enforces, and the limit the security promise states. */
 export const NETWORK_NOTE =
-  "Transcoda's HTTP client lets this plugin reach only what is listed here. It can't stop a plugin that opens its own connections.";
+  "Transcoda's HTTP client lets this plugin reach only what is listed here, and the sandbox refuses connections the plugin opens on its own.";
 export const NETWORK_NONE = 'Nothing: it makes no network requests through Transcoda';
 export const NETWORK_UNLISTED = 'Not listed: this build predates host lists.';
+/** A catalog entry without a list: built before host lists, or a custom catalog that leaves it out. */
+export const NETWORK_UNLISTED_CATALOG =
+  "Not listed: the catalog doesn't say which hosts this build connects to.";
 
 /** "Test failed 2 min ago: connection refused" (the plugin's own message, never a secret). */
 export function testSentence(

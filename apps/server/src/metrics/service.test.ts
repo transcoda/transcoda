@@ -94,6 +94,7 @@ function service(over: Partial<MetricsServiceDeps> = {}) {
       return 123_000_000_000;
     },
     recorder,
+    blocklistFetchedAt: () => '2026-01-01T00:00:05.000Z',
     ...over,
   });
   return { svc, scratchCalls: () => scratchCalls };
@@ -265,6 +266,16 @@ describe('MetricsService.exposition', () => {
     }).svc.exposition();
     expect(value(text, 'transcoda_scratch_free_bytes')).toBeUndefined();
     expect(parseExposition(text).types.get('transcoda_scratch_free_bytes')).toBe('gauge');
+  });
+
+  it('says when the plugin blocklist in force was fetched, as Unix seconds (#380)', async () => {
+    const name = 'transcoda_plugin_blocklist_updated_timestamp_seconds';
+    expect(value(await service().svc.exposition(), name)).toBe(
+      Date.parse('2026-01-01T00:00:05.000Z') / 1000,
+    );
+    const none = await service({ blocklistFetchedAt: () => null }).svc.exposition();
+    expect(value(none, name)).toBeUndefined();
+    expect(parseExposition(none).types.get(name)).toBe('gauge');
   });
 
   it(`answers from a cache for ${METRICS_CACHE_MS} ms`, async () => {

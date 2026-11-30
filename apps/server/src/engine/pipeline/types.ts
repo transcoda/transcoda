@@ -27,7 +27,7 @@ import { jobProbeOf } from '../media/probe.ts';
 import type { LoudnessMeasurements, RenderInput } from '../model/model.ts';
 import type { ApprovalRoom } from '../queue/approval-room.ts';
 import type { JobControl, SlotFit } from '../queue/scheduler.ts';
-import type { ActionNode, DamagedBranch, GateBranch } from '../walk/walk.ts';
+import type { ActionNode, DamagedBranch, GateBranch, PathStep } from '../walk/walk.ts';
 import type { ApprovalDesk } from './approval.ts';
 import type { PlanNotes } from './plan.ts';
 
@@ -113,8 +113,11 @@ export interface Prepared {
    * is (a replace writes the files next to it, a move or copy copies the original as it is).
    */
   sidecarsOnly: boolean;
-  /** The walk through `pass` as the build left it; a failing gate swaps the tail for its else. */
-  walkPath: WalkStep[];
+  /**
+   * The walk through `pass` as the build left it; a failing gate swaps the tail for its else, and
+   * a plugin finish step with outputs drops the steps behind the outputs it did not take.
+   */
+  walkPath: PathStep[];
   plan: JobPlan;
   /** What `replan` needs besides the probe (kept with a result parked for approval). */
   planNotes: PlanNotes;
@@ -350,6 +353,12 @@ export function logPathFor(
   return join(config.configDir, 'logs', 'jobs', `${job.id}.attempt-${job.attempt}.log`);
 }
 
-export function stepOf(n: WalkStep): WalkStep {
-  return { workflowPath: [...n.workflowPath], nodeId: n.nodeId, port: n.port };
+/** A copy of a walk step; a step behind a plugin finish step's outputs keeps its `when`. */
+export function stepOf(n: WalkStep & Pick<PathStep, 'when'>): PathStep {
+  return {
+    workflowPath: [...n.workflowPath],
+    nodeId: n.nodeId,
+    port: n.port,
+    ...(n.when ? { when: n.when } : {}),
+  };
 }

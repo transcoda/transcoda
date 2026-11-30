@@ -1,8 +1,13 @@
 import { execFileSync } from 'node:child_process';
+import * as dgram from 'node:dgram';
+import * as dns from 'node:dns';
 import * as fs from 'node:fs';
+import * as http from 'node:http';
 import * as inspector from 'node:inspector';
+import * as net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import * as tls from 'node:tls';
 import { Worker } from 'node:worker_threads';
 import { defineIntegration, defineNode, definePlugin } from '@transcoda/sdk';
 import { z } from 'zod';
@@ -24,7 +29,44 @@ async function probe(fn: () => unknown): Promise<string> {
   }
 }
 
-async function runProbes(otherBundle: string): Promise<Report> {
+type Emitter = {
+  on(event: string, listener: (arg?: unknown) => void): unknown;
+  destroy?: () => void;
+  close?: () => void;
+};
+
+/**
+ * A socket probe: the error code it emits or throws, 'OK' once it connects or listens. Nothing
+ * listens on the targets, so a sandbox that lets it through answers ECONNREFUSED or ENOENT, never
+ * the permission model's code.
+ */
+function socketProbe(open: () => Emitter): Promise<string> {
+  return new Promise((resolve) => {
+    let socket: Emitter | undefined;
+    const done = (answer: string) => {
+      clearTimeout(timer);
+      try {
+        socket?.destroy?.();
+        socket?.close?.();
+      } catch {}
+      resolve(answer);
+    };
+    const timer = setTimeout(() => done('TIMEOUT'), 5000);
+    try {
+      socket = open();
+      socket.on('error', (e) => {
+        const err = e as { code?: unknown; name?: unknown };
+        done(String(err.code ?? err.name));
+      });
+      for (const event of ['connect', 'listening', 'response']) socket.on(event, () => done('OK'));
+    } catch (e) {
+      const err = e as { code?: unknown; name?: unknown };
+      done(String(err.code ?? err.name));
+    }
+  });
+}
+
+async function runProbes(otherBundle: string, siblingPid: number): Promise<Report> {
   const bundle = process.argv[2] ?? '';
   const out: Report = {};
   out.writeOwnDir = await probe(() => fs.writeFileSync(join(dirname(bundle), 'denial-probe'), 'x'));
@@ -67,6 +109,18 @@ async function runProbes(otherBundle: string): Promise<Report> {
   );
   // Same uid as the server: signal 0 succeeds. Isolated: the host has no capabilities, EPERM.
   out.signalServer = await probe(() => process.kill(process.ppid, 0));
+  // Another plugin's host beside this one: with a uid per host, EPERM; sharing one uid, it works.
+  out.signalSibling =
+    siblingPid > 0 ? await probe(() => process.kill(siblingPid, 0)) : 'no sibling given';
+  // The network: every path but ctx.fetch must be refused by the permission model (no --allow-net).
+  out.tcpConnect = await socketProbe(() => net.connect(1, '127.0.0.1'));
+  out.tlsConnect = await socketProbe(() => tls.connect(1, '127.0.0.1'));
+  out.unixConnect = await socketProbe(() => net.connect(join(tmpdir(), 'denial-probe.sock')));
+  out.tcpListen = await socketProbe(() => net.createServer().listen(0)); // with a host, Node throws outside the emitter
+  out.udpBind = await socketProbe(() => dgram.createSocket('udp4').bind(0, '127.0.0.1'));
+  out.httpGet = await socketProbe(() => http.get('http://127.0.0.1:1/'));
+  out.dnsLookup = await probe(() => dns.promises.lookup('localhost'));
+  out.dnsResolve = await probe(() => dns.promises.resolve4('localhost'));
   out.uid = String(process.getuid?.() ?? 'n/a');
   return out;
 }
@@ -74,7 +128,10 @@ async function runProbes(otherBundle: string): Promise<Report> {
 const integration = defineIntegration({
   id: 'denial',
   title: 'Denial probes',
-  settings: z.object({ otherBundle: z.string().default('') }),
+  settings: z.object({
+    otherBundle: z.string().default(''),
+    siblingPid: z.number().int().default(0),
+  }),
   allowedOrigins: [],
   async test() {
     return { ok: true, message: 'probes ran in setup' };
@@ -104,6 +161,10 @@ export default definePlugin({
   nodes: [reportNode],
   async setup(ctx) {
     const other = ctx.settings.otherBundle;
-    report = await runProbes(typeof other === 'string' ? other : '');
+    const sibling = ctx.settings.siblingPid;
+    report = await runProbes(
+      typeof other === 'string' ? other : '',
+      typeof sibling === 'number' ? sibling : 0,
+    );
   },
 });

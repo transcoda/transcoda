@@ -6,7 +6,7 @@
    - A value (a named colour, a type or spacing step that is not in tokens.css): variables.css.
      tokens.css is a vendored copy of the design handoff; never edit it.
    - Element defaults and the bare utility classes (.mono, .muted, .sr-only, .icon): base.css.
-   - A shared component: its own file (buttons, forms, menus, dialogs, toasts, chips, disclosure,
+   - A shared component: its own file (logo, buttons, forms, menus, dialogs, toasts, chips, disclosure,
      conventions for headings, page headers and row links). Page-level layout: page.css.
    - A page or panel: that page's file (shell, settings, workflows, jobs, job-page, libraries,
      library-page, plugins, recycle...). The editor's files start with editor- (plus canvas.css,
@@ -22,6 +22,7 @@
 @import "./tokens.css";
 @import "./variables.css";
 @import "./base.css";
+@import "./logo.css";
 @import "./buttons.css";
 @import "./forms.css";
 @import "./inspector-fields.css";

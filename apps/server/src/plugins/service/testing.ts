@@ -15,6 +15,7 @@ import { createTestApp, type TestApp } from '../../app/testing/app.ts';
 import type { createCoreRegistry } from '../../nodes/registry.ts';
 import type { PluginIsolation } from '../../platform/config.ts';
 import type { SigningKey } from '../../platform/signing-keys.ts';
+import type { DiscoveryDeps } from '../discovery/discovery.ts';
 import { checkPluginBundle } from '../runtime/check-plugin.ts';
 import { type FixtureName, fixturePluginPath, hostPath } from '../testing/build.ts';
 import { signText } from '../testing/sign.ts';
@@ -33,6 +34,8 @@ interface Served {
   sha256?: string;
   /** The index's network list (default: the manifest's; null: the entry has none). */
   indexNetwork?: PluginManifest['network'] | null;
+  /** The index's discovery (default: the manifest's; null: the entry has none). */
+  indexDiscovery?: PluginManifest['discovery'] | null;
 }
 
 export const served = new Map<string, Served>();
@@ -102,6 +105,9 @@ export function index(): string {
         ...((v.indexNetwork === undefined ? v.manifest.network : v.indexNetwork) != null
           ? { network: v.indexNetwork ?? v.manifest.network }
           : {}),
+        ...((v.indexDiscovery === undefined ? v.manifest.discovery : v.indexDiscovery) != null
+          ? { discovery: v.indexDiscovery ?? v.manifest.discovery }
+          : {}),
       })),
     })),
   });
@@ -124,6 +130,7 @@ export async function manifestOf(fixture: FixtureName): Promise<PluginManifest> 
     triggers: r.triggers,
     hooks: r.hooks,
     network: r.network,
+    ...(r.discovery !== undefined ? { discovery: r.discovery } : {}),
   };
   manifests.set(fixture, m);
   return m;
@@ -142,6 +149,7 @@ export async function serve(
     indexSdk?: string;
     sha256?: string;
     indexNetwork?: PluginManifest['network'] | null;
+    indexDiscovery?: PluginManifest['discovery'] | null;
   } = {},
 ): Promise<Served> {
   const m = await manifestOf(fixture);
@@ -160,6 +168,7 @@ export async function serve(
     ...(opts.indexSdk ? { indexSdk: opts.indexSdk } : {}),
     ...(opts.sha256 ? { sha256: opts.sha256 } : {}),
     ...(opts.indexNetwork !== undefined ? { indexNetwork: opts.indexNetwork } : {}),
+    ...(opts.indexDiscovery !== undefined ? { indexDiscovery: opts.indexDiscovery } : {}),
   };
   served.set(key(m.name, version), entry);
   return entry;
@@ -183,6 +192,8 @@ function matchingIdentity(iso: PluginIsolation): NonNullable<PluginServiceDeps['
     capPrm: '0000000000000000',
     capAmb: '0000000000000000',
     noNewPrivs: 1,
+    nice: 10,
+    oomScoreAdj: 1000,
   });
 }
 
@@ -195,6 +206,7 @@ export function setup(
       devPlugins?: string[];
       identityOf?: PluginServiceDeps['identityOf'];
       fetchAddresses?: PluginServiceDeps['fetchAddresses'];
+      discovery?: DiscoveryDeps;
     };
     isolation?: PluginIsolation | null;
     /** Keys the official catalog is verified with (default: unsigned). */

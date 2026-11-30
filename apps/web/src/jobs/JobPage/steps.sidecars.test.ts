@@ -21,6 +21,8 @@ const decision = (
   untaken: false,
   waited: false,
   branch: null,
+  took: null,
+  skippedBy: null,
   ...over,
 });
 

@@ -38,6 +38,8 @@ const OPTION_LABELS: Record<string, string> = {
   auto: 'Auto',
   always: 'Always',
   fixed: 'Fixed',
+  sampled: 'Sampled',
+  full: 'Every frame',
 };
 
 /**

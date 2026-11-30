@@ -4,6 +4,7 @@ import {
   NETWORK_NONE,
   NETWORK_NOTE,
   NETWORK_UNLISTED,
+  NETWORK_UNLISTED_CATALOG,
   type NetworkEntry,
   networkEntryText,
 } from './plugin-text.ts';
@@ -17,12 +18,15 @@ export function NetworkHosts({
   network,
   added = [],
   level = 3,
+  from = 'build',
 }: {
-  /** Null: the build predates the list. */
+  /** Null: no list (a build from before host lists, or a catalog entry that leaves it out). */
   network: readonly NetworkEntry[] | null;
   added?: readonly NetworkEntry[];
   /** The heading's level: 3 in a dialog, 4 under a plugin row's name. */
   level?: 3 | 4;
+  /** Where the list comes from: an installed build's manifest, or a catalog entry (dialogs). */
+  from?: 'build' | 'catalog';
 }) {
   const id = useId();
   const Heading = level === 4 ? 'h4' : 'h3';
@@ -33,7 +37,9 @@ export function NetworkHosts({
         Connects to
       </Heading>
       {network === null ? (
-        <p className="plugin-network-unlisted">{NETWORK_UNLISTED}</p>
+        <p className="plugin-network-unlisted">
+          {from === 'catalog' ? NETWORK_UNLISTED_CATALOG : NETWORK_UNLISTED}
+        </p>
       ) : (
         <>
           <ul aria-labelledby={id} className="plugin-network-list">

@@ -1,5 +1,5 @@
 import { ORPCError } from '@orpc/client';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { Library, LibraryStatsOutput } from '@transcoda/contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Route } from 'wouter';
@@ -103,7 +103,8 @@ describe('LibraryStatsPage', () => {
     open();
     expect(await screen.findByRole('heading', { level: 1, name: 'Statistics' })).toBeTruthy();
     expect(mocks.libraries.stats).toHaveBeenCalledWith({ id: 'l1' });
-    const totals = screen.getByRole('list', { name: 'Totals' });
+    // The heading comes with the library; the statistics may land a render later.
+    const totals = await screen.findByRole('list', { name: 'Totals' });
     expect(within(totals).getByText('50.0 GB')).toBeTruthy();
     expect(within(totals).getByText('4.20 GB')).toBeTruthy();
     expect(within(totals).getByText('by replacing 3 files')).toBeTruthy();
@@ -118,14 +119,15 @@ describe('LibraryStatsPage', () => {
     expect(rowOf('Video HDR', 'SDR')).toBeTruthy();
     // The estimate has its own section, under the totals.
     expect(screen.getByRole('heading', { level: 2, name: 'Likely savings' })).toBeTruthy();
-    expect(mocks.libraries.savings).toHaveBeenCalledWith({ id: 'l1' });
+    // The section asks for its estimate in an effect, which React runs after the render that
+    // showed it: wait for the call rather than expect it the moment the heading is there.
+    await waitFor(() => expect(mocks.libraries.savings).toHaveBeenCalledWith({ id: 'l1' }));
   });
 
   it('names languages, untagged tracks and files without a track', async () => {
     open();
-    await screen.findByRole('heading', { level: 1, name: 'Statistics' });
     const audio = [
-      screen.getByRole('table', { name: 'Audio Language' }),
+      await screen.findByRole('table', { name: 'Audio Language' }),
       screen.getByRole('table', { name: 'Subtitles Language' }),
     ];
     expect(

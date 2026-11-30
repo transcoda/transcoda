@@ -15,6 +15,7 @@ import { fileMatches, hasStream, videoIs } from './conditions.ts';
 import { embedSidecarSubtitles } from './embed-subtitles.ts';
 import { extractSubtitles } from './extract-subtitles.ts';
 import { moveCopy, notifyWebhook, render, replaceOriginal, sizeGate } from './finish.ts';
+import { qualityGate } from './quality-gate.ts';
 import { removeDuplicateAudio } from './remove-duplicate-audio.ts';
 import { runSubworkflow, subworkflowEnd, subworkflowStart } from './subworkflow.ts';
 import { inputLibrary, inputManual, inputWebhook } from './triggers.ts';
@@ -43,6 +44,7 @@ export const coreNodes: AnyNodeDefinition[] = [
   extractSubtitles,
   render,
   sizeGate,
+  qualityGate,
   approval,
   replaceOriginal,
   moveCopy,

@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { buildCatalog } from '../../hooks/use-catalog.ts';
 import { catalogFixture as catalog, nodesFixture } from '../../testing/fixtures/catalog.ts';
 import { chainMainReplace, otterFinchSub } from '../../testing/fixtures/graphs.ts';
+import { RESCAN, TELL } from '../../testing/fixtures/plugin-outputs.ts';
+import { filterHint } from '../ui/NodeSearch.tsx';
 import {
   checkConnection,
   compatibleTargets,
@@ -59,7 +61,7 @@ const WRITE_AND_LATER = [
 ];
 const NON_WRITING = ['core:notify-webhook', 'example:library', 'example:media'];
 /** After a gate's Yes: the same phase (another gate, Approval) as well as the later ones (#279). */
-const GATE_AND_LATER = ['core:size-gate', 'core:approval', ...WRITE_AND_LATER];
+const GATE_AND_LATER = ['core:size-gate', 'core:quality-gate', 'core:approval', ...WRITE_AND_LATER];
 
 describe('connection rules', () => {
   it('checkConnection accepts a free matching input and names the refusal otherwise', () => {
@@ -195,6 +197,32 @@ describe('connection rules', () => {
     });
   });
 
+  it('after either output of a plugin finish step with outputs: its phase and later, named by the output (SDK 1.6.0)', () => {
+    const withOutputs = buildCatalog([...phased.nodes, RESCAN, TELL]);
+    for (const [port, label] of [
+      ['listed', 'Listed'],
+      ['missing', 'Not listed'],
+    ] as const) {
+      const rule = nextNodeRule(single(RESCAN.type), 'src', port, withOutputs);
+      expect(rule).toEqual({
+        kind: 'finish-after',
+        minRank: 3,
+        noWrite: false,
+        afterTitle: 'Rescan library',
+        afterOutput: label,
+      });
+      const listed = compatibleTargets(withOutputs, 'file', 'workflow', rule).map((n) => n.type);
+      expect(listed.sort()).toEqual([...NON_WRITING, RESCAN.type, TELL.type].sort());
+      expect(filterHint('file', undefined, rule)).toBe(
+        `After Rescan library's ${label}, only finish steps that run at this point or later are listed`,
+      );
+    }
+    expect(freeOutputs(single(RESCAN.type), 'src', withOutputs).map((p) => p.id)).toEqual([
+      'listed',
+      'missing',
+    ]);
+  });
+
   it("after the size gate's No a finish node with no declared phase is not offered", () => {
     const loose = buildCatalog([...phased.nodes, pluginFinish('example:loose', 'Loose')]);
     const rule = nextNodeRule(single('core:size-gate'), 'src', 'else', loose);
@@ -217,7 +245,13 @@ describe('connection rules', () => {
     expect(rule).toMatchObject({ kind: 'finish-after', minRank: -1, noWrite: false });
     const listed = compatibleTargets(loose, 'file', 'workflow', rule).map((n) => n.type);
     expect(listed.sort()).toEqual(
-      ['core:approval', 'core:size-gate', ...WRITE_AND_LATER, 'example:loose'].sort(),
+      [
+        'core:approval',
+        'core:quality-gate',
+        'core:size-gate',
+        ...WRITE_AND_LATER,
+        'example:loose',
+      ].sort(),
     );
     // ... and a phase-less finish node may follow any finish node.
     const after = nextNodeRule(single('core:notify-webhook'), 'src', 'file', loose);
@@ -380,7 +414,7 @@ describe('connection rules', () => {
         afterOutput: 'Done',
       });
       expect(listed(graph(true), 'r', 'done')).toEqual(
-        ['core:approval', 'core:size-gate', ...WRITE_AND_LATER].sort(),
+        ['core:approval', 'core:quality-gate', 'core:size-gate', ...WRITE_AND_LATER].sort(),
       );
       // After Check source's OK anything goes, except a damagedOnly node.
       expect(listed(graph(true), 'cs', 'ok')).not.toContain('example:replace-damaged');

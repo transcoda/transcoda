@@ -7,7 +7,7 @@ import { asSession, HOST, login, ORIGIN, type Session } from '../../app/testing/
 import type { Database } from '../../db/open.ts';
 import { parseErrorWebhookUrl } from '../../platform/error-webhook.ts';
 import type { Logger } from '../../platform/logger.ts';
-import { type FakeTracker, fakeTracker } from './testing.ts';
+import { type FakeTracker, fakeTracker, settledYet, watchPosts } from './testing.ts';
 import type { ErrorWebhookPayload } from './webhook.ts';
 
 let t: TestApp;
@@ -15,6 +15,7 @@ let s: Session;
 let endpoint: FakeTracker | null = null;
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await t.close();
   await endpoint?.close();
   endpoint = null;
@@ -104,20 +105,26 @@ describe('the error webhook', () => {
     const { db } = t;
     await t.close();
     await setup(true, db);
+    const posts = watchPosts(() => endpoint);
     expect(
       (await post([event({ name: 'RangeError', stack: ['at f (/assets/index-Q7m-2pLc.js:2:9)'] })]))
         .status,
     ).toBe(204);
-    await new Promise((r) => setTimeout(r, 100));
+    // A post starts before the route answers, so none started means none is coming.
+    expect(posts()).toEqual([]);
     expect(endpoint?.received).toHaveLength(2);
   });
 
   it('answers at once even when the webhook hangs', async () => {
     await setup(true);
     if (endpoint) endpoint.answer = 'hang';
-    const started = Date.now();
+    const posts = watchPosts(() => endpoint);
     expect((await post([event()])).status).toBe(204);
-    expect(Date.now() - started).toBeLessThan(1_000);
+    // The route answered while its post still waits on the webhook, which never answers. Not
+    // timed: a slow machine must not fail this.
+    const [sent] = posts();
+    expect(sent).toBeDefined();
+    if (sent) expect(await settledYet(sent)).toBe(false);
     await vi.waitFor(() => expect(endpoint?.received).toHaveLength(1));
   });
 });

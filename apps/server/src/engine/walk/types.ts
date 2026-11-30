@@ -1,16 +1,25 @@
 // The walk's results: the path a file takes, the side branches the pipeline may run (a gate's
 // else, Approval's Waiting, Render's Damaged) and what the build collected.
 import type { BuildModel, DataValue } from '@transcoda/sdk';
-import type { WorkflowGraph } from '@transcoda/shared';
+import type { BranchGuard, WorkflowGraph } from '@transcoda/shared';
 import type { EngineFinishAction } from '../../nodes/core/approval.ts';
 import type { AutoPick } from '../model/model.ts';
 
-/** One node on the file's path and the file output it left by (null: it never left). */
+/**
+ * One node on the file's path and the file output it left by (null: it never left, or a plugin
+ * finish step with outputs that has not picked one yet).
+ */
 export interface PathStep {
   /** Run-node ids from the top-level graph down to the node's graph; [] at top level. */
   workflowPath: string[];
   nodeId: string;
   port: string | null;
+  /**
+   * A finish step behind a plugin finish step's outputs: the outputs that must be taken for it to
+   * run (`BranchGuard`). Absent: it runs whatever such a step picks. Engine-only: the API's walk
+   * steps leave it out.
+   */
+  when?: BranchGuard | undefined;
 }
 
 export interface NodeRef extends PathStep {

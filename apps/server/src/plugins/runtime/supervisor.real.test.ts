@@ -126,6 +126,18 @@ describe('PluginSupervisor with the real host', () => {
     });
   });
 
+  it('a bundle whose integration asks for other hosts than its manifest lists is stopped', async () => {
+    const { supervisor } = make();
+    const r = await supervisor.add(runtime('twolists', [], 'twolists'));
+    expect(r).toEqual({
+      error: {
+        kind: 'bad-manifest',
+        message: "the bundle's integration asks for other hosts than its manifest lists",
+      },
+    });
+    expect(supervisor.status('twolists')).toMatchObject({ state: 'stopped' });
+  });
+
   it('a plugin that starts, then crashes on a timer, is restarted then stopped', async () => {
     const { supervisor } = make();
     await supervisor.add(runtime('crash', [], 'crash', { mode: 'timer' }));

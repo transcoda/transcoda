@@ -11,7 +11,7 @@ import type { Exec } from '../capabilities/ffmpeg.ts';
 import { GpuLoadSampler } from '../capabilities/gpu-load.ts';
 import { IntelLoadReader } from '../capabilities/intel-load.ts';
 import type { Database } from '../db/open.ts';
-import { findJob, findJobProbe } from '../db/repos/jobs/jobs.ts';
+import { findJob, findJobProbe, isSidecarsOnlyResult } from '../db/repos/jobs/jobs.ts';
 import { listLibraries } from '../db/repos/libraries.ts';
 import { countUsers } from '../db/repos/users.ts';
 import { nodeSpawner, type ProcessSpawner } from '../engine/encode/process.ts';
@@ -23,6 +23,7 @@ import { createCoreRegistry, NodeRegistry, type RegisteredNode } from '../nodes/
 import type { Config } from '../platform/config.ts';
 import { type FsOps, nodeFsOps } from '../platform/fs-ops.ts';
 import type { Logger } from '../platform/logger.ts';
+import { type DiscoveryDeps, PluginDiscoveryService } from '../plugins/discovery/discovery.ts';
 import { PluginHooksRunner } from '../plugins/runtime/hooks.ts';
 import { loadLimits } from '../plugins/runtime/limits.ts';
 import { PluginRestartGate } from '../plugins/runtime/restart-gate.ts';
@@ -64,6 +65,8 @@ export interface AppDepsInput {
   identityOf?: PluginServiceDeps['identityOf'];
   /** Fetch-proxy resolver and address classifier (tests; default: the system resolver, real ranges). */
   fetchAddresses?: PluginServiceDeps['fetchAddresses'];
+  /** Auto-discover's network access (tests; default the server's interfaces, DNS, HTTP and UDP). */
+  discoveryDeps?: DiscoveryDeps;
   /** Names of the TRANSCODA_* variables set at start (default: read from `process.env`, names only). */
   envSet?: ReadonlySet<string>;
   /**
@@ -163,6 +166,7 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
         startedAt: job.startedAt,
         finishedAt: job.finishedAt,
         ...(typeof media === 'number' ? { mediaSeconds: media } : {}),
+        ...(job.state === 'done' && isSidecarsOnlyResult(db, id) ? { sidecarsOnly: true } : {}),
       };
     },
     slots: () => engine.scheduler.status().encodeSlots,
@@ -179,6 +183,7 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
       return bavail * bsize;
     },
     recorder,
+    blocklistFetchedAt: () => plugins.blocklist.status().fetchedAt,
   });
   return {
     config,
@@ -223,6 +228,12 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
       log: input.log,
     }),
     plugins,
+    discovery: new PluginDiscoveryService({
+      plugin: (name) => plugins.get(name),
+      log: input.log,
+      now: () => now().getTime(),
+      run: input.discoveryDeps,
+    }),
     settings: {
       db,
       config,

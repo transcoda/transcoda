@@ -139,6 +139,12 @@ export const METRICS = [
     labels: [],
   },
   {
+    name: 'transcoda_plugin_blocklist_updated_timestamp_seconds',
+    type: 'gauge',
+    help: 'When the plugin blocklist in force was last fetched or confirmed, as Unix time; absent when none is loaded.',
+    labels: [],
+  },
+  {
     name: 'transcoda_client_errors_total',
     type: 'counter',
     help: 'Errors the web UI reported since the server started, by kind.',

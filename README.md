@@ -17,7 +17,7 @@
   <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue"></a>
 </p>
 
-![The workflow editor with the Keep my languages example: a note explains the workflow, and a Shared values card feeds the language list to three nodes](docs/images/editor.png)
+![The workflow editor with the Save space example: its Start here note explains the workflow, above Library input, Already HEVC?, Encode video and Encode audio](docs/images/editor.png)
 
 ## Why Transcoda
 
@@ -29,7 +29,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 
 - **Workflows you can see.** Drag nodes onto a canvas and wire them up: conditions ("is it HEVC?", "has a German audio track?", "already been through this workflow?"), actions (encode, keep languages, set default tracks, reorder, remux) and finish steps. Notes on the canvas explain what a workflow does, and shared values let one list of languages feed every node that needs it.
 - **Try before anything changes.** A dry run on one file encodes it for real, verifies it and measures the saving, but writes nothing to your library. Play or download the result from the job page. When a file went the wrong way, open its job in the editor: the file stays pinned, so you change the workflow and dry run that same file again. When it looks right, activate that version of the workflow; saving never changes what runs.
-- **Safe by default.** Every file is rewritten at most once. The result is checked (duration, streams, a decode test) before it replaces the original, the original goes to a recycle folder, and a crash halfway through never leaves a broken file behind. Add an Approval step and nothing is replaced until you approve the result on the job page.
+- **Safe by default.** Every file is rewritten at most once. The result is checked (duration, streams, a decode test) before it replaces the original, a Quality gate can keep the original when the result scores too low on VMAF, the original goes to a recycle folder, and a crash halfway through never leaves a broken file behind. Add an Approval step and nothing is replaced until you approve the result on the job page.
 - **Uses your GPU.** NVIDIA (NVENC) and Intel (Quick Sync) encoders are detected and used automatically, with a software fallback if a hardware encode fails. AMD GPUs can encode through VA-API when you choose a VA-API encoder in Encode video; that path is new and not yet checked on real AMD hardware, so `auto` does not pick it.
 - **Smaller pictures, cleaned up.** Encode video can scale 4K down to 1080p (never up), deinterlace interlaced video and crop black bars, found on its own or set by hand ([details](docs/encode-video.md)).
 - **Watch it work.** The Jobs page shows what's running, how much space you've saved each day and how busy the encoder is. Each job draws the path the file took through the workflow, and you can step through it node by node to see what each one got, decided and passed on.
@@ -43,7 +43,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 | --- | --- | --- | --- | --- |
 | Visual workflow editor | ✅ | ✅ | ➖ ordered plugin list | ✅ |
 | Dry run on one file: plan, result to play, nothing replaced | ✅ | ➖ "Require review" step | ❌ | ❌ |
-| Result checked before it replaces the original | ✅ always: duration, streams, decode test | ➖ steps you add | ➖ quality audit only | ➖ steps you add |
+| Result checked before it replaces the original | ✅ always: duration, streams, decode test · VMAF quality gate | ➖ steps you add | ➖ quality audit only | ➖ steps you add |
 | Original kept in a recycle folder, restore in one click | ✅ | ❌ | ➖ copy via plugin | ➖ keep-original option |
 | Approve each result before it's replaced | ✅ | ✅ | ❌ | ➖ via review folder |
 | Keep or remove tracks by language, set defaults | ✅ | ✅ | ➖ no default flag | ✅ |
@@ -79,10 +79,14 @@ More in [`examples/workflows`](examples/workflows).
 
 | | |
 | --- | --- |
-| ![Jobs page: space saved, files done and video processed this week, the encoder card, and the replaced files](docs/images/jobs.png) | ![A dry run on one file: what it would do, the size before and after, and which audio tracks it keeps and drops](docs/images/dry-run.png) |
-| **Jobs**: progress, savings per day and encoder load. | **Dry run**: see the plan and the result before anything changes. |
-| ![A finished job: why it kept the original, and the file before and after](docs/images/job.png) | ![The Plugins page with the official catalog](docs/images/plugins.png) |
-| **Job detail**: the path each file took. | **Plugins**: signed, sandboxed integrations. |
+| ![Jobs page: a week of space saved, files done and video processed, then the latest jobs: one waiting for approval, a test-encode dry run, a 4K movie replaced (10.5 GB to 4.47 GB), a file that could not be read](docs/images/jobs.png) | ![A replaced 4K movie: 10.5 GB to 4.47 GB (-57%), and before and after per track: H.264 to HEVC, audio and subtitles kept](docs/images/job.png) |
+| **Jobs**: what was saved this week, and every job's outcome. | **Job**: the result, and before and after per track. |
+| ![The path a job took through its workflow, on the graph, stopped at Encode video with the tracks it got, its settings and its decision](docs/images/job-path.png) | ![A test-encode dry run on a movie: it would replace 6.62 GB with 2.71 GB (-59%), with the audio tracks it keeps](docs/images/dry-run.png) |
+| **Path taken**: step through the graph and see why. | **Dry run**: encode and measure for real, change nothing. |
+| ![A result waiting for approval: 12.1 GB to 5.31 GB, with Approve and Reject, and before and after per track](docs/images/approval.png) | ![A movie library's statistics: 45 files, 83.8 GB saved, and a likely saving of 43.3 to 54.8 GB if Save space ran on the rest](docs/images/library-stats.png) |
+| **Approval**: a person says yes before the original goes. | **Statistics**: what a library holds, and what it would still save. |
+| ![The Plugins page with the official catalog: Bazarr, Radarr, Seerr and Sonarr](docs/images/plugins.png) | |
+| **Plugins**: signed, sandboxed integrations. | |
 
 ## Install
 
@@ -162,7 +166,7 @@ The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server 
 - [Metrics for Prometheus, Grafana and Home Assistant](docs/metrics.md)
 - [Releases and versioning](docs/releasing.md) · [Changelog](CHANGELOG.md)
 - [How Transcoda compares with Tdarr, Unmanic and FileFlows](docs/comparison.md)
-- [Developer docs](docs/dev/)
+- [Developer docs](docs/dev/README.md)
 
 ## Contributing
 

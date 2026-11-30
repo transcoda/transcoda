@@ -282,8 +282,41 @@ describe('walk', () => {
       });
 
       it('a plugin build hook that leaves the input files alone passes', async () => {
-        const { deps } = pluginBuild((m) => ({ ...m, globalArgs: [...m.globalArgs, '-x'] }));
-        expect(await walk(deps, input(buildGraph))).toMatchObject({ kind: 'built' });
+        const { deps } = pluginBuild((m) => ({
+          ...m,
+          container: 'mp4',
+          streams: m.streams.map((s) => ({ ...s, title: 'Renamed' })),
+        }));
+        const result = await walk(deps, input(buildGraph));
+        if (result.kind !== 'built') throw new Error(JSON.stringify(result));
+        expect(result.model.container).toBe('mp4');
+        expect(result.model.streams.every((s) => s.title === 'Renamed')).toBe(true);
+      });
+
+      it("a plugin build hook cannot change ffmpeg's global or input options", async () => {
+        const ARGS = "plugin build hooks cannot change ffmpeg's global or input options";
+        for (const edit of [
+          (m: BuildModel) => ({ ...m, globalArgs: [...m.globalArgs, '-benchmark'] }),
+          (m: BuildModel) => ({ ...m, inputArgs: [...m.inputArgs, '-threads', '2'] }),
+        ]) {
+          const { deps, trace } = pluginBuild(edit);
+          expect(await walk(deps, input(buildGraph))).toMatchObject({
+            kind: 'failed',
+            nodeId: 'pa',
+            reason: ARGS,
+            retryable: false,
+          });
+          expect(trace.at(-1)).toMatchObject({ nodeId: 'pa', reason: `failed: ${ARGS}` });
+        }
+      });
+
+      it('a plugin build hook cannot add a model field of its own', async () => {
+        const { deps } = pluginBuild((m) => ({ ...m, extra: ['-benchmark'] }) as BuildModel);
+        expect(await walk(deps, input(buildGraph))).toMatchObject({
+          kind: 'failed',
+          nodeId: 'pa',
+          reason: 'plugin build hooks can change only the container, the targets and the streams',
+        });
       });
 
       it('a plugin build hook may edit a stream that comes from an extra input', async () => {

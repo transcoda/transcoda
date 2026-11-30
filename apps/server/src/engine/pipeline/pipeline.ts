@@ -27,12 +27,14 @@ import type { ExecuteOutcome, JobControl, JobExecutor, SlotFit } from '../queue/
 import { actionNode } from '../walk/walk.ts';
 import { awaitApproval } from './approval.ts';
 import { preparedFromParked, readParkedJob } from './approval-resume.ts';
-import { takeElse } from './branches.ts';
+import { BranchRun } from './branch-outputs.ts';
+import { takeElse, takeQualityElse } from './branches.ts';
 import { PipelineCore } from './core.ts';
 import { coverFailure, coverTimeoutMs, encode } from './encode.ts';
 import { measureLoudness } from './loudness.ts';
 import { moveCopy, recycleSidecarsAfterReplace, replace } from './output.ts';
 import { runPrepare } from './prepare.ts';
+import { decideQualityGate } from './quality-gate.ts';
 import {
   dropBeforeReplace,
   extractedBytes,
@@ -66,6 +68,7 @@ import {
   type Prepared,
   renderInputOf,
   resultOf,
+  retryable,
   SETTLED,
   Stop,
   savingPercent,
@@ -442,8 +445,10 @@ export class Pipeline implements JobExecutor {
     const wrote = () => p.written !== null;
     /** The highest finish phase a plugin step already ran in (-1: none). */
     let lastPluginRank = -1;
+    /** The outputs the plugin steps with outputs took; a step behind another one is passed over. */
+    const branches = new BranchRun();
     for (const [actionIndex, action] of p.actions.entries()) {
-      if (actionIndex < from) continue;
+      if (actionIndex < from || !branches.runs(action)) continue;
       if (wrote() && ctl.signal.aborted && ctl.stopReason() === 'shutdown') {
         problems.push(stoppedBefore(ctl));
         break;
@@ -506,6 +511,20 @@ export class Pipeline implements JobExecutor {
             problem(`size gate after a write: ${why}`);
           } else if (gate) {
             traceGatePass(this.core, job, ctl, gate, saving, action.minSavingPercent);
+          }
+        } else if (action.kind === 'quality-gate') {
+          if (wrote()) {
+            // Validation (FINISH_ORDER) puts a gate before the write; checked again here.
+            problem('quality gate after a write: the result was already written');
+            continue;
+          }
+          const gate = p.gates.find((g) => g.actionIndex === actionIndex);
+          const d = await decideQualityGate(this.core, job, ctl, p, action, gate);
+          if (d.kind === 'fail') {
+            failure = d.retry ? retryable('verify', d.why) : final('verify', d.why);
+          } else if (d.kind === 'else') {
+            const extra = await takeQualityElse(this.core, job, ctl, p, gate, d.why, afterBytes);
+            return this.core.keepOriginal(job, ctl, p, d.why, extra, afterBytes);
           }
         } else if (action.kind === 'approval') {
           if (wrote()) {
@@ -586,16 +605,19 @@ export class Pipeline implements JobExecutor {
             problem(
               `${action.description}: skipped, its phase ${action.phase} is earlier than a phase that already ran`,
             );
+            branches.took(this.core, job, ctl, p, action, null);
           } else if (!wrote()) {
             // Unreachable: prepare ends such jobs kept_original, and validation orders them after
             // the write.
             return fail(final('internal', 'plugin finish step before a write'));
           } else {
             lastPluginRank = finishPhaseRank(action.phase);
-            if (!(await pluginStep(this.core, job, ctl, p, action, state))) {
+            const answer = await pluginStep(this.core, job, ctl, p, action, state);
+            if (!answer) {
               problems.push(stoppedBefore(ctl));
               break;
             }
+            branches.took(this.core, job, ctl, p, action, answer.port);
           }
         }
       } catch (err) {
@@ -619,8 +641,8 @@ export class Pipeline implements JobExecutor {
 
   /**
    * Ends a test-encode dry run after verify and measuring: the size gates before the first write
-   * decide on the measured size (the first failing one keeps the original, with its own numbers);
-   * the first replace or move-copy (or the end of the list) means it would replace. No step that
+   * decide on the measured size, the quality gates on the output's score (the first failing one
+   * keeps the original, with its own numbers); the first replace or move-copy (or the end of the list) means it would replace. No step that
    * writes, notifies or calls a plugin runs.
    */
   private async endTestEncode(
@@ -633,6 +655,17 @@ export class Pipeline implements JobExecutor {
     let tracks: string | null = null;
     for (const [actionIndex, action] of p.actions.entries()) {
       if (action.kind === 'replace' || action.kind === 'move-copy') break;
+      if (action.kind === 'quality-gate') {
+        // Scored on the test encode's own output, as a real run would score its result.
+        const gate = p.gates.find((g) => g.actionIndex === actionIndex);
+        const d = await decideQualityGate(this.core, job, ctl, p, action, gate);
+        if (d.kind === 'fail')
+          return fail(d.retry ? retryable('verify', d.why) : final('verify', d.why));
+        if (d.kind === 'else') {
+          return this.concludeTestEncode(job, ctl, p, 'kept_original', d.why, afterBytes);
+        }
+        continue;
+      }
       if (action.kind !== 'size-gate') continue;
       const saving = savingPercent(p.fp.sizeBytes, afterBytes);
       const min = action.minSavingPercent;

@@ -2,7 +2,7 @@ import { basename } from 'node:path';
 import type { FileSort } from '@transcoda/contract';
 import { type JsonValue, parseFileName, type StoredJobMedia } from '@transcoda/shared';
 import type { Database } from '../open.ts';
-import { type JobListRow, listJobListRows, parseMedia } from './jobs/jobs.ts';
+import { type JobListRow, listJobListRows, parseMedia, SIDECARS_ONLY_SQL } from './jobs/jobs.ts';
 import { findLibrary } from './libraries.ts';
 
 export const LIBRARY_FILES_MAX = 200;
@@ -217,6 +217,8 @@ const LISTED_SQL = `base AS (
     lt.latest_id, lt.media_id, lt.media, lj.state AS latest_state,
     COALESCE(lj.finished_at, lj.queued_at) AS last_run, r.before_bytes, r.after_bytes,
     r.source_damaged,
+    -- A job that only wrote subtitle files kept the video: not a replace (#366).
+    CASE WHEN lj.state = 'done' THEN ${SIDECARS_ONLY_SQL('r')} ELSE 0 END AS sidecars_only,
     -- A corrupt media cell reads as none rather than failing the whole list.
     CASE WHEN json_valid(lt.media) THEN lt.media END AS media_json,
     ${replacedSql('lt.latest_id')} AS replaced,
@@ -554,7 +556,7 @@ export function parseShowKey(key: string): ShowRef | null {
 const TAGGED_SQL = `tagged AS (
   SELECT l.*,
     CASE
-      WHEN latest_state = 'done' AND NOT EXISTS
+      WHEN latest_state = 'done' AND NOT sidecars_only AND NOT EXISTS
         (SELECT 1 FROM restores x WHERE x.job_id = l.latest_id AND x.undone_at IS NULL) THEN 'replaced'
       WHEN latest_state = 'kept_original' THEN 'kept'
       WHEN latest_state = 'failed' THEN 'failed'
