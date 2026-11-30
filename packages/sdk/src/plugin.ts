@@ -7,11 +7,11 @@ import {
   type PluginNetworkEntry,
 } from '@transcoda/shared';
 import type { PluginContext } from './context.ts';
-import { type AnyIntegration, checkIntegration } from './integration.ts';
+import { type AnyIntegration, checkIntegration, integrationDiscovery } from './integration.ts';
 import type { AnyNodeDefinition } from './node.ts';
 import type { AnyTrigger } from './trigger.ts';
 
-export const SDK_VERSION = '1.6.0';
+export const SDK_VERSION = '1.7.0';
 
 export interface HookJob {
   id: string;
@@ -96,8 +96,9 @@ export function definePlugin(p: TranscodaPlugin): TranscodaPlugin {
   return p;
 }
 
-/** What the host announces and the catalog compares: no code, only names. */
+/** What the host announces and the catalog compares: no code, only names and data. */
 export function pluginManifest(p: TranscodaPlugin): PluginManifest {
+  const discovery = integrationDiscovery(p.integration);
   return {
     name: p.name,
     version: p.version,
@@ -114,6 +115,7 @@ export function pluginManifest(p: TranscodaPlugin): PluginManifest {
     hooks: HOOK_EVENT_NAMES.filter((h) => typeof p.hooks?.[h] === 'function') as HookEventName[],
     ...(p.icon !== undefined ? { icon: p.icon } : {}),
     network: pluginNetwork(p.integration),
+    ...(discovery !== undefined ? { discovery } : {}),
   };
 }
 

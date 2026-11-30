@@ -1,4 +1,10 @@
-import { type JsonValue, MAX_PLUGIN_NETWORK, PathMappingSchema } from '@transcoda/shared';
+import {
+  type JsonValue,
+  MAX_PLUGIN_NETWORK,
+  PathMappingSchema,
+  type PluginDiscovery,
+  PluginDiscoverySchema,
+} from '@transcoda/shared';
 import { z } from 'zod';
 import type { PluginContext } from './context.ts';
 
@@ -28,7 +34,16 @@ export interface Integration<Shape extends z.ZodRawShape = z.ZodRawShape> {
   allowedOrigins: string[];
   test(ctx: PluginContext): Promise<IntegrationTestOk | IntegrationTestFail>;
   requires?: { product: string; minVersion: string } | undefined;
+  /**
+   * How Transcoda can find the service on the network (SDK 1.7.0): Docker names, ports and the
+   * unauthenticated answers that identify it. Data only; Transcoda does the probing and never
+   * calls the plugin for it. It fills the url setting `setting` when the admin picks a find.
+   */
+  discovery?: IntegrationDiscovery | undefined;
 }
+
+/** An integration's `discovery`: the bounds are in `PluginDiscoverySchema` (`@transcoda/shared`). */
+export type IntegrationDiscovery = PluginDiscovery;
 
 // biome-ignore lint/suspicious/noExplicitAny: a plugin holds one integration of any settings shape
 export type AnyIntegration = Integration<any>;
@@ -112,6 +127,7 @@ export function checkIntegration(i: AnyIntegration): void {
     }
   }
   const schema = z.toJSONSchema(i.settings, { io: 'input' }) as JsonValue;
+  if (i.discovery !== undefined) checkDiscovery(i, properties(schema));
   for (const [key, prop] of Object.entries(properties(schema))) {
     if (!isSecretSchema(prop)) continue;
     if (!isMarked(prop)) {
@@ -125,6 +141,36 @@ export function checkIntegration(i: AnyIntegration): void {
       );
     }
   }
+}
+
+function checkDiscovery(i: AnyIntegration, props: Record<string, JsonObject>): void {
+  const parsed = PluginDiscoverySchema.safeParse(i.discovery);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const where = issue?.path.length ? `${issue.path.join('.')}: ` : '';
+    throw new TypeError(`integration ${i.id}: discovery: ${where}${issue?.message ?? 'invalid'}`);
+  }
+  const { setting } = parsed.data;
+  if (!i.allowedOrigins.includes(`$settings.${setting}`)) {
+    throw new TypeError(
+      `integration ${i.id}: discovery.setting ${setting} must be a '$settings.${setting}' entry of allowedOrigins`,
+    );
+  }
+  if (props[setting]?.['x-transcoda'] !== 'url') {
+    throw new TypeError(
+      `integration ${i.id}: discovery.setting ${setting} must be a url() setting`,
+    );
+  }
+}
+
+/**
+ * The integration's `discovery` as the manifest carries it: checked and without unknown keys;
+ * a value that does not check is passed on as it is, so the server refuses the manifest.
+ */
+export function integrationDiscovery(i: AnyIntegration | undefined): PluginDiscovery | undefined {
+  if (i?.discovery === undefined) return undefined;
+  const parsed = PluginDiscoverySchema.safeParse(i.discovery);
+  return parsed.success ? parsed.data : i.discovery;
 }
 
 export function defineIntegration<Shape extends z.ZodRawShape>(

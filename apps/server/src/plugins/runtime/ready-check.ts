@@ -26,6 +26,11 @@ export function readyMismatch(ready: HostReady, expected: PluginManifest | null)
       !isDeepStrictEqual(ready.manifest.network ?? [], expected.network)
         ? ['network']
         : []),
+      // Core probes only what the stored manifest describes; the bundle must describe the same.
+      ...(expected.discovery !== undefined &&
+      !isDeepStrictEqual(ready.manifest.discovery, expected.discovery)
+        ? ['discovery']
+        : []),
     ];
     if (differs.length > 0) {
       const { name, version } = ready.manifest;
