@@ -2,6 +2,60 @@
 
 All notable changes to Transcoda, newest first. Generated from the notes in `.changes/` when a release is cut.
 
+## 0.11.0 — 2026-11-30
+
+#### Auto-discover fills in a plugin's URL
+
+A plugin's settings have a new **Auto-discover** button. It looks for Sonarr, Radarr, Bazarr, Seerr or Jellyfin under their usual Docker names and ports, and for a Jellyfin server that announces itself on the network, then fills in the URL, so you only enter the API key. When it finds nothing, it can search your local network too. It needs the plugin releases that support it: Sonarr and Radarr 1.3.0, Bazarr, Seerr and Jellyfin 1.1.0.
+
+![Sonarr's settings on the Plugins page: the Sonarr URL and API key fields, with the Auto-discover button under the URL](docs/releases/0.11.0/plugin-auto-discover.png)
+
+#### See what a plugin update changes before you take it
+
+On **Plugins**, click an update's "available" label to read what it changes: the release notes of each newer version, newest first, with breaking changes called out and a link to the release. Click the installed version to see its own notes.
+
+<img src="docs/releases/0.11.0/plugin-whats-new.png" width="474" alt="The What's new in Jellyfin 1.1.0 dialog, listing an improvement and a fix, with a link to the release on GitHub">
+
+#### Plex, Emby and Slack plugins
+
+Three new official plugins are in the catalog. **Plex** and **Emby** ask your media server to rescan after Transcoda replaces, moves or copies a file, and sit next to Jellyfin under Media servers. **Slack** posts to a channel when a job is done or a result waits for approval, and optionally when a job fails; it sits next to Discord and ntfy under Notifications. The plugin guide explains how to set each one up.
+
+![The Media servers group on the Plugins page: Emby, Jellyfin and Plex](docs/releases/0.11.0/media-servers.png)
+
+#### Plugins are more tightly contained
+
+A plugin can now reach only the hosts its install dialog lists; one whose code asks for any other host does not start, and the install dialog says so plainly. In the Docker image each plugin runs as a user of its own, so one plugin can no longer stop or pause another, and plugins run at a lower CPU priority than Transcoda and ffmpeg and are the first processes stopped when the container runs out of memory. The Plugins page also warns when the plugin blocklist hasn't been updated for three days or more. Nothing to change for existing installs.
+
+#### Smaller fixes you may notice
+
+A job's run diagram fits the window again when you make it wider, workflow arrows always point straight into the next step, the Run page's tiles wrap on a phone, a run that only wrote subtitle files says so, and Likely savings now gives a range for workflows with "Never increase bitrate" on.
+
+### New
+
+- Plugin settings have an Auto-discover button that finds Sonarr, Radarr, Bazarr, Seerr or Jellyfin on your Docker network or local network and fills in the URL, so you only enter the API key. It needs plugin releases that support it.
+
+### Improved
+
+- The browser tab icon now shows the full Transcoda logo, with all three nodes.
+- The Plugins page lists the new Plex and Emby plugins under Media servers, next to Jellyfin, and the plugin guide explains how to set them up.
+- The Plugins page now warns when the plugin blocklist hasn't been updated for three days or more, and Catalog details shows when it was last updated. A new metric, `transcoda_plugin_blocklist_updated_timestamp_seconds`, lets you alert on it.
+- Plugins can no longer reach the documentation, benchmarking and other special-purpose network ranges, and IPv6 addresses that carry an IPv4 address are checked by the address they carry.
+- In the Docker image, plugins now run at a lower CPU priority than Transcoda and ffmpeg, and are the first processes the system stops when the container runs out of memory. Transcoda also reads a plugin's messages more slowly when it sends too much at once, and cuts plugin log messages after 65,536 characters.
+- A plugin can now reach only the hosts its install dialog listed, and one whose code asks for any other host does not start. When a catalog doesn't say which hosts a plugin connects to, the install and update dialogs now say so.
+- The plugin install dialog now says plainly that a plugin can reach only the servers listed for it: its own network connections are refused, and every build of Transcoda now checks that they are.
+- In the Docker image each plugin now runs as a user of its own, so one plugin can no longer stop or pause another. The users are numbered from `PLUGIN_UID` on, 256 of them by default (`65001` to `65256`); the new `PLUGIN_UID_COUNT` setting changes how many. Nothing to change for existing installs: if your `PUID` falls in that range, the range ends just below it.
+- On Plugins, clicking an update's "available" label shows what the update changes: the release notes of each newer version, newest first, with breaking changes called out and a link to the release. Click the installed version to see its own notes.
+- The sign-in and first-run setup pages no longer show the server's address; the sign-in form opens straight with its fields.
+- The Plugins page lists the new Slack plugin under Notifications, next to Discord and ntfy, and the plugin guide explains how to set it up.
+
+### Fixed
+
+- Arrows on the workflow canvas now always point straight into the step they lead to, in the editor and on a job's path, even where a line drops steeply to a step below.
+- A job's run diagram fits the window again when you make the window wider, instead of staying at the smaller size it opened with.
+- A run's file list now shows a file that only got subtitle files as "Subtitles written" (or "Would write subtitles" in a dry run), with its original size, instead of "Replaced" with a size change.
+- The Run page's outcome tiles now wrap into rows on a phone and on a narrow window, so no label is cut off and no tile runs past the edge.
+- Likely savings now gives a range for workflows with Encode video's "Never increase bitrate" on. Before, the cap put every file in a kind of its own, so the estimate always said there were not enough results yet.
+
 ## 0.10.1 — 2026-11-29
 
 ### Fixed
