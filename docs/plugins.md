@@ -1,6 +1,6 @@
 # Plugins: user guide
 
-Plugins add nodes, integrations and finish steps to Transcoda. Six official ones ship with M3: **Sonarr**, **Radarr**, **Jellyfin**, **TMDB**, **ntfy** and **Discord**; **Bazarr**, **Seerr** (Jellyseerr, Overseerr), **Plex** and **Emby** follow, and **Apprise** is next. This page is for people who run Transcoda; to write a plugin, read [`plugin-sdk.md`](plugin-sdk.md). Variables mentioned here are listed in [`env.md`](env.md).
+Plugins add nodes, integrations and finish steps to Transcoda. Six official ones ship with M3: **Sonarr**, **Radarr**, **Jellyfin**, **TMDB**, **ntfy** and **Discord**; **Bazarr**, **Seerr** (Jellyseerr, Overseerr), **Plex**, **Emby** and **Slack** follow, and **Apprise** is next. This page is for people who run Transcoda; to write a plugin, read [`plugin-sdk.md`](plugin-sdk.md). Variables mentioned here are listed in [`env.md`](env.md).
 
 ## Installing
 
@@ -202,6 +202,25 @@ On an Approval's **Waiting** output (plugin version 1.1, Transcoda 0.10), the em
 
 Discord's rate limit is handled by Transcoda: it waits and retries once, and a second 429 ends the step with `Discord rate limit; try again later` (job **done** with a warning). The webhook URL never appears in a message.
 
+### Slack
+
+Node: **Notify (Slack)** (`slack:notify`, a finish step). Posts a message to one Slack channel through an [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks). It is a one-way message: no bot token, no OAuth, no buttons, and the plugin connects only to `hooks.slack.com`.
+
+| Setting | What it is |
+| --- | --- |
+| Webhook URL | Your Slack app → **Incoming Webhooks**. **The whole URL is the secret**: anyone who has it can post to the channel. It must look like `https://hooks.slack.com/services/T…/B…/…`; **Test connection** refuses Slack's workflow webhooks (`/triggers/…`) and any other address. |
+| Also notify when a job fails | Off by default. When on, any workflow's failed job is posted (a dry run never is). |
+
+**Creating the webhook.** You need permission to install apps in the workspace, or an admin who approves it. Open [api.slack.com/apps](https://api.slack.com/apps), choose **Create New App** → **From scratch**, name it (for example "Transcoda") and pick the workspace. In the app's settings open **Incoming Webhooks**, switch **Activate Incoming Webhooks** on, choose **Add New Webhook** (in older Slack screens **Add New Webhook to Workspace**), pick the channel and choose **Allow**, then copy the webhook URL. Messages show the app's name and icon in the webhook's channel; Slack ignores a name, icon or channel sent with a message, so the plugin has no such settings. To post to another channel, add another webhook in the same app. If the URL leaks, remove the webhook on that page and add a new one.
+
+Node settings: **events** (`done` or `problems-only`, as for ntfy) and **mentionId**, a member id (`U…` or `W…`; in Slack, the person's profile → **⋮** → **Copy member ID**) or a user group id (`S…`). Mentions are off by default, and nothing a file or workflow name contains can ping anyone. If you set an id, that member or group is mentioned when the job needs attention or a result waits for approval, never for a clean job. The message names the workflow, the file (never its folders), the result and the size change, lists any problems (or why a job failed), and links to the job page when `TRANSCODA_PUBLIC_URL` is set. Long names and problem lists are cut to Slack's limits.
+
+On an Approval's **Waiting** output, the message is titled **Waiting for your approval** (or **Still waiting for your approval** for the reminder a day before), shows the workflow, the size change and when the result expires (in each reader's own time zone), and says to approve or reject it on the job page. It is sent even with `problems-only`, since you have to act.
+
+**Test connection** posts nothing. An incoming webhook cannot be looked up without posting, so the test sends an empty message, which Slack refuses without posting anything; that answer means Slack found the webhook, and the test reads `Slack knows this webhook (the test posts nothing)`.
+
+Slack's rate limit is handled by Transcoda: it waits as long as Slack asks (up to a minute) and retries once, and a second refusal ends the step with `Slack rate limit; try again later`. Other failures end the step with a readable message: `Slack does not know this webhook` (it was removed, mistyped or its app uninstalled), `The webhook's Slack channel is archived` (add a webhook for another channel), `Slack refused the message (<code>)` or `Slack answered <status>` with Slack's own error code when it sent one, and `Slack unreachable: <reason>`. The job stays **done** with a warning. The webhook URL never appears in a message.
+
 ### Apprise
 
 Node: **Notify (Apprise)** (`apprise:notify`, a finish step). Sends a notification through an [Apprise API](https://github.com/caronc/apprise-api) server you run (the `caronc/apprise` container), so one step reaches Telegram, email, Gotify, Pushover, Slack, Matrix and the many other services [Apprise](https://github.com/caronc/apprise) supports. Transcoda talks only to that server; Apprise does the rest. The plugin is new: it is in the catalog from the next plugins release (its first, apprise 1.0.0), which is not out yet.
@@ -262,7 +281,7 @@ There are no path mappings: Seerr does not know files, so the nodes look titles 
 
 **Email addresses are never shown.** A Seerr user without a user name has their email address as display name. Such a name is replaced by `user #<id>` (`Example Movie: requested by user #3 on 2026-09-01`), so an address never reaches a job's trace, a notification or the API.
 
-**No "notify the requester" node.** Seerr's API cannot send a message to a chosen user. The only thing a client can write that users see is an issue (or an issue comment), which opens a problem report in Seerr and notifies the admins: not a clean "your title was optimized" message. Use ntfy or Discord to tell people instead.
+**No "notify the requester" node.** Seerr's API cannot send a message to a chosen user. The only thing a client can write that users see is an issue (or an issue comment), which opens a problem report in Seerr and notifies the admins: not a clean "your title was optimized" message. Use ntfy, Discord or Slack to tell people instead.
 
 ## The Keep my languages example with plugins
 
@@ -277,7 +296,7 @@ There are no path mappings: Seerr does not know files, so the nodes look titles 
 7. **Refresh in Jellyfin** (scope `file`) tells Jellyfin.
 8. **Notify (ntfy)** sends a push to the topic `transcoda-CHANGE-ME`; change it to your own (see below).
 
-The three finish nodes all hang off Replace original. The order they run in is fixed by their phases, not by the lines: *library manager* (Sonarr, Radarr, Bazarr) before *media server* (Jellyfin, Plex, Emby) before *notify* (ntfy, Discord), all after the write. That order is deliberate: the library manager learns about the new file first, the media server is asked next, and the notification goes last so it can report what the earlier steps found (a later step sees the earlier steps' problems, exactly as if they were chained). Finish steps always run after the write, in phase order. Two steps of the same phase on one output run left to right as placed on the canvas, top to bottom when they share a column; a step wired behind another always runs after it.
+The three finish nodes all hang off Replace original. The order they run in is fixed by their phases, not by the lines: *library manager* (Sonarr, Radarr, Bazarr) before *media server* (Jellyfin, Plex, Emby) before *notify* (ntfy, Discord, Slack), all after the write. That order is deliberate: the library manager learns about the new file first, the media server is asked next, and the notification goes last so it can report what the earlier steps found (a later step sees the earlier steps' problems, exactly as if they were chained). Finish steps always run after the write, in phase order. Two steps of the same phase on one output run left to right as placed on the canvas, top to bottom when they share a column; a step wired behind another always runs after it.
 
 Only finish steps can share an output. A file follows one path, so an output wired to two actions or conditions (or to an action and a finish step) is an error when you save (`OUTPUT_MULTIPLE_EDGES`, "only finish steps can share an output"), and the editor draws the offending lines broken. Two more rules apply to a shared output: the **Size gate** must be the only step on its output (`SIZE_GATE_SHARED_OUTPUT`; put the other steps after its Yes or No, because it decides only for the steps wired after it), and only one step that writes the result (Replace original or Move or copy) can be on it (`OUTPUT_MULTIPLE_WRITES`). Data outputs, such as Sonarr's original language, can feed any number of nodes.
 
@@ -365,7 +384,7 @@ On the job page, **Waiting for your approval** shows the size before and after a
 
 **Wait at most (days)** (1 to 30, default 7): with no answer by then, the result is rejected the same way ("not approved within 7 days"). A person signed in to Transcoda can approve or reject, and so can an API token with the `jobs:approve` scope (`POST /api/v1/jobs/<id>/approve` or `/reject`, or the `approve_job` and `reject_job` tools of the [MCP server](mcp.md)); the answer is recorded as the token's user.
 
-**Waiting** is the third output: the steps wired to it say that a result waits for you. They run as soon as the result is parked, and once more a day before it expires (only when it waits longer than a day), marked as a reminder. Only notification steps can follow Waiting: **Notify webhook**, **Notify (ntfy)**, **Notify (Discord)**, **Notify (Apprise)** and other plugin steps of the *notify* phase; nothing there can write, since there is nothing to write yet. The job does not hold up the queue while they send, and you can approve or reject at once: the answer is acted on as soon as the notification has gone out. A notification that fails is a warning on the job, which keeps waiting. A dry run never waits, so it sends nothing from Waiting. Example: wire **Notify (ntfy)** or **Notify (Discord)** to Waiting; their messages say that a result waits, until when, and (with `TRANSCODA_PUBLIC_URL` set, [env.md](env.md)) link to the job page, where you approve or reject. See [ntfy](#ntfy) and [Discord](#discord).
+**Waiting** is the third output: the steps wired to it say that a result waits for you. They run as soon as the result is parked, and once more a day before it expires (only when it waits longer than a day), marked as a reminder. Only notification steps can follow Waiting: **Notify webhook**, **Notify (ntfy)**, **Notify (Discord)**, **Notify (Slack)**, **Notify (Apprise)** and other plugin steps of the *notify* phase; nothing there can write, since there is nothing to write yet. The job does not hold up the queue while they send, and you can approve or reject at once: the answer is acted on as soon as the notification has gone out. A notification that fails is a warning on the job, which keeps waiting. A dry run never waits, so it sends nothing from Waiting. Example: wire **Notify (ntfy)**, **Notify (Discord)** or **Notify (Slack)** to Waiting; their messages say that a result waits, until when, and (with `TRANSCODA_PUBLIC_URL` set, [env.md](env.md)) link to the job page, where you approve or reject. See [ntfy](#ntfy), [Discord](#discord) and [Slack](#slack).
 
 A plugin step on Waiting gets `outcome: 'waiting'` and `approval: { expiresAt, reminder }` in its context (from SDK 1.5.0; see [plugin-sdk.md](plugin-sdk.md#approvals-waiting-sdk-15)); `afterBytes` is the size of the result that waits.
 
@@ -406,8 +425,8 @@ A plugin's finish step can have several outputs and pick one when it runs, after
 A finish step runs after the file is replaced, so a failure never undoes the replacement and never loses the file. What the job shows depends on whether the step is required:
 
 - **Required** steps (the Sonarr and Radarr rescans) turn a failure into a **problem**: the job ends **done**, the Jobs page counts it under **Needs attention**, and the job page shows "Finished with a problem" with the step's own text, for example `Sonarr does not know /data/shows/Show/S01E01.mkv; nothing was rescanned`.
-- **Optional** steps (Jellyfin, Plex, Emby, Bazarr, ntfy, Discord, Apprise) record a warning on the job and the job stays plainly done.
-- A required step (Sonarr, Radarr) that fails in a way that may pass on a second try (a timeout, a server error, the service unreachable) is retried once after 10 seconds before it counts as a problem. Optional steps (Jellyfin, Plex, Emby, Bazarr, ntfy, Discord, Apprise) are not retried.
+- **Optional** steps (Jellyfin, Plex, Emby, Bazarr, ntfy, Discord, Slack, Apprise) record a warning on the job and the job stays plainly done.
+- A required step (Sonarr, Radarr) that fails in a way that may pass on a second try (a timeout, a server error, the service unreachable) is retried once after 10 seconds before it counts as a problem. Optional steps (Jellyfin, Plex, Emby, Bazarr, ntfy, Discord, Slack, Apprise) are not retried.
 
 To fix it, read the text, correct the cause (the API key, a path mapping, a service that was down), use **Test connection** on the Plugins page, and run the file again. To repeat only a failed rescan, use the **Rescan** action in Sonarr or Radarr itself. Plugin crashes are visible on the Plugins page (`restarting in 12 s`, `stopped: …`), and the nodes of a plugin that is not running are marked in the editor.
 
