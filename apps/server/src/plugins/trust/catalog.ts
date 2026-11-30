@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PLUGIN_NAME_PATTERN, PluginNetworkSchema } from '@transcoda/shared';
+import { PLUGIN_NAME_PATTERN, PluginDiscoverySchema, PluginNetworkSchema } from '@transcoda/shared';
 import semver from 'semver';
 import { z } from 'zod';
 import type { Logger } from '../../platform/logger.ts';
@@ -50,6 +50,8 @@ export function catalogIndexSchema(allowInsecure: boolean) {
             releasedAt: z.iso.datetime(),
             /** Where the plugin may send requests (its manifest's `network`); absent before SDK 1.3.0. */
             network: PluginNetworkSchema.optional(),
+            /** How core can find the service (its manifest's `discovery`); absent: none, or an older catalog. */
+            discovery: PluginDiscoverySchema.optional(),
           }),
         ),
       }),

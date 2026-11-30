@@ -40,6 +40,8 @@ export type CheckResult =
       hooks: PluginManifest['hooks'];
       /** Where the integration may send requests (derived from its `allowedOrigins`). */
       network: NonNullable<PluginManifest['network']>;
+      /** How core can find the integration's service (SDK 1.7.0); absent when it declares none. */
+      discovery?: PluginManifest['discovery'];
       probes?: number;
       /** What the OS says the host process was while it ran (Linux only); null when unknown. */
       isolation: ProcessIdentity | null;
@@ -145,6 +147,7 @@ export async function checkPluginBundle(
       triggers: m.triggers,
       hooks: m.hooks,
       network: m.network ?? [],
+      ...(m.discovery !== undefined ? { discovery: m.discovery } : {}),
       // Taken while the host is up.
       isolation: await processIdentity(proc.pid),
     };

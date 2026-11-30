@@ -496,6 +496,19 @@ describe('plugin host, limits and failures', () => {
     expect(await h.exited).toMatchObject({ code: 3 });
   });
 
+  it('drops its read grants even when the bundle replaced process.permission.drop', async () => {
+    const h = await host('nodrop');
+    const result = await ask(h, {
+      type: 'call',
+      nodeType: 'nodrop:report',
+      hook: 'data',
+      nodeVersion: 1,
+      ctx: hookCtx(),
+      settings: {},
+    });
+    expect(result).toMatchObject({ ok: true, result: { value: 'ERR_ACCESS_DENIED' } });
+  });
+
   it('loads every fixture plugin', async () => {
     for (const name of ['denial', 'spin', 'hog'] as const) {
       const h = await host(name, name === 'denial' ? { otherBundle: '' } : {});

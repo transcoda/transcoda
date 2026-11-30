@@ -1,4 +1,14 @@
-import type { FetchErrorKind, JsonValue, PathMapping, ProbeStream } from '@transcoda/shared';
+import {
+  DISCOVERY_BODY_BYTES,
+  type DiscoveryAnswer,
+  type DiscoveryMatch,
+  discoveryMatch,
+  type FetchErrorKind,
+  type JsonValue,
+  type PathMapping,
+  PluginDiscoverySchema,
+  type ProbeStream,
+} from '@transcoda/shared';
 import type { z } from 'zod';
 import {
   createCache,
@@ -21,7 +31,12 @@ import type {
   FinishRunContext,
   FinishRunResult,
 } from './engine.ts';
-import type { AnyIntegration, IntegrationTestFail, IntegrationTestOk } from './integration.ts';
+import type {
+  AnyIntegration,
+  IntegrationDiscovery,
+  IntegrationTestFail,
+  IntegrationTestOk,
+} from './integration.ts';
 import type { AnyNodeDefinition } from './node.ts';
 import type { AnyTrigger, TriggerRequest, TriggerResult } from './trigger.ts';
 
@@ -226,4 +241,30 @@ export async function runTest(
   ctx: PluginContext,
 ): Promise<IntegrationTestOk | IntegrationTestFail> {
   return integration.test(ctx);
+}
+
+/** A recorded answer of the service to one discovery probe path. */
+export interface RecordedAnswer {
+  status?: number | undefined;
+  /** The body as text, or JSON (sent as its text). */
+  body: string | JsonValue;
+}
+
+/**
+ * Judges an integration's `discovery` against recorded answers keyed by probe path, with the
+ * matcher Transcoda runs: whether it matches, and the version and name it would show (only
+ * values that pass Transcoda's checks). A path with no answer counts as no answer.
+ */
+export function runDiscoveryMatch(
+  discovery: IntegrationDiscovery,
+  answers: Record<string, RecordedAnswer>,
+): DiscoveryMatch {
+  const spec = PluginDiscoverySchema.parse(discovery);
+  const recorded = spec.probes.map((p): DiscoveryAnswer | null => {
+    const a = Object.hasOwn(answers, p.path) ? answers[p.path] : undefined;
+    if (a === undefined) return null;
+    const text = typeof a.body === 'string' ? a.body : JSON.stringify(a.body);
+    return { status: a.status ?? 200, body: text.slice(0, DISCOVERY_BODY_BYTES) };
+  });
+  return discoveryMatch(spec, recorded);
 }

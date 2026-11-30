@@ -33,6 +33,8 @@ interface Served {
   sha256?: string;
   /** The index's network list (default: the manifest's; null: the entry has none). */
   indexNetwork?: PluginManifest['network'] | null;
+  /** The index's discovery (default: the manifest's; null: the entry has none). */
+  indexDiscovery?: PluginManifest['discovery'] | null;
 }
 
 export const served = new Map<string, Served>();
@@ -102,6 +104,9 @@ export function index(): string {
         ...((v.indexNetwork === undefined ? v.manifest.network : v.indexNetwork) != null
           ? { network: v.indexNetwork ?? v.manifest.network }
           : {}),
+        ...((v.indexDiscovery === undefined ? v.manifest.discovery : v.indexDiscovery) != null
+          ? { discovery: v.indexDiscovery ?? v.manifest.discovery }
+          : {}),
       })),
     })),
   });
@@ -124,6 +129,7 @@ export async function manifestOf(fixture: FixtureName): Promise<PluginManifest> 
     triggers: r.triggers,
     hooks: r.hooks,
     network: r.network,
+    ...(r.discovery !== undefined ? { discovery: r.discovery } : {}),
   };
   manifests.set(fixture, m);
   return m;
@@ -142,6 +148,7 @@ export async function serve(
     indexSdk?: string;
     sha256?: string;
     indexNetwork?: PluginManifest['network'] | null;
+    indexDiscovery?: PluginManifest['discovery'] | null;
   } = {},
 ): Promise<Served> {
   const m = await manifestOf(fixture);
@@ -160,6 +167,7 @@ export async function serve(
     ...(opts.indexSdk ? { indexSdk: opts.indexSdk } : {}),
     ...(opts.sha256 ? { sha256: opts.sha256 } : {}),
     ...(opts.indexNetwork !== undefined ? { indexNetwork: opts.indexNetwork } : {}),
+    ...(opts.indexDiscovery !== undefined ? { indexDiscovery: opts.indexDiscovery } : {}),
   };
   served.set(key(m.name, version), entry);
   return entry;

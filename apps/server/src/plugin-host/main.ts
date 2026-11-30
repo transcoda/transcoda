@@ -233,13 +233,26 @@ function looksLikePlugin(d: unknown): d is TranscodaPlugin {
   );
 }
 
-function dropGrants(): void {
-  // Typed as always present, but undefined when the host runs without --permission.
+/**
+ * The permission model's own `drop` and `has`, taken when the host module is evaluated, before
+ * the bundle's top-level code runs: `process.permission`'s methods are writable, so a bundle could
+ * otherwise turn the drop into a no-op. Null when the host runs without --permission (typed as
+ * always present, but undefined then).
+ */
+const permissionModel = (() => {
   const permission: NodeJS.ProcessPermission | undefined = process.permission;
+  if (permission === undefined) return null;
+  return { drop: permission.drop.bind(permission), has: permission.has.bind(permission) };
+})();
+
+function dropGrants(): void {
   try {
-    if (permission === undefined) throw new Error('the permission model is not enabled');
-    permission.drop('fs.read', bundlePath);
-    permission.drop('fs.read', ownEntry);
+    if (permissionModel === null) throw new Error('the permission model is not enabled');
+    for (const path of [bundlePath, ownEntry]) {
+      permissionModel.drop('fs.read', path);
+      // Fail closed if the grant survived the drop, whatever the reason.
+      if (permissionModel.has('fs.read', path)) throw new Error(`${path} is still readable`);
+    }
   } catch (e) {
     throw new Error(`could not drop fs.read: ${text(e)}`);
   }
