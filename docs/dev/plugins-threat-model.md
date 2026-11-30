@@ -241,7 +241,7 @@ Residual: text a plugin writes (step answers, node titles, problems), like text 
 
 ### B13 Auto-discover
 
-Status when this page was written: the SDK field (`discovery`, SDK 1.7.0, #420) and the server's search (#426) are merged. Still to land: the web button (#435), SDK 1.7.0 on npm (#434) and the official plugins' `discovery` entries, which wait on that release. Until then no official plugin can be discovered.
+Status when this page was written: the SDK field (`discovery`, SDK 1.7.0, #420), the server's search (#426) and the web button (#435) are merged. Still to land: SDK 1.7.0 on npm (#434) and the official plugins' `discovery` entries, which wait on that release. Until then no official plugin can be discovered.
 
 Assets: the devices on the LAN; the admin's choice of url.
 
