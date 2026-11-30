@@ -56,6 +56,8 @@ function setup(
     /** Defaults, with isolation on, to an identity that matches it exactly. */
     identityOf?: (pid: number | undefined) => Promise<ProcessIdentity | null>;
     setSecretsFails?: boolean;
+    /** Defaults to no process left under any uid. */
+    uidInUse?: (uid: number) => Promise<boolean>;
   } = {},
 ) {
   const { fork, children } = fakeFork((c, i) => {
@@ -84,6 +86,7 @@ function setup(
       extra.identityOf ??
       (async () => (extra.isolation ? isolatedIdentity(extra.isolation) : null)),
     ...(extra.rssOf ? { rssOf: extra.rssOf } : { rssOf: async () => null }),
+    uidInUse: extra.uidInUse ?? (async () => false),
     fetchProxyFor: (name): PluginFetcher => ({
       fetch: async (_input, opts) => {
         fetches.push({ name, opts });
@@ -683,6 +686,76 @@ describe('PluginSupervisor verify before every start', () => {
       await t.supervisor.disable('a');
       await vi.advanceTimersByTimeAsync(0);
       await t.supervisor.add(runtime('c'));
+      expect(children[2]?.opts.isolation?.uid).toBe(65001);
+      expect(t.supervisor.status('c')?.state).toBe('running');
+      await t.supervisor.stopAll();
+    });
+
+    it('a uid with a process left under it is not handed out again, and the log says so', async () => {
+      const children: FakeChild[] = [];
+      const t = setup({}, (c) => children.push(c), {
+        isolation: iso,
+        identityOf: (pid) => asForked(children)(pid),
+        uidInUse: async (uid) => uid === 65001,
+      });
+      await t.supervisor.add(runtime('a'));
+      await t.supervisor.add(runtime('b'));
+      await t.supervisor.disable('a');
+      await vi.advanceTimersByTimeAsync(5_000);
+      const result = await t.supervisor.add(runtime('c'));
+      expect(children).toHaveLength(2);
+      expect(result).toEqual({
+        error: {
+          kind: 'bad-manifest',
+          message:
+            'no free plugin user id: all 2 are in use; disable another plugin or raise PLUGIN_UID_COUNT (1 kept out because a process stayed behind; restarting Transcoda frees them)',
+        },
+      });
+      expect(t.warnings).toContainEqual(
+        expect.objectContaining({ msg: expect.stringContaining('kept out of use'), uid: 65001 }),
+      );
+      await t.supervisor.stopAll();
+    });
+
+    it('a restart with every uid in use waits for its own uid to be freed', async () => {
+      const children: FakeChild[] = [];
+      let looks = 0;
+      const t = setup({}, (c) => children.push(c), {
+        isolation: iso,
+        identityOf: (pid) => asForked(children)(pid),
+        // The exited host is still being reaped at the first look.
+        uidInUse: async () => {
+          looks += 1;
+          return looks === 1;
+        },
+      });
+      await t.supervisor.add(runtime('a'));
+      await t.supervisor.add(runtime('b'));
+      const restarted = t.supervisor.restart('a');
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect('error' in (await restarted)).toBe(false);
+      expect(children[2]?.opts.isolation?.uid).toBe(65001);
+      expect(t.supervisor.status('a')?.state).toBe('running');
+      await t.supervisor.stopAll();
+    });
+
+    it('a uid waits for the last process under it before it is handed out again', async () => {
+      const children: FakeChild[] = [];
+      let leftover = true;
+      const t = setup({}, (c) => children.push(c), {
+        isolation: iso,
+        identityOf: (pid) => asForked(children)(pid),
+        uidInUse: async (uid) => uid === 65001 && leftover,
+      });
+      await t.supervisor.add(runtime('a'));
+      await t.supervisor.add(runtime('b'));
+      await t.supervisor.disable('a');
+      const added = t.supervisor.add(runtime('c'));
+      await vi.advanceTimersByTimeAsync(300);
+      expect(children).toHaveLength(2);
+      leftover = false;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect('error' in ((await added) ?? {})).toBe(false);
       expect(children[2]?.opts.isolation?.uid).toBe(65001);
       expect(t.supervisor.status('c')?.state).toBe('running');
       await t.supervisor.stopAll();

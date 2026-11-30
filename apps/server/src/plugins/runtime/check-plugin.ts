@@ -15,7 +15,7 @@ import {
 } from '@transcoda/shared';
 import semver from 'semver';
 import { type PluginIsolation, parseIsolation } from '../../platform/config.ts';
-import { HostUids, type ProcessIdentity, processIdentity } from './isolation.ts';
+import { HostUids, type ProcessIdentity, processIdentity, uidInUse } from './isolation.ts';
 import {
   defaultRssOf,
   describeExit,
@@ -203,6 +203,9 @@ export async function checkPluginBundle(
           got: String(siblingUid ?? '(unknown)'),
         });
       }
+      if (uids !== null && sibling !== null && siblingIso !== null && uids.count > 1) {
+        failures.push(...(await uidReuseFailures(uids, sibling, siblingIso.uid)));
+      }
     }
     for (const [probe, expected] of Object.entries(table)) {
       const got = report[probe] ?? '(missing)';
@@ -223,6 +226,32 @@ export async function checkPluginBundle(
   } finally {
     await Promise.all([proc.stop(), sibling?.stop()]);
   }
+}
+
+/**
+ * The sibling's uid is seen in use while it runs, and handed out again once it has stopped: the
+ * `/proc` scan `HostUids.release` relies on works in this container.
+ */
+async function uidReuseFailures(
+  uids: HostUids,
+  sibling: PluginProcess,
+  uid: number,
+): Promise<Array<{ probe: string; expected: string; got: string }>> {
+  const out: Array<{ probe: string; expected: string; got: string }> = [];
+  if (!(await uidInUse(uid))) {
+    out.push({ probe: 'identity.uidInUse', expected: 'in use while the host runs', got: 'free' });
+  }
+  await sibling.stop();
+  await uids.release(uid);
+  const next = uids.take()?.uid;
+  if (next !== uid) {
+    out.push({
+      probe: 'identity.uidReused',
+      expected: `${uid} handed out again after its host stopped`,
+      got: String(next ?? 'none free'),
+    });
+  }
+  return out;
 }
 
 /**

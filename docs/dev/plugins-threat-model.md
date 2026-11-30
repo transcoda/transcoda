@@ -199,11 +199,12 @@ Assets: the server and the other hosts.
 
 | Threat | | Mitigation | Where |
 | --- | --- | --- | --- |
-| One plugin signals another | D | one uid per running host from the `PLUGIN_UID` range, handed back on exit (#379); probed with a sibling host (`signalSibling`) | `plugins/runtime/isolation.ts` (`HostUids`), `docker/entrypoint.sh` |
+| One plugin signals another | D | one uid per running host from the `PLUGIN_UID` range (#379); probed with a sibling host (`signalSibling`) | `plugins/runtime/isolation.ts` (`HostUids`), `docker/entrypoint.sh` |
+| A process left behind under a uid meets the next plugin given that uid | D, E | a uid goes back to the range only once `/proc` shows no process under it; one that keeps a process stays out until restart and is logged; never killed by pid (pids can be reused); the image's sandbox job checks the scan (#443) | `plugins/runtime/isolation.ts` (`uidInUse`, `HostUids.release`), `plugins/runtime/check-plugin.ts` |
 | A host signals the server | D, E | a different uid, no `CAP_KILL`; probed, and checked by the image CI | `sandbox-expectations.ts`, `.github/workflows/docker.yml` |
 | The uid range overlaps the server's | E | the entrypoint and `parseIsolation` refuse it | `docker/entrypoint.sh`, `platform/config.ts` |
 
-Residual: with `PLUGIN_UID_COUNT=1` all hosts share one uid, as documented. A uid is free again once its host has exited; nothing checks that no other process still runs under it, which matters only after a permission-model flaw (hosts cannot start processes otherwise).
+Residual: with `PLUGIN_UID_COUNT=1` all hosts share one uid, as documented. A uid that keeps a process after its host exits shrinks the range until the server restarts; hosts cannot start processes, so this needs a permission-model flaw first.
 
 ### B11 Resources
 
@@ -311,6 +312,7 @@ From this pass:
 | Core does not verify a plugin's build attestation | #438 |
 | A server-wide cap on buffered fetch responses | #433 |
 | The user docs did not warn against media folders anyone can write to | #442 |
+| A uid could be reused while a process still ran under it | #443 |
 
 ## Keeping this page current
 
