@@ -211,6 +211,8 @@ export const PluginCatalogOutputSchema = z.object({
     error: z.string().nullable(),
     fetchedAt: z.iso.datetime().nullable(),
     entries: z.number().int().nonnegative(),
+    /** The list in force was last fetched more than three days ago (refreshes keep failing). */
+    stale: z.boolean(),
   }),
 });
 export const PluginCatalogInputSchema = z.object({ refresh: z.boolean().default(false) });

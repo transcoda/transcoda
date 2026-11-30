@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SigningKey } from '../../platform/signing-keys.ts';
 import {
+  BLOCKLIST_STALE_MS,
   BlocklistClient,
   type BlocklistClientDeps,
   BlocklistSchema,
@@ -186,13 +187,43 @@ describe('BlocklistClient', () => {
     publish([entry(), entry({ id: 'bl-2', name: 'zed', versions: undefined })]);
     const c = client();
     const st = await c.refresh();
-    expect(st).toEqual({ error: null, fetchedAt: '2026-10-17T12:00:00.000Z', entries: 2 });
+    expect(st).toEqual({
+      error: null,
+      fetchedAt: '2026-10-17T12:00:00.000Z',
+      entries: 2,
+      stale: false,
+    });
     expect(c.match(demo)).toEqual({
       id: 'bl-1',
       reason: 'Exfiltrates tokens',
       url: 'https://example.com/advisory/1',
     });
     expect(c.match({ ...demo, name: 'fine' })).toBeNull();
+  });
+
+  it('a list kept in force for more than three days of failed refreshes is stale (#380)', async () => {
+    publish([entry()]);
+    const c = client();
+    await c.refresh();
+    delete files['/blocklist.json'];
+    nowMs += BLOCKLIST_STALE_MS;
+    const failing = await c.refresh(true);
+    expect(failing).toMatchObject({ entries: 1, fetchedAt: '2026-10-17T12:00:00.000Z' });
+    expect(failing.error).toMatch(/^blocklist fetch failed: /);
+    expect(failing.stale).toBe(false);
+    nowMs += 1;
+    expect(c.status().stale).toBe(true);
+    // A refresh that succeeds again makes it fresh.
+    publish([entry()]);
+    expect(await c.refresh(true)).toMatchObject({ error: null, stale: false });
+  });
+
+  it('no list loaded is not stale: the error says why there is none', async () => {
+    const c = client();
+    nowMs += 10 * BLOCKLIST_STALE_MS;
+    const st = await c.refresh();
+    expect(st).toMatchObject({ entries: 0, fetchedAt: null, stale: false });
+    expect(st.error).not.toBeNull();
   });
 
   it('Review Focus 2: a list with one malformed entry is invalid as a whole; the previous list stays in force', async () => {
