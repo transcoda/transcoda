@@ -1,7 +1,6 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import type { Duplex } from 'node:stream';
-import { isDeepStrictEqual } from 'node:util';
 import {
   type FetchInput,
   type FetchPolicy,
@@ -24,6 +23,7 @@ import type { PluginIsolation } from '../../platform/config.ts';
 import type { Logger } from '../../platform/logger.ts';
 import { redactJson } from '../../plugin-host/redact.ts';
 import { CHANNEL_ENV, openChannel } from './channel.ts';
+import { readyMismatch } from './ready-check.ts';
 
 export type ExitReason =
   | { kind: 'timeout'; hook: string; afterMs: number }
@@ -289,16 +289,6 @@ interface CallFetchContext {
 
 type InitMessage = Extract<ServerMessage, { type: 'init' }>;
 
-const MANIFEST_KEYS = [
-  'name',
-  'version',
-  'sdk',
-  'nodes',
-  'integration',
-  'triggers',
-  'hooks',
-] as const;
-
 function pluginLimits(l: SupervisorLimits): PluginLimits {
   return {
     callTimeoutMs: l.callTimeoutMs,
@@ -559,31 +549,9 @@ export class PluginProcess {
 
   private onReady(ready: HostReady): void {
     if (this.status !== 'starting') return;
-    const expected = this.expected;
-    const differs =
-      expected === null
-        ? []
-        : [
-            ...MANIFEST_KEYS.filter((k) => !isDeepStrictEqual(ready.manifest[k], expected[k])),
-            // A manifest built before SDK 1.3.0 lists no network; only one that does must match.
-            ...(expected.network !== undefined &&
-            !isDeepStrictEqual(ready.manifest.network ?? [], expected.network)
-              ? ['network']
-              : []),
-          ];
-    if (expected !== null && differs.length > 0) {
-      const identity =
-        ready.manifest.name !== expected.name || ready.manifest.version !== expected.version;
-      this.failStart?.({
-        kind: 'bad-manifest',
-        message: identity
-          ? `manifest in bundle says ${ready.manifest.name} ${ready.manifest.version}, catalog says ${
-              ready.manifest.name === expected.name
-                ? expected.version
-                : `${expected.name} ${expected.version}`
-            }`
-          : `the bundle's own manifest differs from the catalog entry in: ${differs.join(', ')}`,
-      });
+    const mismatch = readyMismatch(ready, this.expected);
+    if (mismatch !== null) {
+      this.failStart?.({ kind: 'bad-manifest', message: mismatch });
       this.kill();
       return;
     }

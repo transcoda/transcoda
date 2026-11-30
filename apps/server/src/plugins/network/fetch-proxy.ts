@@ -9,6 +9,7 @@ import {
   type FetchPolicy,
   type FetchResult,
   type JsonValue,
+  type PluginNetworkEntry,
   SECRET_PLACEHOLDER,
   type SupervisorLimits,
 } from '@transcoda/shared';
@@ -204,6 +205,14 @@ const safeOrigin = (value: string): string | null => {
     return null;
   }
 };
+
+/**
+ * A manifest's `network` list in `allowedOrigins` form: a fixed origin as itself, a url setting as
+ * `$settings.<field>`. The fetch policy is built from this, the list the install dialog showed.
+ */
+export function networkOrigins(network: readonly PluginNetworkEntry[]): string[] {
+  return network.map((e) => ('origin' in e ? e.origin : `$settings.${e.setting}`));
+}
 
 export function resolveAllowedOrigins(
   declared: string[],

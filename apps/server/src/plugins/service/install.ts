@@ -92,7 +92,7 @@ export async function doInstall(
     return rollback(messageOf(err));
   }
   // Fresh install: no settings yet, but literal origins (an API host) apply from the start.
-  ops.supervisor.setPolicy(name, policyOf(ready.integration, {}));
+  ops.supervisor.setPolicy(name, policyOf(ready, {}));
   ops.provenance.set(name, {
     attestation: found.version.attestation,
     coreTested: found.version.coreTested,

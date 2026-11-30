@@ -189,6 +189,19 @@ describe('plugin vocabulary', () => {
     });
   });
 
+  it('hostExecArgv never grants the network, nor any permission but reading the two files', () => {
+    const base = { hostPath: '/h/main.js', bundlePath: '/p/x.js', heapMb: 128 };
+    for (const inspect of [false, true]) {
+      const argv = hostExecArgv({ ...base, inspect });
+      expect(argv).toContain('--permission');
+      expect(argv.some((flag) => flag.startsWith('--allow-net'))).toBe(false);
+      const grants = argv.filter((flag) => flag.startsWith('--allow-'));
+      for (const grant of grants) {
+        expect(grant, grant).toMatch(/^--allow-(fs-read=\/(h\/main|p\/x)\.js|inspector)$/);
+      }
+    }
+  });
+
   it('hostExecArgv is exactly the five flags, plus the two inspector flags only when asked', () => {
     const base = { hostPath: '/h/main.js', bundlePath: '/p/x.js', heapMb: 128 };
     expect(hostExecArgv({ ...base, inspect: false })).toEqual([

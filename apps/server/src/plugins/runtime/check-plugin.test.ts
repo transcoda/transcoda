@@ -119,6 +119,6 @@ describe('runCheckPlugin', () => {
       fixturePluginPath('example'),
     ]);
     expect(code).toBe(0);
-    expect(JSON.parse(lines[0] ?? '')).toMatchObject({ ok: true, name: 'denial', probes: 19 });
+    expect(JSON.parse(lines[0] ?? '')).toMatchObject({ ok: true, name: 'denial', probes: 27 });
   });
 });

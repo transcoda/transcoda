@@ -44,7 +44,7 @@ async function callData(h: HostHandle, nodeType: string, ctx: Record<string, unk
 }
 
 describe('sandbox denial suite', () => {
-  it('the host denies every filesystem, process, worker, addon, wasi and inspector probe', async () => {
+  it('the host denies every filesystem, process, worker, addon, wasi, inspector and network probe', async () => {
     const other = fixturePluginPath('example');
     const h = await host('denial', { otherBundle: other });
     const result = await callData(h, 'denial:report');

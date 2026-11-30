@@ -20,6 +20,8 @@ export const FIXTURE_NAMES = [
   'versioned2',
   'roots',
   'trigger',
+  'twolists',
+  'nodrop',
 ] as const;
 export type FixtureName = (typeof FIXTURE_NAMES)[number];
 

@@ -37,7 +37,9 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       # As in ci.yml: no package from anywhere but the npm registry and transcoda/.github.
-      - run: node scripts/check-lockfile.ts
+      - uses: transcoda/.github/actions/lockfile@6cbab13a1460137b6f20094173bc49b4c39b83e8 # v1.3.0
+        with:
+          package-locks: docker/corepack/package-lock.json
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @transcoda/web build:site
       - name: The upload names the custom domain
