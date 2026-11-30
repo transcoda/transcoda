@@ -77,7 +77,8 @@ jobs:
           NOTES
           cat notes.md
       # A draft only: docker.yml's release-assets job attaches the files to it, and its
-      # publish-release job publishes it (with --latest, or as a pre-release for v<x.y.z>-<pre>).
+      # publish-release job publishes it. It is marked latest only when its tag is the highest plain
+      # v<x>.<y>.<z> (docker.yml's source job): a patch of an older line and a pre-release are not.
       - name: Create the GitHub Release as a draft
         env:
           GH_TOKEN: ${{ github.token }}

@@ -18,13 +18,15 @@ jobs:
   # Only main and release tags publish an image: a run by hand from any other branch skips every
   # job. A tag must point at a commit on main, or be a patch cut from an older release (the rule
   # release.yml applies to the same tags); otherwise the run fails here, before anything is built
-  # or pushed.
+  # or pushed. It also decides whether a release tag is the latest release (`latest`).
   source:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
+    outputs:
+      latest: ${{ steps.latest.outputs.latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,6 +54,26 @@ jobs:
             fi
             echo "a patch of $line, on top of $prev"
           fi
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # Only the highest plain v<x>.<y>.<z> tag is the latest release: a patch cut from an older
+      # line (v0.2.1 after v0.3.0) or a pre-release never takes the `latest` image tag or GitHub's
+      # Latest badge (scripts/release-latest.ts, docs/dev/ci-release.md). The checkout above has
+      # every tag (fetch-depth: 0).
+      - id: latest
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          latest=false
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            latest="$(git tag --list 'v*' | node scripts/release-latest.ts "$TAG")"
+          fi
+          echo "latest release: $latest"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
 
   image:
     needs: source
@@ -96,13 +118,17 @@ jobs:
         with:
           images: ghcr.io/transcoda/transcoda
           # No type=sha tags: superseded builds become untagged and can be pruned.
-          # A release tag v0.2.1 publishes 0.2.1, 0.2 and latest; a pre-release (v0.3.0-rc.1)
-          # publishes only its own version. `main` follows the main branch.
+          # A release tag v0.2.1 publishes 0.2.1 and 0.2, and latest only when it is the highest
+          # release (the source job; a patch of an older line is not). A pre-release
+          # (v0.3.0-rc.1) publishes only its own version. `main` follows the main branch.
+          # latest=false: the action would otherwise add `latest` to every semver tag by itself.
+          flavor: |
+            latest=false
           tags: |
             type=ref,event=branch
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
+            type=raw,value=latest,enable=${{ needs.source.outputs.latest == 'true' }}
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -304,7 +330,7 @@ jobs:
   # checks. A failed check leaves the draft unpublished: re-run the failed job if it was a flake
   # (this job runs again after it), or delete the draft and cut the next patch.
   publish-release:
-    needs: [image, release-assets, sandbox, hardening]
+    needs: [source, image, release-assets, sandbox, hardening]
     if: needs.image.outputs.release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -316,6 +342,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          LATEST: ${{ needs.source.outputs.latest }}
         run: |
           set -eu
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != true ]; then
@@ -328,9 +355,10 @@ jobs:
               echo "::error::the $TAG draft has no transcoda-$TAG.$ext"; exit 1
             fi
           done
-          # A pre-release (v<x.y.z>-<pre>) is never the latest release.
-          case "$TAG" in *-*) latest=false ;; *) latest=true ;; esac
-          gh release edit "$TAG" --draft=false --latest="$latest"
+          # Only the highest release is the latest (the source job): never a pre-release
+          # (v<x.y.z>-<pre>) or a patch of an older line, which GitHub would otherwise mark latest.
+          case "$LATEST" in true | false) ;; *) echo "::error::no latest decision ($LATEST)"; exit 1 ;; esac
+          gh release edit "$TAG" --draft=false --latest="$LATEST"
 
   # Runs after the push, so the image is already published when this runs: a failure is a red
   # workflow on an existing tag. Accepted; building to a local tag per arch first would double

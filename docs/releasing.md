@@ -19,12 +19,12 @@ The plugin SDK (`packages/sdk`) and each official plugin in [transcoda-plugins](
 
 | Tag | What it is |
 | --- | --- |
-| `latest` | The newest release. |
+| `latest` | The release with the highest version. A patch of an older line (`0.2.1` after `0.3.0`) never moves it. |
 | `0.2` | The newest `0.2.x` release: fixes arrive, features don't. |
 | `0.2.1` | Exactly that release. Never changes. |
 | `main` | The newest build of the main branch. Unreleased; for testing. |
 
-A pre-release tag (`v0.3.0-rc.1`) publishes only its own version tag, never `latest` or `0.3`.
+A pre-release tag (`v0.3.0-rc.1`) publishes only its own version tag, never `latest` or `0.3`. The same rule picks the GitHub Release shown as **Latest**: only the release with the highest plain `v<x>.<y>.<z>` tag.
 
 Every pushed image (releases and `main`) gets a signed build provenance and an SBOM attestation, stored in GHCR next to it; on a release tag the Docker workflow also attaches both to the GitHub Release (`transcoda-v<version>.sigstore.json`, the same provenance as `transcoda-v<version>.intoto.jsonl`, and `transcoda-v<version>.spdx.json`). The Docker workflow also adds the image's digest to the release notes, with the command that verifies it. All of this happens while the release is still a draft; GitHub Releases are immutable once published, so their files and tag never change afterwards (only the title and notes stay editable). How to check them is in [`SECURITY.md`](../SECURITY.md#verifying-the-image).
 
@@ -64,7 +64,7 @@ You need maintainer rights. Every step except the tag runs through a normal pull
    git push origin v0.2.0
    ```
 
-7. **Watch the workflows.** `release.yml` checks that the tag matches the version in `apps/server/package.json` and is on `main` (or is a patch of an older release, below), then creates the GitHub Release as a **draft** with the `CHANGELOG.md` section, its screenshots linked to the tagged files. `docker.yml` builds and pushes the image tags above for amd64 and arm64, attaches the provenance and SBOM to the draft, adds the image digest to its notes, and publishes it once the image passed its sandbox and hardening checks. Don't publish the draft by hand: a published release is immutable, and a file added later can't go on it. If a check fails, the draft stays unpublished: re-run the failed job if it was a flake, otherwise delete the draft and cut the next patch.
+7. **Watch the workflows.** `release.yml` checks that the tag matches the version in `apps/server/package.json` and is on `main` (or is a patch of an older release, below), then creates the GitHub Release as a **draft** with the `CHANGELOG.md` section, its screenshots linked to the tagged files. `docker.yml` builds and pushes the image tags above for amd64 and arm64, attaches the provenance and SBOM to the draft, adds the image digest to its notes, and publishes it once the image passed its sandbox and hardening checks. It marks the release (and the image) latest only when its tag is the highest release tag. Don't publish the draft by hand: a published release is immutable, and a file added later can't go on it. If a check fails, the draft stays unpublished: re-run the failed job if it was a flake, otherwise delete the draft and cut the next patch.
 8. **Close the milestone** and create the next one, four weeks out.
 
 A patch release is the same, from `main`. If `main` already has features meant for the next minor release, cut the patch from the line's newest release tag instead. Its tag is not on `main`, so the release check accepts it only as a patch: `v<x>.<y>.<z>` with `z` at least 1, built on top of the newest earlier `v<x>.<y>.*` tag (so `v0.2.2` must contain `v0.2.1`). No branch is needed for the check; the tag carries the commit.
@@ -81,7 +81,7 @@ git tag -a v0.2.1 -m "Transcoda 0.2.1" HEAD
 git push origin v0.2.1
 ```
 
-The workflows that run are the tagged commit's own copies, so the patch line needs this check: a patch cut from a tag older than `v0.10.0` must also cherry-pick the commits of #384 (this check) and #373 (the draft-first release, without which an older `docker.yml` can't attach its files to an immutable release) before tagging. Then copy the new `CHANGELOG.md` section and `changelog.json` entry to `main` in a pull request.
+The workflows that run are the tagged commit's own copies, so the patch line needs this check: a patch cut from a tag older than `v0.10.0` must also cherry-pick the commits of #384 (this check) and #373 (the draft-first release, without which an older `docker.yml` can't attach its files to an immutable release) before tagging. A patch cut from a tag older than `v0.11.0` must also cherry-pick the fix for #382 (`scripts/release-latest.ts` and its use in `docker.yml`); without it, the patch would take the `latest` image tag and GitHub's Latest badge from the newer line. Then copy the new `CHANGELOG.md` section and `changelog.json` entry to `main` in a pull request.
 
 ## Releasing the plugin SDK
 
