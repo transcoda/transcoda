@@ -60,7 +60,7 @@ jobs:
       # Read this run: when the push happened.
       actions: read
     steps:
-      - uses: transcoda/.github/actions/pr-gate@6cbab13a1460137b6f20094173bc49b4c39b83e8 # v1.3.0
+      - uses: transcoda/.github/actions/pr-gate@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
         with:
           step: invalidate
 
@@ -90,7 +90,7 @@ jobs:
       actions: read
       statuses: write
     steps:
-      - uses: transcoda/.github/actions/pr-gate@6cbab13a1460137b6f20094173bc49b4c39b83e8 # v1.3.0
+      - uses: transcoda/.github/actions/pr-gate@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
         with:
           step: evaluate
           # The high-risk paths (docs/dev/ci-release.md, "The pr-gate check").
