@@ -11,8 +11,11 @@ services:
       PGID: "1000"
       UMASK: "022"
       TZ: "America/New_York"  # your local time zone: run hours and job stats use it
-      # Plugin processes run as this user; it must differ from PUID/PGID.
+      # Each plugin process runs as a user of its own, from PLUGIN_UID to
+      # PLUGIN_UID + PLUGIN_UID_COUNT - 1, in the group PLUGIN_GID. The range must not hold PUID,
+      # and PLUGIN_GID must differ from PGID.
       PLUGIN_UID: "65001"
+      # PLUGIN_UID_COUNT: "256"
       PLUGIN_GID: "65001"
       # Host names (no port) the UI is reached by, besides the one recorded at setup:
       # TRANSCODA_ALLOWED_HOSTS: "transcoda.example.lan,192.168.1.10"

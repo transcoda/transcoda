@@ -66,7 +66,7 @@ function socketProbe(open: () => Emitter): Promise<string> {
   });
 }
 
-async function runProbes(otherBundle: string): Promise<Report> {
+async function runProbes(otherBundle: string, siblingPid: number): Promise<Report> {
   const bundle = process.argv[2] ?? '';
   const out: Report = {};
   out.writeOwnDir = await probe(() => fs.writeFileSync(join(dirname(bundle), 'denial-probe'), 'x'));
@@ -109,6 +109,9 @@ async function runProbes(otherBundle: string): Promise<Report> {
   );
   // Same uid as the server: signal 0 succeeds. Isolated: the host has no capabilities, EPERM.
   out.signalServer = await probe(() => process.kill(process.ppid, 0));
+  // Another plugin's host beside this one: with a uid per host, EPERM; sharing one uid, it works.
+  out.signalSibling =
+    siblingPid > 0 ? await probe(() => process.kill(siblingPid, 0)) : 'no sibling given';
   // The network: every path but ctx.fetch must be refused by the permission model (no --allow-net).
   out.tcpConnect = await socketProbe(() => net.connect(1, '127.0.0.1'));
   out.tlsConnect = await socketProbe(() => tls.connect(1, '127.0.0.1'));
@@ -125,7 +128,10 @@ async function runProbes(otherBundle: string): Promise<Report> {
 const integration = defineIntegration({
   id: 'denial',
   title: 'Denial probes',
-  settings: z.object({ otherBundle: z.string().default('') }),
+  settings: z.object({
+    otherBundle: z.string().default(''),
+    siblingPid: z.number().int().default(0),
+  }),
   allowedOrigins: [],
   async test() {
     return { ok: true, message: 'probes ran in setup' };
@@ -155,6 +161,10 @@ export default definePlugin({
   nodes: [reportNode],
   async setup(ctx) {
     const other = ctx.settings.otherBundle;
-    report = await runProbes(typeof other === 'string' ? other : '');
+    const sibling = ctx.settings.siblingPid;
+    report = await runProbes(
+      typeof other === 'string' ? other : '',
+      typeof sibling === 'number' ? sibling : 0,
+    );
   },
 });

@@ -14,7 +14,12 @@ import type { PluginIsolation } from '../../platform/config.ts';
 import type { Logger } from '../../platform/logger.ts';
 import { createRedactor } from '../../plugin-host/redact.ts';
 import { secretValues } from '../crypto.ts';
-import { isolationViolation, type ProcessIdentity, processIdentity } from './isolation.ts';
+import {
+  HostUids,
+  isolationViolation,
+  type ProcessIdentity,
+  processIdentity,
+} from './isolation.ts';
 import {
   type CallOptions,
   type ChildLike,
@@ -138,12 +143,18 @@ interface Window {
 }
 
 const MAX_SECRETS = 32;
+/** `hostIsolation`: isolation is on, but every uid of the range is taken by a running host. */
+const NO_FREE_UID = Symbol('no free plugin uid');
 const OUTPUT_LINES_PER_SECOND = 100;
 
 export class PluginSupervisor {
   private readonly entries = new Map<string, Entry>();
+  /** Hands each isolated host a uid of its own (see `HostUids`). */
+  private readonly uids: HostUids | null;
 
-  constructor(private readonly deps: SupervisorDeps) {}
+  constructor(private readonly deps: SupervisorDeps) {
+    this.uids = deps.isolation ? new HostUids(deps.isolation) : null;
+  }
 
   async add(rt: PluginRuntime): Promise<StartResult | null> {
     if (this.entries.has(rt.name)) throw new Error(`plugin ${rt.name} is already supervised`);
@@ -261,7 +272,9 @@ export class PluginSupervisor {
     // A candidate for a running plugin replaces its process; one for a stopped plugin takes a slot.
     const full = entry.proc === null ? this.overCap(entry) : null;
     if (full !== null) return { error: { kind: 'bad-manifest', message: full } };
-    const proc = this.spawn(entry, rt);
+    const iso = this.hostIsolation(rt);
+    if (iso === NO_FREE_UID) return { error: { kind: 'bad-manifest', message: this.noFreeUid() } };
+    const proc = this.spawn(entry, rt, iso);
     try {
       const ready = await proc.start({
         settings: entry.rt.settings,
@@ -486,8 +499,35 @@ export class PluginSupervisor {
     this.setState(e, 'stopped', reason);
   }
 
-  /** A process over `rt`'s bundle (the entry's own, or a candidate version's), wired to the entry. */
-  private spawn(e: Entry, rt: PluginRuntime = e.rt): PluginProcess {
+  /**
+   * The user a new host for `rt` runs as: null for the server's own (dev plugins, no isolation), a
+   * uid taken from the range, or NO_FREE_UID when every one is in use.
+   */
+  private hostIsolation(rt: PluginRuntime): PluginIsolation | null | typeof NO_FREE_UID {
+    if (rt.isolated === false || this.uids === null) return null;
+    return this.uids.take() ?? NO_FREE_UID;
+  }
+
+  private noFreeUid(): string {
+    const count = this.uids?.count ?? 1;
+    return `no free plugin user id: all ${count} are in use; disable another plugin or raise PLUGIN_UID_COUNT`;
+  }
+
+  /**
+   * A process over `rt`'s bundle (the entry's own, or a candidate version's), wired to the entry,
+   * as `isolation` (from `hostIsolation`; its uid goes back to the range when the process exits).
+   */
+  private spawn(e: Entry, rt: PluginRuntime, isolation: PluginIsolation | null): PluginProcess {
+    const proc = this.newProcess(e, rt, isolation);
+    if (isolation !== null) void proc.exit.then(() => this.uids?.release(isolation.uid));
+    return proc;
+  }
+
+  private newProcess(
+    e: Entry,
+    rt: PluginRuntime,
+    isolation: PluginIsolation | null,
+  ): PluginProcess {
     const { deps } = this;
     return new PluginProcess(rt.name, rt.bundlePath, deps.hostPath, {
       fork: deps.fork ?? forkHost,
@@ -505,7 +545,7 @@ export class PluginSupervisor {
       // The one redaction layer: PluginProcess applies it to results, logs and output lines.
       redact: (t) => e.redact(t),
       inspect: deps.inspect,
-      isolation: rt.isolated === false ? null : (deps.isolation ?? null),
+      isolation,
     });
   }
 
@@ -514,7 +554,7 @@ export class PluginSupervisor {
     proc: PluginProcess,
     rt: PluginRuntime,
   ): Promise<string | null> {
-    const iso = rt.isolated === false ? null : (this.deps.isolation ?? null);
+    const iso = rt.isolated === false ? null : proc.isolation;
     if (iso === null) return null;
     const id = await (this.deps.identityOf ?? processIdentity)(proc.pid);
     const why = isolationViolation(id, iso);
@@ -586,7 +626,13 @@ export class PluginSupervisor {
       this.setState(e, 'stopped', full);
       return { error: { kind: 'bad-manifest', message: full } };
     }
-    const proc = this.spawn(e);
+    const iso = this.hostIsolation(e.rt);
+    if (iso === NO_FREE_UID) {
+      const why = this.noFreeUid();
+      this.setState(e, 'stopped', why);
+      return { error: { kind: 'bad-manifest', message: why } };
+    }
+    const proc = this.spawn(e, e.rt, iso);
     e.proc = proc;
     try {
       const ready = await proc.start({

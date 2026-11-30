@@ -144,3 +144,34 @@ export function isolationViolation(
   }
   return null;
 }
+
+/**
+ * One uid per running host, from `iso.uid` to `iso.uid + uidCount - 1`, lowest free first, so no
+ * host can signal another: a process may signal only processes of its own uid. With one uid (or
+ * no count) every host shares `iso.uid`, as before the range existed.
+ */
+export class HostUids {
+  private readonly taken = new Set<number>();
+
+  constructor(private readonly iso: PluginIsolation) {}
+
+  get count(): number {
+    return Math.max(1, this.iso.uidCount ?? 1);
+  }
+
+  /** The isolation for one more host, or null when every uid is in use; `release` gives it back. */
+  take(): PluginIsolation | null {
+    if (this.count === 1) return this.iso;
+    for (let uid = this.iso.uid; uid < this.iso.uid + this.count; uid += 1) {
+      if (this.taken.has(uid)) continue;
+      this.taken.add(uid);
+      return { ...this.iso, uid };
+    }
+    return null;
+  }
+
+  /** Call once the host that had `uid` has exited, never before: its uid is free for the next. */
+  release(uid: number): void {
+    this.taken.delete(uid);
+  }
+}
