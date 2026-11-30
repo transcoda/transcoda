@@ -183,8 +183,17 @@ describe('plugin schemas', () => {
       releasedAt: '2026-10-17',
       blocked: null,
       network: null,
+      notes: [],
+      releaseUrl: null,
     };
     const version = PluginCatalogVersionSchema;
+    expect(
+      version.safeParse({ ...v, notes: [{ type: 'breaking', text: 'Set the URL again.' }] })
+        .success,
+    ).toBe(true);
+    expect(version.safeParse({ ...v, notes: [{ type: 'security', text: 'x' }] }).success).toBe(
+      false,
+    );
     expect(version.safeParse({ ...v, network: undefined }).success).toBe(false);
     expect(
       version.safeParse({ ...v, network: [{ setting: 'url', label: 'Sonarr URL' }] }).success,

@@ -1,0 +1,64 @@
+/* Plugins page: "What's new", the release notes of an update or of the installed version. */
+
+/* The installed version and "<version> available" open "What's new": they keep their text look,
+   underlined as a control, with a 44px-tall hit area like .btn-sm. */
+.plugin-notes-button {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.plugin-notes-button.mono {
+  font-family: var(--font-mono);
+}
+.plugin-notes-button::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: var(--target-min);
+  transform: translateY(-50%);
+}
+@media (hover: hover) {
+  .plugin-notes-button:hover {
+    color: var(--text);
+  }
+}
+
+.whats-new-version {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.whats-new-version + .whats-new-version {
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.whats-new-version h3 {
+  margin: 0;
+  font-size: var(--fs-h3);
+  font-weight: 700;
+  color: var(--text);
+}
+.whats-new-version h4 {
+  margin: 0;
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  color: var(--text);
+}
+.whats-new-version ul {
+  margin: var(--sp-1) 0 0;
+  padding-left: var(--sp-5);
+}
+.whats-new-version li + li {
+  margin-top: var(--sp-1);
+}
+.whats-new-version > p {
+  margin: 0;
+}
