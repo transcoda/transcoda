@@ -75,7 +75,7 @@ Assets: which code runs; the blocklist's power to stop known-bad builds.
 | A custom catalog key silences the official blocklist | T | the server logs a warning at start | `plugins/trust/official-keys.ts` |
 | Unsigned custom catalogs | S | shown with a warning; a key can be pinned per catalog | `plugins/service/catalogs.ts` |
 
-Residual: one key signs bundles, the index and the blocklist, and it lives in CI. Whoever holds it could sign a build and a blocklist alike until a core release drops the key; a second, offline key for the blocklist is #292. A first install takes any validly signed index; a network attacker can replay the newest index the server has seen, or block refreshes (fails open, now visible). The build attestation is shown as a link and not verified by core (#438).
+Residual: one key signs bundles, the index and the blocklist, and it lives in CI. Whoever holds it could sign a build and a blocklist alike until a core release drops the key. A first install takes any validly signed index; a network attacker can replay the newest index the server has seen, or block refreshes (fails open, now visible). The build attestation is shown as a link and not verified by core (#438).
 
 ### B2 Install and update
 
@@ -178,7 +178,7 @@ Assets: media, `/config`, other plugins' bundles.
 | Plugin user reaches `/config` | I | `/config` has no access for others; the image's `hardening` job checks it | `docker/entrypoint.sh`, `.github/workflows/docker.yml` |
 | Another plugin's staged bundle | I | only the permission model stops it (the plugin group can read the run directory); bundles are public | `docker/entrypoint.sh` |
 
-Residual: media mounts are protected from the plugin user only by their own Unix modes. A world-writable library is exposed to a permission-model flaw; the user docs do not warn about it yet.
+Residual: media mounts are protected from the plugin user only by their own Unix modes. A library anyone can write to is exposed to a permission-model flaw; the user docs (README's install notes, [plugins.md](../plugins.md#what-the-sandbox-does-and-does-not-do)) warn against it and give the fix: the library owned by `PUID:PGID`, no write access for others (#442).
 
 ### B9 Environment and secrets
 
@@ -275,13 +275,13 @@ Residual: the server keeps `CAP_SETUID`, `CAP_SETGID` and `CAP_KILL` to start an
 
 Reviewed from the plugins repository's maintaining guide and workflows. The signing key lives only in the `plugin-signing` environment (required reviewers, `main` and `*-v*` only); the jobs that see it install nothing, restore no cache and run only scripts that import `node:` modules; builds run without a cache; tags must be on `main`; actions are pinned by SHA; `pr-gate` requires the owner's label for risky paths and the owner's approval for outside PRs. Bundles are checked statically and in core's real host (`--check-plugin`) before signing, and each release has a build provenance attestation.
 
-Residual: one key for all three document types (each has its own schema, and the index pins each bundle's sha256, so swapping one signed document for another type is not useful today); no offline blocklist key (#292); attestations not verified by core (#438).
+Residual: one key for all three document types (each has its own schema, and the index pins each bundle's sha256, so swapping one signed document for another type is not useful today); attestations not verified by core (#438).
 
 ## Main residual risks
 
 1. **Plugins are trusted code.** A plugin uses its own secrets as it likes, can do on its services what their API keys allow, and can send anything core gives it to its allowed origins.
 2. **The permission model is the one wall** for network, files and processes. A flaw in it leaves the OS user as the second layer; media mounts then depend on their own modes.
-3. **The signing key is a single point.** One CI key signs bundles, the index and the blocklist; there is no offline blocklist key (#292) and no attestation check in core (#438).
+3. **The signing key is a single point.** One CI key signs bundles, the index and the blocklist; there is no attestation check in core (#438).
 4. **The blocklist fails open.** A blocked or replayed download keeps the last good list; the 3-day warning makes that visible, not enforced.
 5. **Resource limits are soft.** CPU only by priority, memory outside the heap after the fact, fetch buffers in the server's memory without a server-wide cap (#433).
 6. **Plugin text reaches MCP clients unmarked** (#437).
@@ -311,10 +311,8 @@ From this pass:
 | MCP answers do not mark text from plugins and media files as data | #437 |
 | Core does not verify a plugin's build attestation | #438 |
 | A server-wide cap on buffered fetch responses | #433 |
-| An offline key for the blocklist | #292 |
+| The user docs did not warn against media folders anyone can write to | #442 |
 | A uid could be reused while a process still ran under it | #443 |
-
-Open questions for the owner: whether the user docs should warn against world-writable media mounts. Decided: a uid is handed out again only once no process runs under it (#443, B10).
 
 ## Keeping this page current
 
