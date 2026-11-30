@@ -135,6 +135,7 @@ export function createRouter() {
       settingsSave: plugins.settingsSave,
       settingsTest: plugins.settingsTest,
       testMapping: plugins.testMapping,
+      discover: plugins.discover,
     },
   });
 }

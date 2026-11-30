@@ -33,6 +33,7 @@ describe('plugins router', () => {
       'settingsSave',
       'settingsTest',
       'testMapping',
+      'discover',
     ]);
   });
 });

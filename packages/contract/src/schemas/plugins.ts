@@ -76,6 +76,11 @@ export const PluginIntegrationSchema = z.object({
   title: z.string(),
   settingsSchema: JsonValueSchema,
   requires: z.object({ product: z.string(), minVersion: z.string() }).nullable(),
+  /**
+   * Set when the stored manifest describes how to find the service (`plugins.discover`): the url
+   * setting a find fills. Absent: no Auto-discover.
+   */
+  discovery: z.object({ setting: z.string() }).optional(),
 });
 
 /** How a trigger's caller presents its API token: as the Basic auth password, or in a header. */
@@ -265,6 +270,44 @@ export const PluginSettingsSaveInputSchema = PluginNameInputSchema.extend({
   settings: JsonValueSchema,
 });
 export const PluginSettingsTestInputSchema = PluginSettingsSaveInputSchema;
+
+/**
+ * Only the plugin and whether to sweep the local network as well: never a host, port, subnet or
+ * path. Extra keys are refused.
+ */
+export const PluginDiscoverInputSchema = z.strictObject({
+  name: PluginNameSchema,
+  /** Also sweep the /24 of each private interface (the second step). */
+  network: z.boolean().default(false),
+});
+export const DISCOVERY_VIAS = ['name', 'gateway', 'broadcast', 'network'] as const;
+/** What a search found and where it looked; never anything a service answered but these fields. */
+export const PluginDiscoverOutputSchema = z.object({
+  found: z.array(
+    z.object({
+      /** A private IP literal or a single-label name, with the port. */
+      url: z.string(),
+      product: z.string(),
+      /** The instance name, when the service tells it without a key. */
+      name: z.string().nullable(),
+      version: z.string().nullable(),
+      via: z.enum(DISCOVERY_VIAS),
+    }),
+  ),
+  looked: z.object({
+    names: z.array(z.string()),
+    gateway: z.string().nullable(),
+    broadcast: z.boolean(),
+    /** The /24s swept; empty unless `network` was asked for. */
+    networks: z.array(z.string()),
+    ports: z.array(z.number().int()),
+    /** Likely a Docker bridge network, which cannot see the home network. */
+    bridge: z.boolean(),
+  }),
+  /** The 10-second limit ended the search; some addresses were not checked. */
+  stoppedEarly: z.boolean(),
+});
+export type PluginDiscoverOutput = z.infer<typeof PluginDiscoverOutputSchema>;
 
 export const PathMappingTestInputSchema = PluginNameInputSchema.extend({
   mapping: PathMappingSchema,

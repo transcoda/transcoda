@@ -12,6 +12,7 @@ import type { MetricsService } from '../metrics/service.ts';
 import type { NodeRegistry } from '../nodes/registry.ts';
 import type { Config } from '../platform/config.ts';
 import type { Logger } from '../platform/logger.ts';
+import type { PluginDiscoveryService } from '../plugins/discovery/discovery.ts';
 import type { PluginService } from '../plugins/service/service.ts';
 import type { SettingsDeps } from '../settings.ts';
 import type { AppUpdateChecker } from '../system/app-update.ts';
@@ -58,6 +59,8 @@ export interface AppDeps {
   savings: SavingsService;
   /** Installed plugins: started by bootstrap (tests start it themselves), stopped at shutdown. */
   plugins: PluginService;
+  /** Auto-discover for plugin integrations: one search at a time, rate-limited per user. */
+  discovery: PluginDiscoveryService;
   /** Deep health check for monitors (`GET /system/health?deep=1`), cached for 10 s. */
   health: HealthService;
   /** `/metrics` and `system.status`: one snapshot, cached for 5 s. */

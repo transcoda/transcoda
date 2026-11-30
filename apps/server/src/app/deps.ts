@@ -23,6 +23,7 @@ import { createCoreRegistry, NodeRegistry, type RegisteredNode } from '../nodes/
 import type { Config } from '../platform/config.ts';
 import { type FsOps, nodeFsOps } from '../platform/fs-ops.ts';
 import type { Logger } from '../platform/logger.ts';
+import { type DiscoveryDeps, PluginDiscoveryService } from '../plugins/discovery/discovery.ts';
 import { PluginHooksRunner } from '../plugins/runtime/hooks.ts';
 import { loadLimits } from '../plugins/runtime/limits.ts';
 import { PluginRestartGate } from '../plugins/runtime/restart-gate.ts';
@@ -64,6 +65,8 @@ export interface AppDepsInput {
   identityOf?: PluginServiceDeps['identityOf'];
   /** Fetch-proxy resolver and address classifier (tests; default: the system resolver, real ranges). */
   fetchAddresses?: PluginServiceDeps['fetchAddresses'];
+  /** Auto-discover's network access (tests; default the server's interfaces, DNS, HTTP and UDP). */
+  discoveryDeps?: DiscoveryDeps;
   /** Names of the TRANSCODA_* variables set at start (default: read from `process.env`, names only). */
   envSet?: ReadonlySet<string>;
   /**
@@ -225,6 +228,12 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
       log: input.log,
     }),
     plugins,
+    discovery: new PluginDiscoveryService({
+      plugin: (name) => plugins.get(name),
+      log: input.log,
+      now: () => now().getTime(),
+      run: input.discoveryDeps,
+    }),
     settings: {
       db,
       config,

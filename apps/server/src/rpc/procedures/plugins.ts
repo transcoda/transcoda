@@ -1,3 +1,4 @@
+import { DiscoveryRateLimited } from '../../plugins/discovery/discovery.ts';
 import { PluginServiceError } from '../../plugins/errors.ts';
 import { os, requireHumanSessionWith, requireScope } from '../middleware.ts';
 
@@ -197,6 +198,30 @@ export const testMapping = os.plugins.testMapping
     try {
       return context.deps.plugins.testMapping(input.name, input.mapping);
     } catch (err) {
+      return mapped(err, errors);
+    }
+  });
+
+// Searching the LAN is the admin's own action: session only, no token and no MCP tool, and the
+// input names only the plugin (docs/dev/plugins-host.md, "Discovery").
+export const discover = os.plugins.discover
+  .use(requireHumanSession)
+  .handler(async ({ context, input, errors, signal }) => {
+    try {
+      const { targets: _targets, ...result } = await context.deps.discovery.discover(
+        input.name,
+        input.network,
+        String(context.auth.user.id),
+        signal,
+      );
+      return result;
+    } catch (err) {
+      if (err instanceof DiscoveryRateLimited) {
+        throw errors.RATE_LIMITED({
+          message: err.message,
+          data: { retryAfterSeconds: err.retryAfterSeconds },
+        });
+      }
       return mapped(err, errors);
     }
   });
