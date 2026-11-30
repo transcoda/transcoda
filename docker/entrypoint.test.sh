@@ -45,6 +45,7 @@ done
 expect_eq "(a) NoNewPrivs" "$(status_line NoNewPrivs | cut -d' ' -f2)" "1"
 expect_contains "(b) plugin uid" "$out" "TRANSCODA_PLUGIN_UID=65001"
 expect_contains "(b) plugin gid" "$out" "TRANSCODA_PLUGIN_GID=65001"
+expect_contains "(b) plugin uid count" "$out" "TRANSCODA_PLUGIN_UID_COUNT=256"
 expect_contains "(b) run dir" "$out" "TRANSCODA_PLUGIN_RUN_DIR=/tmp/run"
 expect_eq "(e) run dir mode and owner" "$(stat -c '%a %u:%g' /tmp/run)" "2710 1234:65001"
 expect_eq "(f) config dir has no other bits" "$(stat -c %A /tmp/cfg | cut -c8-10)" "---"
@@ -82,6 +83,34 @@ for var in PLUGIN_UID PLUGIN_GID; do
   expect_eq "$var=0 exit code" "$rc" "2"
   expect_contains "$var=0 message" "$out" "$var must not be 0"
 done
+
+# The plugin uid range: one uid per running host, never the server's.
+out="$(PUID=65100 PGID=1234 sh "$EP" sh -c 'env' 2>&1)"; rc=$?
+expect_eq "(k) PUID in the default range: exit code" "$rc" "0"
+expect_contains "(k) PUID in the default range: warning" "$out" "using PLUGIN_UID_COUNT=99"
+expect_contains "(k) PUID in the default range: the range ends below it" "$out" "TRANSCODA_PLUGIN_UID_COUNT=99"
+out="$(PUID=65100 PGID=1234 PLUGIN_UID_COUNT=256 sh "$EP" true 2>&1)"; rc=$?
+expect_eq "(k) PUID in a range set explicitly: exit code" "$rc" "2"
+expect_contains "(k) PUID in the range: message" "$out" "PUID 65100 is in the plugin uid range 65001-65256"
+out="$(PUID=65100 PGID=1234 PLUGIN_UID_COUNT=99 sh "$EP" sh -c 'env' 2>&1)"; rc=$?
+expect_eq "(k) PUID just past the range: exit code" "$rc" "0"
+expect_contains "(k) PUID just past the range: count" "$out" "TRANSCODA_PLUGIN_UID_COUNT=99"
+out="$(PUID=1234 PGID=1234 PLUGIN_UID=1230 PLUGIN_UID_COUNT=4 sh "$EP" true 2>&1)"; rc=$?
+expect_eq "(k) range ending just below PUID: exit code" "$rc" "0"
+out="$(PUID=1234 PGID=1234 PLUGIN_UID=1230 PLUGIN_UID_COUNT=5 sh "$EP" true 2>&1)"; rc=$?
+expect_eq "(k) range ending on PUID: exit code" "$rc" "2"
+expect_contains "(k) range ending on PUID: message" "$out" "PUID 1234 is in the plugin uid range 1230-1234"
+for v in 0 65537; do
+  out="$(PUID=1234 PGID=1234 PLUGIN_UID_COUNT=$v sh "$EP" true 2>&1)"; rc=$?
+  expect_eq "(k) PLUGIN_UID_COUNT=$v exit code" "$rc" "2"
+  expect_contains "(k) PLUGIN_UID_COUNT=$v message" "$out" "PLUGIN_UID_COUNT must be between 1 and 65536, got '$v'"
+done
+out="$(PUID=1234 PGID=1234 PLUGIN_UID_COUNT=many sh "$EP" true 2>&1)"; rc=$?
+expect_eq "(k) PLUGIN_UID_COUNT not a number: exit code" "$rc" "2"
+expect_contains "(k) PLUGIN_UID_COUNT not a number: message" "$out" "PLUGIN_UID_COUNT must be a number, got 'many'"
+out="$(PUID=1234 PGID=1234 PLUGIN_UID=2147483600 PLUGIN_UID_COUNT=100 sh "$EP" true 2>&1)"; rc=$?
+expect_eq "(k) range past 2147483647: exit code" "$rc" "2"
+expect_contains "(k) range past 2147483647: message" "$out" "PLUGIN_UID + PLUGIN_UID_COUNT goes past 2147483647"
 
 # Not covered here: the device-group path (/dev/dri, /dev/mpp_service, PLUGIN_GID must not be a
 # device group); it needs a hardware host.

@@ -61,17 +61,20 @@ export function runningUnderRosetta(mapsPath = '/proc/self/maps'): boolean {
 /**
  * The table for one way of running hosts: `isolatedUid` is the plugin user when hosts are started
  * through setpriv (they cannot signal the server: EPERM, and are that uid), null when they share
- * the server's user (`ownUid`; signalling the server works). `rosetta` defaults to detecting it.
+ * the server's user (`ownUid`; signalling the server works). `separateUids`: each isolated host has
+ * a uid of its own, so it cannot signal a sibling host either. `rosetta` defaults to detecting it.
  */
 export function sandboxExpectations(opts: {
   isolatedUid: number | null;
   ownUid: number | null;
+  separateUids?: boolean;
   rosetta?: boolean;
 }): Record<string, string | RegExp> {
   return {
     ...BASE,
     ...((opts.rosetta ?? runningUnderRosetta()) ? UNDER_ROSETTA : {}),
     signalServer: opts.isolatedUid === null ? 'OK' : 'EPERM',
+    signalSibling: opts.isolatedUid !== null && opts.separateUids === true ? 'EPERM' : 'OK',
     uid: String(opts.isolatedUid ?? opts.ownUid ?? 'n/a'),
   };
 }

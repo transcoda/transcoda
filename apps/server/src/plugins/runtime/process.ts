@@ -340,6 +340,11 @@ export class PluginProcess {
     return this.child?.pid;
   }
 
+  /** The user this host was started as; null when it runs as the server's user. */
+  get isolation(): PluginIsolation | null {
+    return this.deps.isolation ?? null;
+  }
+
   get state(): 'starting' | 'running' | 'exited' {
     return this.status;
   }

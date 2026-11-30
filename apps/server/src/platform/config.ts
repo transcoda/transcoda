@@ -15,8 +15,14 @@ export class ConfigError extends Error {
 
 /** How plugin hosts are started as another user (Linux, entrypoint-prepared); null runs them as the server's user. */
 export interface PluginIsolation {
+  /** The first plugin uid; with `uidCount` > 1 each running host takes its own from the range. */
   uid: number;
   gid: number;
+  /**
+   * How many uids from `uid` on hosts may use, one per running host (TRANSCODA_PLUGIN_UID_COUNT),
+   * so no plugin can signal another. 1 or absent: every host runs as `uid`.
+   */
+  uidCount?: number | undefined;
   /** Where bundles are staged for the plugin user (a tmpfs the plugin group can read). */
   runDir: string;
   setprivPath: string;
@@ -349,6 +355,35 @@ function isolationId(name: 'UID' | 'GID', value: string): number {
   return n;
 }
 
+/** At most this many plugin uids: one per running host, and `maxHosts` is at most 256. */
+const MAX_UID_COUNT = 65_536;
+
+/**
+ * TRANSCODA_PLUGIN_UID_COUNT: unset means 1 (every host is `uid`, as before the range existed).
+ * The range must fit below 2147483648 and must not hold the server's own uid.
+ */
+function isolationUidCount(value: string | undefined, uid: number, ownUid: number | null): number {
+  if (value === undefined || value.trim() === '') return 1;
+  const n = /^\d+$/.test(value.trim()) ? Number(value.trim()) : Number.NaN;
+  if (!(n >= 1 && n <= MAX_UID_COUNT)) {
+    throw new ConfigError(
+      `TRANSCODA_PLUGIN_UID_COUNT must be between 1 and ${MAX_UID_COUNT}, got "${value}"`,
+    );
+  }
+  const last = uid + n - 1;
+  if (last > 2147483647) {
+    throw new ConfigError(
+      `TRANSCODA_PLUGIN_UID_COUNT goes past 2147483647 (TRANSCODA_PLUGIN_UID ${uid} + ${n} - 1)`,
+    );
+  }
+  if (ownUid !== null && ownUid >= uid && ownUid <= last) {
+    throw new ConfigError(
+      `the server's uid ${ownUid} is in the plugin uid range ${uid}-${last} (TRANSCODA_PLUGIN_UID, TRANSCODA_PLUGIN_UID_COUNT)`,
+    );
+  }
+  return n;
+}
+
 /**
  * Null when `TRANSCODA_PLUGIN_UID` is unset. A set uid that cannot be honoured is an error, never a
  * quiet fall back to running plugins as the server's own user.
@@ -385,7 +420,8 @@ export function parseIsolation(
   if (rel === '' || (rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel))) {
     throw new ConfigError('TRANSCODA_PLUGIN_RUN_DIR must not be the config directory or inside it');
   }
-  return { uid, gid, runDir, setprivPath: env.TRANSCODA_SETPRIV || '/usr/bin/setpriv' };
+  const uidCount = isolationUidCount(env.TRANSCODA_PLUGIN_UID_COUNT, uid, ownUid);
+  return { uid, gid, uidCount, runDir, setprivPath: env.TRANSCODA_SETPRIV || '/usr/bin/setpriv' };
 }
 
 function parseOnUnlessFalse(name: string, value: string | undefined): boolean {
