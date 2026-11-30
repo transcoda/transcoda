@@ -6,7 +6,7 @@ describe('groupOf', () => {
     expect(['sonarr', 'radarr', 'bazarr', 'seerr'].map(groupOf)).toEqual(
       Array(4).fill('media-managers'),
     );
-    expect(groupOf('jellyfin')).toBe('media-servers');
+    expect(['jellyfin', 'plex', 'emby'].map(groupOf)).toEqual(Array(3).fill('media-servers'));
     expect(groupOf('tmdb')).toBe('metadata');
     expect([groupOf('apprise'), groupOf('discord'), groupOf('ntfy')]).toEqual([
       'notifications',
