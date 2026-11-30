@@ -46,24 +46,23 @@ export function isLatestRelease(tag: string, tags: readonly string[]): boolean {
   return h === undefined || compare(v, h) >= 0;
 }
 
-function main(args: string[]): void {
-  const tags = readFileSync(0, 'utf8').split('\n').filter(Boolean);
+/** What the command prints for `args` and the tags on stdin; throws on bad input. */
+export function command(args: readonly string[], stdin: string): string {
+  const tags = stdin.split('\n').filter(Boolean);
   if (args.length === 1 && args[0] === '--highest') {
     const highest = highestRelease(tags);
     if (!highest) throw new Error('no plain v<major>.<minor>.<patch> tag on stdin');
-    console.log(highest);
-    return;
+    return highest;
   }
   if (args.length === 1 && args[0] && !args[0].startsWith('-')) {
-    console.log(String(isLatestRelease(args[0], tags)));
-    return;
+    return String(isLatestRelease(args[0], tags));
   }
   throw new Error('usage: node scripts/release-latest.ts <tag> | --highest (tags on stdin)');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    main(process.argv.slice(2));
+    console.log(command(process.argv.slice(2), readFileSync(0, 'utf8')));
   } catch (e) {
     console.error(e instanceof Error ? e.message : e);
     process.exit(1);

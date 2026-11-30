@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { highestRelease, isLatestRelease } from './release-latest.ts';
+import { command, highestRelease, isLatestRelease } from './release-latest.ts';
 
 const script = join(import.meta.dirname, 'release-latest.ts');
 const cli = (args: string[], stdin: string) =>
@@ -62,19 +62,28 @@ describe('the command', () => {
   const stdin = `${TAGS.join('\n')}\nsdk-v1.2.0\nv0.11.0-rc.1\n`;
 
   it('prints whether the tag is the latest release', () => {
-    expect(cli(['v0.10.1'], stdin)).toMatchObject({ status: 0, stdout: 'true\n' });
-    expect(cli(['v0.2.2'], stdin)).toMatchObject({ status: 0, stdout: 'false\n' });
-    expect(cli(['v0.11.0-rc.1'], stdin)).toMatchObject({ status: 0, stdout: 'false\n' });
+    expect(command(['v0.10.1'], stdin)).toBe('true');
+    expect(command(['v0.2.2'], stdin)).toBe('false');
+    expect(command(['v0.11.0-rc.1'], stdin)).toBe('false');
   });
 
   it('prints the highest plain release tag', () => {
-    expect(cli(['--highest'], stdin)).toMatchObject({ status: 0, stdout: 'v0.10.1\n' });
+    expect(command(['--highest'], stdin)).toBe('v0.10.1');
   });
 
   it('fails without a plain tag for --highest, and on bad arguments', () => {
-    expect(cli(['--highest'], 'v1.0.0-rc.1\n').status).toBe(1);
-    expect(cli([], stdin).status).toBe(1);
-    expect(cli(['--latest'], stdin).status).toBe(1);
-    expect(cli(['v0.1.0', 'v0.2.0'], stdin).status).toBe(1);
+    expect(() => command(['--highest'], 'v1.0.0-rc.1\n')).toThrow(/no plain/);
+    expect(() => command([], stdin)).toThrow(/usage/);
+    expect(() => command(['--latest'], stdin)).toThrow(/usage/);
+    expect(() => command(['v0.1.0', 'v0.2.0'], stdin)).toThrow(/usage/);
+  });
+
+  // One node start per test: it takes seconds under emulation (pnpm test:docker on Apple silicon).
+  it('runs as a script: reads stdin and prints the answer', () => {
+    expect(cli(['v0.2.2'], stdin)).toMatchObject({ status: 0, stdout: 'false\n' });
+  });
+
+  it('exits 1 with the reason on bad input', () => {
+    expect(cli(['--highest'], 'sdk-v1.0.0\n')).toMatchObject({ status: 1, stderr: /no plain/ });
   });
 });
