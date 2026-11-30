@@ -150,6 +150,7 @@ const SESSION_ONLY: [string, 'GET' | 'POST' | 'PUT' | 'DELETE', string, unknown?
   ['settingsSave', 'PUT', '/plugins/secrets/settings', { settings: { apiKey: KEY } }],
   ['settingsTest', 'POST', '/plugins/secrets/settings/test', { settings: { apiKey: KEY } }],
   ['testMapping', 'POST', '/plugins/secrets/settings/test-mapping', { mapping }],
+  ['discover', 'POST', '/plugins/secrets/discover', {}],
   ['catalogsAdd', 'POST', '/plugins/catalogs', { url: 'https://c.test/index.json' }],
   ['catalogsRemove', 'DELETE', '/plugins/catalogs', { url: 'https://c.test/index.json' }],
 ];

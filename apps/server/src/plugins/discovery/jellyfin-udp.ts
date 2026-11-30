@@ -22,8 +22,15 @@ export interface UdpReply {
 
 export type Broadcast = (targets: readonly string[], signal: AbortSignal) => Promise<UdpReply[]>;
 
-/** Sends the question to each target address and collects answers for `LISTEN_MS`. */
-export const jellyfinBroadcast: Broadcast = (targets, signal) =>
+/**
+ * Sends the question to each target address and collects answers for `LISTEN_MS` (tests send to
+ * another `port` on loopback).
+ */
+export const jellyfinBroadcast = (
+  targets: readonly string[],
+  signal: AbortSignal,
+  port = JELLYFIN_PORT,
+): Promise<UdpReply[]> =>
   new Promise((resolve) => {
     const replies: UdpReply[] = [];
     const socket = createSocket({ type: 'udp4', reuseAddr: false });
@@ -48,7 +55,7 @@ export const jellyfinBroadcast: Broadcast = (targets, signal) =>
       if (closed) return;
       socket.setBroadcast(true);
       for (const target of targets) {
-        socket.send(JELLYFIN_QUESTION, JELLYFIN_PORT, target, () => undefined);
+        socket.send(JELLYFIN_QUESTION, port, target, () => undefined);
       }
     });
   });

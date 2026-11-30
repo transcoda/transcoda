@@ -77,6 +77,7 @@ plugins/         settings, crypto, installer, errors
   runtime/       supervisor, process, channel, isolation, limits, restart gate, hooks,
                  check-plugin and its sandbox expectations, dev plugins
   network/       fetch proxy, address policy, catalog-token hosts
+  discovery/     discovery.ts (entry, Auto-discover), run, targets, probe, jellyfin-udp; testing.ts
   testing/       build, sign, spawn, global setup, fake child; fixtures/ (the fixture plugins)
 engine/
   model/         what to do to a file: model.ts (entry, re-exports what code outside uses),
