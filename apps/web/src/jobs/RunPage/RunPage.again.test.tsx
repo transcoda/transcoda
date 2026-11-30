@@ -58,6 +58,7 @@ function file(
     planSummary: null,
     dependsOnSize: null,
     paused: false,
+    sidecarsOnly: false,
   };
 }
 

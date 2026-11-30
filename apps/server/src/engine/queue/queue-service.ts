@@ -6,10 +6,8 @@ import { QUEUE_FILES_MAX } from '@transcoda/contract';
 import {
   ACTIVE_JOB_STATES,
   type Issue,
-  type JobPlan,
   type JobState,
   parseFileName,
-  planSummary,
   type RunHours,
   type StoredJobMedia,
 } from '@transcoda/shared';
@@ -39,7 +37,15 @@ import {
   trimSlash,
   updateLibrary,
 } from '../../db/repos/libraries.ts';
-import { findRun, insertRun, listRuns, type RunRow, runCounts } from '../../db/repos/runs.ts';
+import {
+  findRun,
+  insertRun,
+  listRunFiles,
+  listRuns,
+  type RunFile,
+  type RunRow,
+  runCounts,
+} from '../../db/repos/runs.ts';
 import { findFeeder, findWorkflow } from '../../db/repos/workflows.ts';
 import { errorCode, type FsOps, nodeFsOps } from '../../platform/fs-ops.ts';
 import type { Logger } from '../../platform/logger.ts';
@@ -129,26 +135,6 @@ export interface RunSummary {
   counts: ReturnType<typeof runCounts>;
   workflowName: string;
   libraryName: string;
-}
-
-export interface RunFile {
-  jobId: string;
-  fileName: string;
-  filePath: string;
-  state: JobState;
-  reason: string | null;
-  beforeBytes: number | null;
-  afterBytes: number | null;
-  replacedTo: 'recycle' | 'deleted' | null;
-  workflowVersion: number;
-  /** Dry runs only: the estimated output size; null for a real run or a row without one. */
-  estimatedBytes: number | null;
-  /** Dry runs only: what the plan would do, in one line; null without a stored plan. */
-  planSummary: string | null;
-  /** A plan-only dry run decided by its size gate after encoding (#41); null otherwise. */
-  dependsOnSize: { minSavingPercent: number } | null;
-  /** The job itself is paused (a final job never is); the queue's own pause is not included. */
-  paused: boolean;
 }
 
 export interface RunDetail extends RunSummary {
@@ -872,45 +858,7 @@ export class QueueService {
   runSummary(runId: string): RunDetail | null {
     const run = findRun(this.db, runId);
     if (!run) return null;
-    const rows = this.db
-      .prepare(
-        `SELECT j.id AS jobId, j.path AS filePath, j.state AS state, j.reason AS reason,
-           COALESCE(r.before_bytes,
-             CASE WHEN j.state = 'already_processed' THEN f.size_bytes END) AS beforeBytes,
-           r.after_bytes AS afterBytes, r.replaced_to AS replacedTo,
-           j.workflow_version AS workflowVersion, j.dry_run AS dryRun,
-           r.estimated_bytes AS estimatedBytes, r.plan AS plan, j.paused AS paused
-         FROM jobs j LEFT JOIN job_results r ON r.job_id = j.id
-           LEFT JOIN files f ON f.id = j.file_id
-         WHERE j.run_id = ? ORDER BY j.rowid`,
-      )
-      .all(runId) as (Omit<RunFile, 'fileName' | 'planSummary' | 'dependsOnSize' | 'paused'> & {
-      dryRun: number;
-      paused: number;
-      plan: string | null;
-    })[];
-    return {
-      ...this.summarize(run),
-      files: rows.map((r) => {
-        // Dry runs only: the stored plan, parsed once for the summary and the size-gate outcome.
-        const plan = r.dryRun !== 0 && r.plan !== null ? (JSON.parse(r.plan) as JobPlan) : null;
-        return {
-          jobId: r.jobId,
-          fileName: basename(r.filePath),
-          filePath: r.filePath,
-          state: r.state,
-          reason: r.reason,
-          beforeBytes: r.beforeBytes,
-          afterBytes: r.afterBytes,
-          replacedTo: r.replacedTo,
-          workflowVersion: r.workflowVersion,
-          estimatedBytes: r.dryRun !== 0 ? r.estimatedBytes : null,
-          planSummary: plan ? planSummary(plan) : null,
-          dependsOnSize: r.state === 'dry_run' ? (plan?.dependsOnSize ?? null) : null,
-          paused: r.paused !== 0,
-        };
-      }),
-    };
+    return { ...this.summarize(run), files: listRunFiles(this.db, runId) };
   }
 
   /** Newest first. */

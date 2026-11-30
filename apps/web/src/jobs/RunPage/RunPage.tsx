@@ -16,7 +16,7 @@ import { usePageTitle } from '../../lib/page-title.ts';
 import { fmtFull, fmtStamp } from '../../lib/time.ts';
 import { usePhone } from '../../lib/use-phone.ts';
 import { Crumbs } from '../../libraries/Crumbs.tsx';
-import { DryRunBadge, VERDICT_ICON } from '../JobStateChip.tsx';
+import { DryRunBadge } from '../JobStateChip.tsx';
 import {
   dependsWord,
   estimatePercent,
@@ -29,20 +29,27 @@ import {
 } from '../job-text.ts';
 import { QUEUE_PAUSED_TEXT } from '../QueueBar.tsx';
 import { useQueue } from '../use-queue.ts';
-import { OutcomeChip, outcomeOf, outcomeVerdict, outcomeWord, RunCounts } from './RunCounts.tsx';
+import { OutcomeChip, outcomeLook, outcomeOf, RunCounts } from './RunCounts.tsx';
 import { RunProcessAgain } from './RunProcessAgain.tsx';
 
 type RunFile = RunDetail['files'][number];
 
-/** The estimate a dry-run file carries (only a file that would be rewritten has one). */
-const estimateOf = (f: RunFile): number | null => (f.state === 'dry_run' ? f.estimatedBytes : null);
+/**
+ * The estimate a dry-run file carries (only a file that would be rewritten has one; one that would
+ * write subtitle files alone keeps its video's size).
+ */
+const estimateOf = (f: RunFile): number | null =>
+  f.state === 'dry_run' && !f.sidecarsOnly ? f.estimatedBytes : null;
 
 /**
  * A test-encode file that would be rewritten: the size its output measured. None when its size
- * gate would write the track changes alone: the encode is not what a run writes.
+ * gate would write the track changes alone (the encode is not what a run writes) or it would write
+ * subtitle files alone (nothing was encoded).
  */
 const measuredOf = (f: RunFile): number | null =>
-  f.state === 'dry_run' && !writesTrackChangesOnly(f.reason) ? f.afterBytes : null;
+  f.state === 'dry_run' && !f.sidecarsOnly && !writesTrackChangesOnly(f.reason)
+    ? f.afterBytes
+    : null;
 
 /** A test-encode file's measured outcome ("Would replace", "315 MB → 190 MB (−40%)"), else null. */
 function measuredOutcome(f: RunFile): { word: string; detail: string } | null {
@@ -57,6 +64,7 @@ function measuredOutcome(f: RunFile): { word: string; detail: string } | null {
       afterBytes: f.afterBytes,
       replacedTo: null,
       sourceDamaged: false,
+      sidecarsOnly: f.sidecarsOnly,
     },
   });
 }
@@ -79,7 +87,8 @@ function noteText(f: RunFile, testEncode: boolean, queuePaused: boolean): string
   const measured = testEncode ? measuredOutcome(f) : null;
   if (measured) return f.state === 'dry_run' ? null : sentence(measured.detail);
   if (f.state === 'dry_run' && f.planSummary) return sentence(f.planSummary);
-  if (f.state === 'done') return null;
+  // A replaced file's sizes say it all; one that wrote subtitle files alone says which.
+  if (f.state === 'done' && !f.sidecarsOnly) return null;
   const reason = reasonOf(f);
   return reason ? sentence(reason) : null;
 }
@@ -91,7 +100,7 @@ function sizeText(f: RunFile, testEncode: boolean): string {
   if (measured !== null) return `${fmtBytes(f.beforeBytes)} → ${fmtBytes(measured)}`;
   const estimated = testEncode ? null : estimateOf(f);
   if (estimated !== null) return `${fmtBytes(f.beforeBytes)} → ≈${fmtBytes(estimated)}`;
-  if (f.state === 'done' && f.afterBytes !== null) {
+  if (f.state === 'done' && !f.sidecarsOnly && f.afterBytes !== null) {
     return `${fmtBytes(f.beforeBytes)} → ${fmtBytes(f.afterBytes)}`;
   }
   return fmtBytes(f.beforeBytes);
@@ -104,7 +113,8 @@ function sizeText(f: RunFile, testEncode: boolean): string {
 function estimatedSaving(files: RunFile[], testEncode: boolean): string | null {
   // A test-encode measured each file; it claims no estimate.
   if (testEncode) return null;
-  const dry = files.filter((f) => f.state === 'dry_run');
+  // A file that would write subtitle files alone changes no size: it needs no estimate.
+  const dry = files.filter((f) => f.state === 'dry_run' && !f.sidecarsOnly);
   const sized = dry.filter((f) => f.beforeBytes !== null && estimateOf(f) !== null);
   if (sized.length === 0) return null;
   const change = sized.reduce((n, f) => n + ((estimateOf(f) ?? 0) - (f.beforeBytes ?? 0)), 0);
@@ -118,6 +128,7 @@ function FileChip({ f, run }: { f: RunFile; run: RunDetail['run'] }) {
     <OutcomeChip
       outcome={outcomeOf(f.state)}
       dryRun={run.dryRun}
+      sidecarsOnly={f.sidecarsOnly}
       testEncode={run.testEncode}
       // The heading carries the run's "Dry run" badge once; no row repeats it.
       badge={false}
@@ -207,9 +218,9 @@ function FilesCards({
   return (
     <div className="run-cards">
       {files.map((f) => {
-        const outcome = outcomeOf(f.state);
-        const verdict = outcomeVerdict(outcome, run.dryRun);
-        const word = dependsWord({ ...f, dryRun: run.dryRun }) ?? outcomeWord(outcome, run.dryRun);
+        const look = outcomeLook(outcomeOf(f.state), run.dryRun, f.sidecarsOnly);
+        const verdict = look.verdict;
+        const word = dependsWord({ ...f, dryRun: run.dryRun }) ?? look.word;
         const size = sizeText(f, run.testEncode);
         // "Queued · Queue paused", "In progress · Paused": the Jobs list's words for a wait.
         const wait = queuedWait(f, queuePaused) ?? (f.paused ? 'Paused' : null);
@@ -217,7 +228,7 @@ function FilesCards({
         return (
           <Link key={f.jobId} href={`/jobs/${f.jobId}`} className="phone-finished">
             <span className={`phone-finished-icon is-${verdict}`}>
-              <Icon name={VERDICT_ICON[outcomeVerdict(outcome)]} size={16} />
+              <Icon name={look.icon} size={16} />
             </span>
             <span className="phone-finished-text">
               <b>

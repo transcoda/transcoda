@@ -43,7 +43,9 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-      - run: node scripts/check-lockfile.ts
+      - uses: transcoda/.github/actions/lockfile@6cbab13a1460137b6f20094173bc49b4c39b83e8 # v1.3.0
+        with:
+          package-locks: docker/corepack/package-lock.json
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm --filter @transcoda/sdk test

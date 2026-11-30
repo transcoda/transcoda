@@ -84,12 +84,37 @@ export function outcomeVerdict(outcome: OutcomeKey, dryRun = false): Verdict {
 }
 
 /**
+ * How a run file's outcome is drawn: the chip's colour (verdict), icon and word. A file that wrote
+ * (or would write) subtitle files alone gets the Jobs list's "Subtitles written" / "Would write
+ * subtitles" and its captions icon, never "Replaced".
+ */
+export function outcomeLook(
+  outcome: OutcomeKey,
+  dryRun: boolean,
+  sidecarsOnly = false,
+): { verdict: Verdict; icon: IconName; word: string } {
+  if (sidecarsOnly && (outcome === 'done' || outcome === 'dry_run')) {
+    return {
+      verdict: dryRun ? 'dry' : 'sidecars',
+      icon: VERDICT_ICON.sidecars,
+      word: dryRun ? WOULD_WRITE_SUBTITLES : VERDICT_WORD.sidecars,
+    };
+  }
+  return {
+    verdict: outcomeVerdict(outcome, dryRun),
+    icon: VERDICT_ICON[OUTCOME_VERDICT[outcome]],
+    word: outcomeWord(outcome, dryRun),
+  };
+}
+
+/**
  * A run file's outcome as the Jobs list chip (same size, colours and icons). A dry run's file shows
  * what would have happened, with the dashed "Dry run" badge beside it.
  */
 export function OutcomeChip({
   outcome,
   dryRun = false,
+  sidecarsOnly = false,
   estimate = null,
   word = null,
   testEncode = false,
@@ -98,6 +123,8 @@ export function OutcomeChip({
 }: {
   outcome: OutcomeKey;
   dryRun?: boolean;
+  /** The file wrote (or would write) subtitle files alone: no estimate, the video keeps its size. */
+  sidecarsOnly?: boolean;
   /** A dry run's estimated size change ("−34%"), appended to the word. */
   estimate?: string | null;
   /** Replaces the outcome's word ("Would replace if it saves ≥ 25%" when the size gate decides). */
@@ -112,13 +139,13 @@ export function OutcomeChip({
    */
   badge?: boolean;
 }) {
-  const verdict = outcomeVerdict(outcome, dryRun);
-  const text = word ?? outcomeWord(outcome, dryRun);
+  const look = outcomeLook(outcome, dryRun, sidecarsOnly);
+  const text = word ?? look.word;
   return (
     <span className="job-chips">
-      <span className={`job-chip is-${verdict}`}>
-        <Icon name={VERDICT_ICON[OUTCOME_VERDICT[outcome]]} size={13} />
-        {estimate ? `${text} · ${estimate}` : text}
+      <span className={`job-chip is-${look.verdict}`}>
+        <Icon name={look.icon} size={13} />
+        {estimate && !sidecarsOnly ? `${text} · ${estimate}` : text}
       </span>
       {badge ? <DryRunBadge testEncode={testEncode} /> : null}
       {paused ? <PausedChip /> : null}

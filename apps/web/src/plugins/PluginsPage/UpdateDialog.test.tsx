@@ -143,6 +143,10 @@ describe('UpdateDialog', () => {
     expect(dialog.textContent).not.toContain('new');
     cleanup();
     ({ dialog } = show({ wouldBreak: [], needsReview: [], unknown: false }, { network: null }));
-    expect(within(dialog).getByText('Not listed: this build predates host lists.')).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        "Not listed: the catalog doesn't say which hosts this build connects to.",
+      ),
+    ).toBeTruthy();
   });
 });

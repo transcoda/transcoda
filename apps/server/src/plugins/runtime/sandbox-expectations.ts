@@ -25,6 +25,16 @@ const BASE: Record<string, string | RegExp> = {
   topLevelFetch: 'use ctx.fetch',
   evalString: 'EvalError',
   processBinding: 'ERR_ACCESS_DENIED',
+  // The host never gets --allow-net, so the permission model refuses every socket and DNS query;
+  // ctx.fetch, through the server's proxy, is the only way out.
+  tcpConnect: 'ERR_ACCESS_DENIED',
+  tlsConnect: 'ERR_ACCESS_DENIED',
+  unixConnect: 'ERR_ACCESS_DENIED',
+  tcpListen: 'ERR_ACCESS_DENIED',
+  udpBind: 'ERR_ACCESS_DENIED',
+  httpGet: 'ERR_ACCESS_DENIED',
+  dnsLookup: 'ERR_ACCESS_DENIED',
+  dnsResolve: 'ERR_ACCESS_DENIED',
 };
 
 /**
