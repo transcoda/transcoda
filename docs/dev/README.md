@@ -7,7 +7,7 @@ The rules in force today for each part of the code. Where a page and the code di
 - [Testing](testing.md): test tiers, fixtures, browser tests and screenshots
 - [The encode engine](engine.md)
 - [Server: API, auth, database, MCP](server-api.md)
-- [The plugin host](plugins-host.md)
+- [The plugin host](plugins-host.md), and its [threat model](plugins-threat-model.md)
 - [The web app](web-ui.md)
 - [The website](site.md): transcoda.app
 - [CI, the image and releases](ci-release.md)

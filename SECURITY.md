@@ -77,4 +77,4 @@ In scope:
 
 The official plugins and the signed catalog live in [transcoda-plugins](https://github.com/transcoda/transcoda-plugins); report problems with them there (reports here are forwarded too).
 
-Plugins are trusted code: the sandbox protects against accidents, not against a plugin written to do harm. What it does and doesn't do is in [`docs/plugin-sdk.md`](docs/plugin-sdk.md#what-the-sandbox-does-and-does-not-do).
+Plugins are trusted code: the sandbox protects against accidents, not against a plugin written to do harm. What it does and doesn't do is in [`docs/plugin-sdk.md`](docs/plugin-sdk.md#what-the-sandbox-does-and-does-not-do). The threat model behind it, with what each boundary protects and what is left, is [`docs/dev/plugins-threat-model.md`](docs/dev/plugins-threat-model.md).
