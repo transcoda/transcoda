@@ -8,11 +8,9 @@ describe('groupOf', () => {
     );
     expect(groupOf('jellyfin')).toBe('media-servers');
     expect(groupOf('tmdb')).toBe('metadata');
-    expect([groupOf('apprise'), groupOf('discord'), groupOf('ntfy')]).toEqual([
-      'notifications',
-      'notifications',
-      'notifications',
-    ]);
+    expect(['apprise', 'discord', 'ntfy', 'slack'].map(groupOf)).toEqual(
+      Array(4).fill('notifications'),
+    );
     expect(groupOf('example')).toBe('other');
   });
 });
