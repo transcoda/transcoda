@@ -81,10 +81,18 @@ export function useReplay(examples: readonly Example[]): Replay {
       frame.ms,
     );
     return () => clearTimeout(timer);
-  }, [still, reduced, last, at, frame, pos.rotate, examples.length]);
+    // `pos` itself: picking the example that plays starts its first frame's timer afresh.
+  }, [still, reduced, last, at, frame, pos, examples.length]);
+  // Held still (`?still`), a picked example shows its finished run, not its empty start.
   const pick = useCallback(
-    (i: number) => setPos((p) => ({ example: i, frame: 0, rotate: false, start: p.start + 1 })),
-    [],
+    (i: number) =>
+      setPos((p) => ({
+        example: i,
+        frame: still ? Number.MAX_SAFE_INTEGER : 0,
+        rotate: false,
+        start: p.start + 1,
+      })),
+    [still],
   );
   return {
     example,

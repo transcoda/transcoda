@@ -202,6 +202,9 @@ function run(data: Recorded, demos: readonly Demo[]): Frame[] {
       const type = typeOf.get(step.nodeId);
       const trace = job.trace.filter((e) => reached.has(e.nodeId));
       const own = trace.filter((e) => e.nodeId === step.nodeId);
+      // A job with nothing to do ends once it is planned: its finish steps (Render, Replace
+      // original) are on the walk with their planned entries, but never ran.
+      if (job.state === 'nothing_to_do' && own[0]?.phase === 'finish') break;
       const state = stateAt(type, own[0]?.phase);
       const at = (entries: TraceEntry[]): TraceSource => ({
         trace: entries,
@@ -218,9 +221,14 @@ function run(data: Recorded, demos: readonly Demo[]): Frame[] {
           type === RENDER_TYPE && own.length > 1
             ? trace.filter((e) => e !== own.at(-1))
             : trace.filter((e) => type === RENDER_TYPE || e.nodeId !== step.nodeId);
+        // Nor has it left by a port yet, so none of its outputs is lit.
+        const running = {
+          ...at(working),
+          steps: [...job.path.slice(0, i), { ...step, port: null }],
+        };
         for (let p = 0; p <= 100; p += PROGRESS_STEP) {
           push({
-            source: at(working),
+            source: running,
             progress: p,
             activity: activity(state, p),
             ms: PROGRESS_TICK_MS,

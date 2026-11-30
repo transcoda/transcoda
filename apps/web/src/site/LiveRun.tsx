@@ -81,11 +81,14 @@ export function LiveRun() {
   const panel = useTallest(example.id);
   const onKey = (e: KeyboardEvent) => {
     const n = EXAMPLES.length;
+    // From the focused tab: the rotation may have moved the selection on since it took focus.
+    const focused = tabs.current.indexOf(e.target as HTMLButtonElement);
+    const from = focused < 0 ? index : focused;
     const to =
       e.key === 'ArrowRight'
-        ? (index + 1) % n
+        ? (from + 1) % n
         : e.key === 'ArrowLeft'
-          ? (index - 1 + n) % n
+          ? (from - 1 + n) % n
           : e.key === 'Home'
             ? 0
             : e.key === 'End'

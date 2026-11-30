@@ -134,6 +134,32 @@ describe('the example tabs', () => {
     expect(meter()).toEqual({ live: 'Embed subtitles · finished', figure: '5subtitles embedded' });
   });
 
+  it('move on from the focused tab, even after the rotation moved the selection', async () => {
+    fakeTimers();
+    await show();
+    const first = screen.getByRole('tab', { name: 'Save space' });
+    first.focus();
+    await play(runMs(0) + 100);
+    expect(selected()).toBe('Tidy tracks');
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    expect(selected()).toBe('Tidy tracks');
+    expect(document.activeElement?.textContent).toBe('Tidy tracks');
+  });
+
+  it('held still (?still), show a picked example finished', async () => {
+    window.history.replaceState(null, '', '?still');
+    try {
+      await show();
+      fireEvent.click(screen.getByRole('tab', { name: 'Embed subtitles' }));
+      expect(meter()).toEqual({
+        live: 'Embed subtitles · finished',
+        figure: '5subtitles embedded',
+      });
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('move with the arrow keys, Home and End, taking the focus along', async () => {
     await show();
     const first = screen.getByRole('tab', { name: 'Save space' });

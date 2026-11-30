@@ -89,19 +89,12 @@ describe('the recorded runs (replay.json)', () => {
 });
 
 describe('what the site counts matches the recorded traces', () => {
-  /** The listed and kept tracks in Keep languages' reason ("audio: fr, en → kept en"). */
-  const removedBy = (reason: string) =>
-    [...reason.matchAll(/(?:audio|subtitles): ([^→;]+) → kept ([^;]+)/g)].reduce(
-      (sum, [, listed = '', kept = '']) => sum + listed.split(',').length - kept.split(',').length,
-      0,
-    );
-
   it('Tidy tracks: the tracks Keep languages and Remove duplicate audio dropped', () => {
-    const removed = TIDY.run.jobs.map((job) => {
-      const languages = job.trace.find((e) => e.nodeId === 'languages');
-      const dropped = job.trace.find((e) => e.nodeId === 'duplicates')?.findings.dropped;
-      return removedBy(languages?.reason ?? '') + (Array.isArray(dropped) ? dropped.length : 0);
-    });
+    const droppedBy = (job: (typeof TIDY.run.jobs)[number], nodeId: string) =>
+      job.trace.find((e) => e.nodeId === nodeId)?.changes?.dropped.length ?? 0;
+    const removed = TIDY.run.jobs.map(
+      (job) => droppedBy(job, 'languages') + droppedBy(job, 'duplicates'),
+    );
     expect(removed).toEqual([9, 1, 0]);
     expect(TIDY.demos.map((d) => d.counts)).toEqual(removed);
   });
@@ -208,6 +201,35 @@ describe('buildFrames', () => {
       expect(f.source.currentNode?.nodeId).toBe('check');
       expect(f.activity).toBe('Verifying · checking the source');
       expect(f.source.trace.some((e) => e.nodeId === 'check')).toBe(false);
+      // Nor is an output lit before the verdict.
+      expect(f.source.steps.at(-1)?.port).toBeNull();
+    }
+  });
+
+  it('shows Check source’s verdict right after the read, before the job moves on', () => {
+    const run = framesOf(DAMAGE);
+    const ends = run.flatMap((f, i) => (f.progress === 100 ? [i] : []));
+    const verdicts = ends.map((i) => run[i + 1]);
+    expect(verdicts.map((f) => f?.source.trace.find((e) => e.nodeId === 'check')?.port)).toEqual([
+      'ok',
+      'damaged',
+      'ok',
+    ]);
+    expect(verdicts.map((f) => f?.source.currentNode?.nodeId)).toEqual(['check', 'check', 'check']);
+    expect(overlayOf(DAMAGE)(verdicts[1] as Frame).nodes.get('notify')?.status).not.toBe('done');
+  });
+
+  it('ends a job with nothing to do once it is planned: no Render or Replace original runs', () => {
+    for (const e of [TIDY, EMBED]) {
+      const run = framesOf(e);
+      const noop = e.run.jobs.findIndex((j) => j.state === 'nothing_to_do');
+      const start = run.findIndex((f) => f.log.at(-1)?.text.includes(e.demos[noop]?.file ?? '?'));
+      const ownFrames = run.slice(start, run.indexOf(settledOf(run)[noop] as Frame));
+      expect(ownFrames.length).toBeGreaterThan(1);
+      const at = new Set(ownFrames.map((f) => f.source.currentNode?.nodeId));
+      expect(at.has('render')).toBe(false);
+      expect(at.has('replace')).toBe(false);
+      expect(ownFrames.some((f) => f.progress !== null)).toBe(false);
     }
   });
 

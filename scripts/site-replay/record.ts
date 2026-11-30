@@ -17,6 +17,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   utimes,
   writeFile,
@@ -140,48 +141,15 @@ for (const port of [PORT, PORT + 1]) {
     process.exit(1);
   }
 }
-// A new folder for each run, removed at the end: nothing the script did not make is touched.
-const WORK = await mkdtemp(join(tmpdir(), 'transcoda-site-replay-'));
-for (const d of ['config', 'transcode', 'run', 'media/Movies']) {
-  await mkdir(join(WORK, d), { recursive: true });
-}
-const media = await realpath(join(WORK, 'media'));
-const old = new Date(Date.now() - 24 * 3600_000);
-const saveSpaceGraph = JSON.parse(
-  await readFile(join(ROOT, 'examples/workflows/save-space.json'), 'utf8'),
-) as Example['graph'];
-const EXAMPLES = examples(saveSpaceGraph, HOOK_URL);
-/** Each example's clips, made before the server starts. */
-const files = new Map<Example, string[]>();
-for (const example of EXAMPLES) {
-  const made: string[] = [];
-  for (const clip of example.clips) {
-    const folder = join(media, 'Movies', clip.title);
-    await mkdir(folder, { recursive: true });
-    const file = join(folder, `${clip.title}.mkv`);
-    await clip.make(file);
-    // Old enough to have settled, with the subtitle files next to it.
-    for (const name of await readdir(folder)) await utimes(join(folder, name), old, old);
-    made.push(file);
-  }
-  files.set(example, made);
-}
-
-// Notify webhook's listener: it answers every post, so the job gets no warning.
-let hooks = 0;
-const hook = createServer((req, res) => {
-  hooks++;
-  req.resume();
-  req.on('end', () => res.writeHead(204).end());
-});
-await new Promise<void>((resolve) => hook.listen(PORT + 1, '127.0.0.1', resolve));
-
 interface JobDetail {
   state: string;
   path: unknown[];
   trace: unknown[];
   graph: unknown;
 }
+
+/** Each example's clips, made before the server starts. */
+const files = new Map<Example, string[]>();
 
 /** Runs one example's clips, one after the other; each job as jobs.get gives it. */
 async function record(example: Example, workflowId: string) {
@@ -214,9 +182,46 @@ async function record(example: Example, workflowId: string) {
   };
 }
 
-const server = startServer();
-child = server;
+// Notify webhook's listener: it answers every request, so the job gets no warning. Only the
+// webhook's own posts count.
+let hooks = 0;
+const hook = createServer((req, res) => {
+  if (req.method === 'POST' && req.url === HOOK_PATH) hooks++;
+  req.resume();
+  req.on('end', () => res.writeHead(204).end());
+});
+
+// A new folder for each run, removed at the end (even when a clip fails): nothing the script did
+// not make is touched.
+const WORK = await mkdtemp(join(tmpdir(), 'transcoda-site-replay-'));
+let server: ChildProcess | null = null;
 try {
+  for (const d of ['config', 'transcode', 'run', 'media/Movies']) {
+    await mkdir(join(WORK, d), { recursive: true });
+  }
+  const media = await realpath(join(WORK, 'media'));
+  const old = new Date(Date.now() - 24 * 3600_000);
+  const saveSpaceGraph = JSON.parse(
+    await readFile(join(ROOT, 'examples/workflows/save-space.json'), 'utf8'),
+  ) as Example['graph'];
+  const EXAMPLES = examples(saveSpaceGraph, HOOK_URL);
+  for (const example of EXAMPLES) {
+    const made: string[] = [];
+    for (const clip of example.clips) {
+      const folder = join(media, 'Movies', clip.title);
+      await mkdir(folder, { recursive: true });
+      const file = join(folder, `${clip.title}.mkv`);
+      await clip.make(file);
+      // Old enough to have settled, with the subtitle files next to it.
+      for (const name of await readdir(folder)) await utimes(join(folder, name), old, old);
+      made.push(file);
+    }
+    files.set(example, made);
+  }
+
+  await new Promise<void>((resolve) => hook.listen(PORT + 1, '127.0.0.1', resolve));
+  server = startServer();
+  child = server;
   await waitFor('the server', async () =>
     (await fetch(`${BASE}/api/v1/system/health`)).ok ? true : null,
   );
@@ -240,15 +245,26 @@ try {
   }
   // One damaged file, one post.
   if (hooks !== 1) throw new Error(`not written: Notify webhook was called ${hooks} times, not 1`);
-  await writeFile(OUT, `${shown({ examples: recorded }, media)}\n`);
-  // In the repo's JSON style, so `pnpm check` passes on it as written.
-  execFileSync('pnpm', ['exec', 'biome', 'format', '--write', OUT], { cwd: ROOT, stdio: 'ignore' });
+  // Written and formatted beside the replay, then moved over it: a failed format leaves the last
+  // good replay in place. In the repo's JSON style, so `pnpm check` passes on it as written.
+  const draft = `${OUT}.draft.json`;
+  try {
+    await writeFile(draft, `${shown({ examples: recorded }, media)}\n`);
+    execFileSync('pnpm', ['exec', 'biome', 'format', '--write', draft], {
+      cwd: ROOT,
+      stdio: 'ignore',
+    });
+    await rename(draft, OUT);
+  } finally {
+    await rm(draft, { force: true });
+  }
   log(`wrote ${OUT.slice(ROOT.length)}`);
 } finally {
-  hook.close();
-  if (!exited(server)) {
-    const done = new Promise((resolve) => server.once('exit', resolve));
-    server.kill('SIGTERM');
+  if (hook.listening) hook.close();
+  const started = server;
+  if (started && !exited(started)) {
+    const done = new Promise((resolve) => started.once('exit', resolve));
+    started.kill('SIGTERM');
     await done;
   }
   await rm(WORK, { recursive: true, force: true });
