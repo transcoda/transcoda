@@ -17,8 +17,13 @@
   flex-direction: column;
   gap: var(--sp-3);
 }
-.run-stats .stat-tile {
-  flex: 0 1 200px;
+/* The tiles are a grid of equal columns that wraps rather than squeezing every tile into one row:
+   a run can show up to eleven (subtitles written, canceled, already processed, queued, in
+   progress), and a mono caps label must never be cut (#415). A column is wide enough for the
+   longest word of a label (PROCESSED, SUBTITLES); longer labels wrap between words. */
+.run-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
 }
 .run-dry-summary {
   color: var(--muted);
@@ -102,14 +107,20 @@
   .run-page .page-head h1 {
     font-size: var(--fs-h1);
   }
-  /* Phone: the saved tile on its own row, the outcomes side by side under it. */
+  /* Phone: three outcomes to a row (two at 320 px), with the Saved tile (a real run's first)
+     across the whole row above them. 12px side padding, as on the Jobs tiles, keeps a word like
+     SUBTITLES inside its tile. */
   .run-stats {
-    flex-wrap: wrap;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   }
   .run-stats .stat-tile {
-    flex: 1 1 0;
+    padding-inline: var(--sp-3);
   }
-  .run-stats .stat-tile:first-child {
-    flex-basis: 100%;
+  .run-stats .stat-tile.is-saved {
+    grid-column: 1 / -1;
+  }
+  /* A label that takes two lines (KEPT ORIGINAL) leaves its figure level with its neighbours'. */
+  .run-stats .stat-tile:not(.is-saved) .stat-value {
+    margin-top: auto;
   }
 }

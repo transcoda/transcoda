@@ -279,7 +279,14 @@ export function RunCounts({
       {tiles.length > 0 ? (
         <ul className="stat-tiles run-stats" aria-label="Outcomes">
           {tiles.map((t) => (
-            <StatTile key={t.key} label={t.label} value={t.value} sub={t.sub} zero={t.zero} />
+            <StatTile
+              key={t.key}
+              label={t.label}
+              value={t.value}
+              sub={t.sub}
+              zero={t.zero}
+              {...(t.key === 'saved' ? { className: 'is-saved' } : {})}
+            />
           ))}
         </ul>
       ) : null}

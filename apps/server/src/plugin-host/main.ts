@@ -18,6 +18,7 @@ import {
   triggerMetadata,
 } from '@transcoda/sdk';
 import {
+  capLogText,
   type FetchInput,
   type FetchResult,
   type HostMessage,
@@ -110,7 +111,8 @@ function asObject(value: JsonValue): JsonObject {
 }
 
 function sendLog(level: LogLevel, message: string, jobId: string | null): void {
-  send({ v: PROTOCOL_VERSION, id: 'log', type: 'log', level, message: redact(message), jobId });
+  const text = capLogText(redact(message));
+  send({ v: PROTOCOL_VERSION, id: 'log', type: 'log', level, message: text, jobId });
 }
 
 interface CallState {

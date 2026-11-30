@@ -7,6 +7,8 @@ import {
   compareVersions,
   prepareHighlights,
   prependChangelog,
+  ReleaseError,
+  run,
   takesHighlights,
 } from './release-notes.ts';
 
@@ -17,6 +19,19 @@ const note = (name: string, type: string, text: string) =>
   writeFileSync(join(root, '.changes', name), `---\ntype: ${type}\n---\n${text}\n`);
 const cli = (...args: string[]) =>
   spawnSync('node', [script, ...args, '--root', root], { encoding: 'utf8' });
+/**
+ * The command run in process, with the same result shape as `cli`. Starting node takes seconds
+ * under emulation, which put tests near their timeout, so only the tests of the command's own exit
+ * code and output start it; the rest test what a release does through this.
+ */
+const release = (...args: string[]) => {
+  try {
+    return { status: 0, stdout: `${run([...args, '--root', root])}\n`, stderr: '' };
+  } catch (error) {
+    if (!(error instanceof ReleaseError)) throw error;
+    return { status: 1, stdout: '', stderr: `${error.message}\n` };
+  }
+};
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
 const highlights = (text: string, images: string[] = []) => {
   writeFileSync(join(root, '.changes/highlights.md'), text);
@@ -111,7 +126,7 @@ describe('cli', () => {
       );
     }
     note('a.md', 'new', 'First.');
-    const r = cli('0.1.0', '--date', '2026-10-26');
+    const r = release('0.1.0', '--date', '2026-10-26');
     expect(r.status).toBe(0);
     for (const dir of pkgs) {
       expect(read(join(dir, 'package.json'))).toBe(
@@ -124,7 +139,7 @@ describe('cli', () => {
   it('refuses a version that is not newer than the current one, changing nothing', () => {
     writeFileSync(join(root, 'package.json'), '{\n  "version": "0.2.0"\n}\n');
     note('a.md', 'new', 'First.');
-    const r = cli('0.1.0', '--date', '2026-10-26');
+    const r = release('0.1.0', '--date', '2026-10-26');
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('0.1.0 is not newer than the current version 0.2.0');
     expect(existsSync(join(root, '.changes/a.md'))).toBe(true);
@@ -133,9 +148,10 @@ describe('cli', () => {
 
   it('keeps past versions, newest first', () => {
     note('a.md', 'new', 'One.');
-    expect(cli('1.0.0', '--date', '2026-10-01').status).toBe(0);
+    // One node start per test: setup runs in process, so the test stays fast under emulation.
+    run(['1.0.0', '--date', '2026-10-01', '--root', root]);
     note('b.md', 'fixed', 'Two.');
-    expect(cli('1.1.0-rc.1', '--date', '2026-10-02').status).toBe(0);
+    expect(release('1.1.0-rc.1', '--date', '2026-10-02').status).toBe(0);
     const list = JSON.parse(read('apps/server/src/changelog.json'));
     expect(list.map((r: { version: string }) => r.version)).toEqual(['1.1.0-rc.1', '1.0.0']);
     const changelog = read('CHANGELOG.md');
@@ -158,10 +174,10 @@ describe('cli', () => {
 
   it('refuses a duplicate version and changes nothing', () => {
     note('a.md', 'new', 'One.');
-    cli('1.0.0');
+    run(['1.0.0', '--root', root]);
     note('b.md', 'new', 'Two.');
     const before = read('CHANGELOG.md');
-    const r = cli('1.0.0');
+    const r = release('1.0.0');
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/already exists/);
     expect(read('CHANGELOG.md')).toBe(before);
@@ -171,7 +187,7 @@ describe('cli', () => {
   it('refuses invalid notes naming the file', () => {
     note('good.md', 'new', 'Fine.');
     note('bad.md', 'oops', 'Text.');
-    const r = cli('1.0.0');
+    const r = release('1.0.0');
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('bad.md');
     expect(existsSync(join(root, 'CHANGELOG.md'))).toBe(false);
@@ -179,7 +195,7 @@ describe('cli', () => {
 
   it('dry run prints and changes nothing', () => {
     note('a.md', 'new', 'One.');
-    const r = cli('1.0.0', '--dry-run');
+    const r = release('1.0.0', '--dry-run');
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('## 1.0.0');
     expect(r.stdout).toContain('One.');
@@ -240,7 +256,7 @@ describe('cli highlights', () => {
   it('puts highlights and screenshots above the notes in a minor release', () => {
     note('a.md', 'new', 'A new thing.');
     highlights('A calmer Jobs page.\n\n![The Jobs page](images/jobs.png)\n', ['jobs.png']);
-    const r = cli('0.4.0', '--date', '2026-11-20');
+    const r = release('0.4.0', '--date', '2026-11-20');
     expect(r.status).toBe(0);
     const changelog = read('CHANGELOG.md');
     expect(changelog).toContain(
@@ -262,9 +278,10 @@ describe('cli highlights', () => {
     for (const version of ['0.3.1', '0.4.0-rc.1']) {
       note('a.md', 'fixed', 'Fixed.');
       highlights('Later.\n\n![x](images/x.png)\n', ['x.png']);
-      const r = cli(version, '--date', '2026-11-20');
-      expect(r.status).toBe(0);
-      expect(r.stdout).toContain('kept for the next minor release');
+      // In process: two releases in one test, and node's start is slow under emulation.
+      expect(run([version, '--date', '2026-11-20', '--root', root])).toContain(
+        'kept for the next minor release',
+      );
       expect(read('CHANGELOG.md')).not.toContain('Later.');
       expect(existsSync(join(root, '.changes/highlights.md'))).toBe(true);
       expect(existsSync(join(root, '.changes/images/x.png'))).toBe(true);
@@ -275,7 +292,7 @@ describe('cli highlights', () => {
   it('refuses a broken image link, changing nothing', () => {
     note('a.md', 'new', 'One.');
     highlights('![x](images/typo.png)\n', ['x.png']);
-    const r = cli('0.4.0');
+    const r = release('0.4.0');
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('images/typo.png is not in .changes/images/');
     expect(existsSync(join(root, 'CHANGELOG.md'))).toBe(false);
@@ -287,8 +304,7 @@ describe('cli highlights', () => {
     highlights('![x](images/x.png)\n', ['x.png']);
     mkdirSync(join(root, 'docs'));
     writeFileSync(join(root, 'docs/releases'), 'not a folder');
-    const r = cli('0.4.0');
-    expect(r.status).not.toBe(0);
+    expect(() => release('0.4.0')).toThrow();
     expect(existsSync(join(root, 'CHANGELOG.md'))).toBe(false);
     expect(existsSync(join(root, '.changes/a.md'))).toBe(true);
     expect(existsSync(join(root, '.changes/highlights.md'))).toBe(true);
@@ -300,8 +316,9 @@ describe('cli highlights', () => {
     highlights('![x](images/x.png)\n', ['x.png']);
     writeFileSync(join(root, 'CHANGELOG.md'), '# Changelog\n\n## 0.3.0 — 2026-11-01\n\n- Old.\n');
     mkdirSync(join(root, 'release-notes.md'));
-    const r = cli('0.4.0');
-    expect(r.status).not.toBe(0);
+    // In process: the rollback is what is tested here, and the command's own exit code has tests
+    // above. Two node starts made this test slow enough to time out under emulation.
+    expect(() => run(['0.4.0', '--root', root])).toThrow();
     expect(read('CHANGELOG.md')).toBe('# Changelog\n\n## 0.3.0 — 2026-11-01\n\n- Old.\n');
     expect(existsSync(join(root, 'apps/server/src/changelog.json'))).toBe(false);
     expect(existsSync(join(root, 'docs/releases/0.4.0'))).toBe(false);
@@ -309,14 +326,15 @@ describe('cli highlights', () => {
     expect(existsSync(join(root, '.changes/a.md'))).toBe(true);
     expect(existsSync(join(root, '.changes/highlights.md'))).toBe(true);
     rmSync(join(root, 'release-notes.md'), { recursive: true });
-    expect(cli('0.4.0').status).toBe(0);
+    expect(run(['0.4.0', '--root', root])).toContain('Release 0.4.0');
+    expect(existsSync(join(root, '.changes/a.md'))).toBe(false);
   });
 
   it('refuses images without a highlights file', () => {
     note('a.md', 'new', 'One.');
     mkdirSync(join(root, '.changes/images'));
     writeFileSync(join(root, '.changes/images/x.png'), 'png');
-    const r = cli('0.4.0');
+    const r = release('0.4.0');
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('no .changes/highlights.md');
   });
@@ -324,6 +342,6 @@ describe('cli highlights', () => {
   it('does not read highlights.md as a note', () => {
     note('a.md', 'new', 'One.');
     highlights('Prose without front matter.\n');
-    expect(cli('1.0.0').status).toBe(0);
+    expect(release('1.0.0').status).toBe(0);
   });
 });
