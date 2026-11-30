@@ -8,6 +8,8 @@ import {
   PluginCatalogInputSchema,
   PluginCatalogOutputSchema,
   PluginDetailSchema,
+  PluginDiscoverInputSchema,
+  PluginDiscoverOutputSchema,
   PluginInstallInputSchema,
   PluginNameInputSchema,
   PluginRemoveInputSchema,
@@ -186,4 +188,14 @@ export const plugins = {
     .errors({ ...mutationErrors, ...pickErrors('NOT_FOUND') })
     .input(PathMappingTestInputSchema)
     .output(PathMappingTestOutputSchema),
+  discover: oc
+    .route({
+      method: 'POST',
+      path: '/plugins/{name}/discover',
+      tags,
+      summary: "Search the network for a plugin's service (session only)",
+    })
+    .errors({ ...mutationErrors, ...pickErrors('NOT_FOUND', 'RATE_LIMITED') })
+    .input(PluginDiscoverInputSchema)
+    .output(PluginDiscoverOutputSchema),
 };

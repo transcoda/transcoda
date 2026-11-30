@@ -61,6 +61,10 @@ export function detailOf(rec: Installed, parts: RowParts): PluginDetail {
           title: i.title ?? id,
           settingsSchema: i.settingsSchema,
           requires: i.requires ?? null,
+          // From the stored manifest only, like the search itself.
+          ...(rec.manifest.discovery
+            ? { discovery: { setting: rec.manifest.discovery.setting } }
+            : {}),
         }
       : null,
     triggers: rec.triggers.map((t) => {

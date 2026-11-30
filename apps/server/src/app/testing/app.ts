@@ -15,6 +15,7 @@ import type { RegisteredNode } from '../../nodes/registry.ts';
 import { type Config, loadConfig } from '../../platform/config.ts';
 import type { FsOps } from '../../platform/fs-ops.ts';
 import { createLogger, type Logger } from '../../platform/logger.ts';
+import type { DiscoveryDeps } from '../../plugins/discovery/discovery.ts';
 import type { PluginHooksRunner } from '../../plugins/runtime/hooks.ts';
 import type { PluginServiceDeps } from '../../plugins/service/service.ts';
 import { hostPath } from '../../plugins/testing/build.ts';
@@ -56,6 +57,16 @@ export interface TestClock {
   advance: (ms: number) => void;
 }
 
+/** Auto-discover with nothing to find: no interfaces, no gateway, no names, no answers. */
+const NO_NETWORK: DiscoveryDeps = {
+  interfaces: () => ({}),
+  routeTable: async () => null,
+  resolve: async () => [],
+  get: async () => null,
+  broadcast: async () => [],
+  inDocker: () => false,
+};
+
 export interface TestAppOptions {
   config?: Partial<Config>;
   remoteAddr?: string;
@@ -86,6 +97,8 @@ export interface TestAppOptions {
     devPlugins?: string[];
     identityOf?: PluginServiceDeps['identityOf'];
     fetchAddresses?: PluginServiceDeps['fetchAddresses'];
+    /** Auto-discover's network (default: none at all, so a test never probes the real network). */
+    discovery?: DiscoveryDeps;
   };
   /** Library roots for path-mapping tests (default: the stored libraries). */
   libraryRoots?: () => string[];
@@ -150,6 +163,7 @@ export function createTestApp(opts: TestAppOptions = {}): TestApp {
     ...(opts.libraryRoots ? { libraryRoots: opts.libraryRoots } : {}),
     ...(opts.plugins?.identityOf ? { identityOf: opts.plugins.identityOf } : {}),
     ...(opts.plugins?.fetchAddresses ? { fetchAddresses: opts.plugins.fetchAddresses } : {}),
+    discoveryDeps: opts.plugins?.discovery ?? NO_NETWORK,
     ...(opts.thirdPartyFile !== undefined ? { thirdPartyFile: opts.thirdPartyFile } : {}),
   });
   const app = createApp({
