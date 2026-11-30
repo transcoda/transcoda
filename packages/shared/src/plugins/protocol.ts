@@ -4,6 +4,14 @@ import { HookEventNameSchema, PluginManifestSchema } from './types.ts';
 
 export const PROTOCOL_VERSION = 1;
 export const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
+/** A plugin's log message is cut to this many characters, by the host and again by the server. */
+export const MAX_LOG_CHARS = 64 * 1024;
+const LOG_CUT = '... [truncated]';
+
+/** `text` within `MAX_LOG_CHARS`, marked when cut. */
+export function capLogText(text: string): string {
+  return text.length <= MAX_LOG_CHARS ? text : text.slice(0, MAX_LOG_CHARS) + LOG_CUT;
+}
 
 export const HOOK_NAMES = ['decide', 'build', 'finish', 'data', 'run'] as const;
 export const HookNameSchema = z.enum(HOOK_NAMES);

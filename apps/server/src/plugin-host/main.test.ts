@@ -197,6 +197,22 @@ describe('plugin host, example plugin', () => {
     });
   });
 
+  it('cuts a long log message to 65,536 characters before sending it', async () => {
+    const h = await host('example');
+    const path = `/${'a'.repeat(100_000)}.mkv`;
+    await ask(h, {
+      type: 'call',
+      hook: 'decide',
+      nodeType: 'example:extension-is',
+      nodeVersion: 1,
+      ctx: hookCtx({ file: { ...jsonContext.file, path } }),
+      settings: {},
+    });
+    await h.next('log'); // example 0.1.0 loaded
+    const line = await h.next('log');
+    expect(line.message).toBe(`${`checking ${path}`.slice(0, 65_536)}... [truncated]`);
+  });
+
   it('rejects a message with another protocol version', async () => {
     const h = await host('example');
     const id = nextId();

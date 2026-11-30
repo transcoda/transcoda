@@ -30,8 +30,11 @@ import {
 useTestCatalog();
 
 // Isolation, end to end over the real host, with a stand-in for setpriv: a script that records its
-// argv and then execs what follows `--` (this machine is not Linux and has no capabilities). The
+// argv and then execs what follows the second `--`, past nice and choom (this machine is not Linux
+// and has no capabilities, and may have no choom). The
 // real setpriv is exercised in the image check (Task 7 step 4).
+const skip = 'while [ "$1" != "--" ]; do shift; done\nshift\n';
+
 describe('plugin isolation (staging)', () => {
   let scratch: string;
   let runDir: string;
@@ -44,10 +47,7 @@ describe('plugin isolation (staging)', () => {
     await mkdir(runDir);
     invocations = join(scratch, 'invocations.log');
     const fake = join(scratch, 'setpriv');
-    await writeFile(
-      fake,
-      `#!/bin/sh\necho "$*" >> '${invocations}'\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n`,
-    );
+    await writeFile(fake, `#!/bin/sh\necho "$*" >> '${invocations}'\n${skip}${skip}exec "$@"\n`);
     await chmod(fake, 0o755);
     isolation = { uid: 65001, gid: 65001, runDir, setprivPath: fake };
   });
@@ -69,7 +69,7 @@ describe('plugin isolation (staging)', () => {
     expect(await readFile(staged, 'utf8')).toBe(text('example'));
     const [line] = await lines();
     expect(line).toMatch(
-      /^--reuid=65001 --regid=65001 --clear-groups --inh-caps=-all --ambient-caps=-all --no-new-privs -- /,
+      /^--reuid=65001 --regid=65001 --clear-groups --inh-caps=-all --ambient-caps=-all --no-new-privs -- \/usr\/bin\/nice -n10 \/usr\/bin\/choom -n1000 -- /,
     );
     expect(line).toContain(`--allow-fs-read=${staged}`);
     expect(line?.endsWith(` ${staged}`)).toBe(true);
