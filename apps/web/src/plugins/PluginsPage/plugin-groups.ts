@@ -31,6 +31,7 @@ const GROUP_OF: Readonly<Record<string, GroupId>> = {
   apprise: 'notifications',
   discord: 'notifications',
   ntfy: 'notifications',
+  slack: 'notifications',
 };
 
 export function groupOf(name: string): GroupId {
