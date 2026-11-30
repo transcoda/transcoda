@@ -11,6 +11,28 @@
     <link rel="icon" type="image/svg+xml" sizes="16x16" href="/favicon-16.svg" />
     <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg" />
     <title>Transcoda: run ffmpeg on your whole library</title>
+    <!-- Visitor stats and session replays (Umami, docs/dev/site.md). data-domains keeps local
+         builds and tests from counting; the recorder records only when the tracker has a session. -->
+    <script
+      defer
+      src="https://umami.jan-hadenfeldt.de/script.js"
+      data-website-id="52018e41-db7c-42fa-83db-f46e17984526"
+      data-domains="transcoda.app"
+    ></script>
+    <script
+      defer
+      src="https://umami.jan-hadenfeldt.de/recorder.js"
+      data-website-id="52018e41-db7c-42fa-83db-f46e17984526"
+    ></script>
+    <!-- Marks the maintainers' own visits: run localStorage.setItem('transcoda.owner', '1') once on
+         transcoda.app, and Umami files that browser's sessions under the ID "owner". -->
+    <script>
+      addEventListener('load', () => {
+        try {
+          if (localStorage.getItem('transcoda.owner')) window.umami?.identify('owner', { owner: true });
+        } catch {}
+      });
+    </script>
   </head>
   <body>
     <div id="root"></div>
