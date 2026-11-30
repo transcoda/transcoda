@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PluginDiscoverySchema } from './discovery.ts';
 
 /**
  * Finish actions run in this order: `render` (core-only) encodes the result, the write is `write`;
@@ -116,6 +117,11 @@ export const PluginManifestSchema = z.object({
    * absent from older manifests.
    */
   network: PluginNetworkSchema.optional(),
+  /**
+   * How core can find the integration's service on the network (SDK 1.7.0, the integration's
+   * `discovery`); absent: no discovery, and from older manifests.
+   */
+  discovery: PluginDiscoverySchema.optional(),
 });
 export type PluginManifest = z.infer<typeof PluginManifestSchema>;
 

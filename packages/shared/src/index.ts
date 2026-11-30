@@ -12,6 +12,7 @@ export * from './engine/run-hours.ts';
 export * from './engine/states.ts';
 export * from './engine/trace.ts';
 export type { JsonValue } from './json.ts';
+export * from './plugins/discovery.ts';
 export * from './plugins/host-flags.ts';
 export * from './plugins/protocol.ts';
 export * from './plugins/types.ts';

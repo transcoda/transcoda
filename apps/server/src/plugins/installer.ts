@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
   PLUGIN_NAME_PATTERN,
+  type PluginDiscovery,
   type PluginManifest,
   PluginManifestSchema,
   type PluginNetworkEntry,
@@ -72,6 +73,8 @@ export interface DownloadRequest {
   keys: readonly SigningKey[] | null;
   /** The hosts the catalog entry lists; absent from older catalogs (then any manifest goes). */
   network?: PluginNetworkEntry[] | undefined;
+  /** The discovery the catalog entry lists; absent: the entry predates it or the build has none. */
+  discovery?: PluginDiscovery | undefined;
 }
 
 export type DownloadSuccess = {
@@ -199,7 +202,7 @@ export class Installer {
    * the server's sdk, nothing written. Used by the update pre-check.
    */
   async fetchManifest(
-    v: Pick<DownloadRequest, 'name' | 'version' | 'manifestUrl' | 'network'>,
+    v: Pick<DownloadRequest, 'name' | 'version' | 'manifestUrl' | 'network' | 'discovery'>,
     sdkVersion: string,
     /** Aborts the request (the catalog gives up on a slow manifest). */
     signal?: AbortSignal,
@@ -226,7 +229,7 @@ export class Installer {
   }
 
   private async loadManifest(
-    v: Pick<DownloadRequest, 'name' | 'version' | 'manifestUrl' | 'network'>,
+    v: Pick<DownloadRequest, 'name' | 'version' | 'manifestUrl' | 'network' | 'discovery'>,
     sdkVersion: string,
     signal?: AbortSignal,
   ): Promise<PluginManifest> {
@@ -630,7 +633,7 @@ export class Installer {
 
   private parseManifest(
     text: string,
-    v: Pick<DownloadRequest, 'name' | 'version' | 'network'>,
+    v: Pick<DownloadRequest, 'name' | 'version' | 'network' | 'discovery'>,
     sdkVersion: string,
   ): PluginManifest {
     let manifest: PluginManifest;
@@ -658,6 +661,13 @@ export class Installer {
       throw new Failure(
         'manifest',
         'the manifest lists other network hosts than the catalog entry',
+      );
+    }
+    // Core reads discovery only from this manifest, so it must be the one the catalog lists.
+    if (v.discovery !== undefined && !isDeepStrictEqual(manifest.discovery, v.discovery)) {
+      throw new Failure(
+        'manifest',
+        'the manifest describes another discovery than the catalog entry',
       );
     }
     return manifest;
