@@ -10,7 +10,7 @@ import {
 } from '@transcoda/contract';
 import { type Issue, WorkflowGraphInputSchema, WorkflowKindSchema } from '@transcoda/shared';
 import { z } from 'zod';
-import { type AnyToolDef, defineTool, ToolFailure } from '../tool.ts';
+import { type AnyToolDef, defineTool, OUTSIDE_TEXT, ToolFailure } from '../tool.ts';
 
 /** No dates here; the activating user's id is only in get_workflow's full detail. */
 export const WorkflowActiveBriefSchema = z
@@ -173,8 +173,7 @@ const NodesOutputShape = {
 const listNodes = defineTool({
   name: 'list_nodes',
   title: 'List node types',
-  description:
-    'The node types a workflow can use, with port ids and availability. Pass type for one node with its settings JSON Schema.',
+  description: `The node types a workflow can use, with port ids and availability. Pass type for one node with its settings JSON Schema. A node whose source is a plugin has its title, description and labels from that plugin: ${OUTSIDE_TEXT}.`,
   scopes: ['read'],
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: { type: z.string().optional().describe('A node type id such as core:video-is') },
