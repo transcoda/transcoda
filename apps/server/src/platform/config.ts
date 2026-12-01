@@ -83,6 +83,11 @@ export interface Config {
   pluginIsolation: PluginIsolation | null;
   /** TRANSCODA_PLUGIN_ISOLATION=off: run plugins as the server user on purpose (production only needs it then). */
   pluginIsolationOff: boolean;
+  /**
+   * TRANSCODA_PLUGIN_FETCH_BUDGET_MB in bytes (default 64 MB): the response bytes the fetch proxy
+   * may hold for all plugins together (plugins/network/fetch-budget.ts).
+   */
+  pluginFetchBudgetBytes: number;
   /** TRANSCODA_HEALTH_STALL_HOURS (default 6): a running job with no progress for this long fails the deep health queue check. */
   healthStallHours: number;
   /**
@@ -156,6 +161,7 @@ function parseNonNegative(
 }
 
 const GB = 1_000_000_000;
+const MB = 1_000_000;
 const GIB = 2 ** 30;
 
 function unset(value: string | undefined): boolean {
@@ -553,6 +559,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       process.getgid?.() ?? null,
     ),
     pluginIsolationOff: parseIsolationSwitch(env.TRANSCODA_PLUGIN_ISOLATION),
+    pluginFetchBudgetBytes: Math.round(
+      parsePositive(
+        'TRANSCODA_PLUGIN_FETCH_BUDGET_MB',
+        'MB',
+        env.TRANSCODA_PLUGIN_FETCH_BUDGET_MB,
+        64,
+      ) * MB,
+    ),
     updateCheck: parseOnUnlessFalse('TRANSCODA_UPDATE_CHECK', env.TRANSCODA_UPDATE_CHECK),
     metrics: parseOnUnlessFalse('TRANSCODA_METRICS', env.TRANSCODA_METRICS),
     errorTracker: parseErrorTracker(env.TRANSCODA_ERROR_TRACKER_DSN),

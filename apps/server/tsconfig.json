@@ -8,7 +8,12 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["src", "src/changelog.json"],
+  "include": [
+    "src",
+    "src/changelog.json",
+    "src/platform/sigstore-trusted-root.json",
+    "src/plugins/trust/fixtures/*.json"
+  ],
   "references": [
     {
       "path": "../../packages/shared"

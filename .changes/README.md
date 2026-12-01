@@ -31,7 +31,7 @@ The Jobs page got calmer: the list fits above the fold, and every row opens its 
 
 - Plain Markdown, no front matter. Use `####` for headings; `#`, `##` and `###` belong to the changelog and the release page.
 - Link images as `images/<file>`, in Markdown or as `<img src="images/<file>" width="…">`. Every link must point to a file in `.changes/images/`, and every file there must be used. Write a name with spaces as `images/my%20shot.png` or `<images/my shot.png>`.
-- Write for people who use Transcoda, as for notes. Keep screenshots small (crop them, compress PNGs); they stay in the repository.
+- Write for people who use Transcoda, as for notes. Keep screenshots small (crop them, compress PNGs; `pnpm screenshots --highlights` does both, see `docs/dev/testing.md`); they stay in the repository.
 - A pull request that only adds highlights or screenshots gets the `no user-facing change` label.
 
 At a minor or major release, `pnpm release` puts the highlights at the top of the version's section, moves the screenshots to `docs/releases/<version>/`, and removes both from `.changes/`. The release workflow points the links at the tagged files so they show on the GitHub release page. The in-app "What's new" list shows only the notes. A patch or pre-release (`0.4.1`, `0.5.0-rc.1`) leaves the highlights where they are for the next minor release.

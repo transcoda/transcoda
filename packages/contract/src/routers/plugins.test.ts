@@ -153,12 +153,18 @@ describe('plugin schemas', () => {
     expect(blocked.safeParse(undefined).success).toBe(false);
   });
 
-  it('plugin provenance names the key that signed the install, or null', () => {
-    const p = { sha256: 'a'.repeat(64), attestation: null, coreTested: [] };
+  it('plugin provenance names the key that signed the install and who attested it, or null', () => {
+    const p = { sha256: 'a'.repeat(64), attestation: null, coreTested: [], attestedBy: null };
     const shape = PluginDetailSchema.shape.provenance;
     expect(shape.safeParse(p).success).toBe(false);
     expect(shape.safeParse({ ...p, signedBy: null }).success).toBe(true);
     expect(shape.safeParse({ ...p, signedBy: 'k1' }).success).toBe(true);
+    expect(shape.safeParse({ ...p, signedBy: 'k1', attestedBy: 'wf@refs/tags/a-v1' }).success).toBe(
+      true,
+    );
+    expect(
+      shape.safeParse({ sha256: 'a', attestation: null, coreTested: [], signedBy: null }).success,
+    ).toBe(false);
   });
 
   it('remove needs confirm: true', () => {

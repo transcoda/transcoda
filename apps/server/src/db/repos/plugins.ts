@@ -25,6 +25,11 @@ export interface PluginRow {
   triggers: TriggerMetadata[];
   /** Id of the key that verified the bundle at install; null: installed unsigned. */
   signedBy: string | null;
+  /**
+   * The workflow identity that attested the build, checked at install or update (#438); null:
+   * not checked (a custom catalog, or installed before the check).
+   */
+  attestedBy: string | null;
   installedAt: string;
   updatedAt: string;
 }
@@ -58,6 +63,7 @@ interface DbPlugin {
   integration_json: string | null;
   triggers_json: string;
   signed_by: string | null;
+  attested_by: string | null;
   installed_at: string;
   updated_at: string;
 }
@@ -81,6 +87,7 @@ const toPlugin = (r: DbPlugin): PluginRow => ({
     r.integration_json === null ? null : (JSON.parse(r.integration_json) as PluginIntegration),
   triggers: JSON.parse(r.triggers_json) as TriggerMetadata[],
   signedBy: r.signed_by,
+  attestedBy: r.attested_by,
   installedAt: r.installed_at,
   updatedAt: r.updated_at,
 });
@@ -98,6 +105,7 @@ export type PluginPatch = Partial<
     | 'integration'
     | 'triggers'
     | 'signedBy'
+    | 'attestedBy'
   >
 >;
 
@@ -105,8 +113,8 @@ export function insertPlugin(db: Database, row: PluginInsert, now: Date): Plugin
   const ts = now.toISOString();
   db.prepare(
     `INSERT INTO plugins (name, version, enabled, catalog_url, sha256, manifest_json, nodes_json,
-       integration_json, triggers_json, signed_by, installed_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       integration_json, triggers_json, signed_by, attested_by, installed_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     row.name,
     row.version,
@@ -118,6 +126,7 @@ export function insertPlugin(db: Database, row: PluginInsert, now: Date): Plugin
     row.integration === null ? null : JSON.stringify(row.integration),
     JSON.stringify(row.triggers),
     row.signedBy,
+    row.attestedBy,
     ts,
     ts,
   );
@@ -149,6 +158,7 @@ const PATCH_COLUMNS: Record<keyof PluginPatch, [string, (v: never) => unknown]> 
   ],
   triggers: ['triggers_json', (v: TriggerMetadata[]) => JSON.stringify(v)],
   signedBy: ['signed_by', (v: string | null) => v],
+  attestedBy: ['attested_by', (v: string | null) => v],
 };
 
 export function updatePlugin(

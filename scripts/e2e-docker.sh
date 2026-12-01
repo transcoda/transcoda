@@ -9,6 +9,7 @@
 #   pnpm screenshots                     # the README screenshots (scripts/screenshots/take.ts)
 #                                        # into docs/images
 #   pnpm screenshots --highlights        # and the release highlights' screenshots into .changes/images
+#   pnpm screenshots --highlights 0.11.0 # a released version's, into docs/releases/0.11.0
 #   pnpm site:replay                     # the run the website replays (scripts/site-replay/record.ts)
 #                                        # into apps/web/src/site/replay.json
 # The repo is copied into the container (Linux node_modules, its own build); only the baselines and
@@ -28,6 +29,13 @@ image=transcoda-e2e
 # amd64 everywhere, as on the CI runner: Chromium draws text a little differently on arm64, and x265
 # cannot build its thread pool there. On an Apple silicon Mac this runs under Rosetta.
 platform=linux/amd64
+# Emulated, the web tests' renders take about ten times as long, so --unit stretches their
+# timeouts (apps/web/src/testing/timeout-scale.ts). A WEB_TEST_TIMEOUT_SCALE you set wins.
+scale=1
+if [ "$mode" = unit ]; then
+  case "$(uname -m)" in arm64 | aarch64) scale=4 ;; esac
+fi
+scale=${WEB_TEST_TIMEOUT_SCALE:-$scale}
 docker build -q --platform "$platform" -t "$image" -f e2e/Dockerfile \
   --build-context "node_image=docker-image://$node_image" \
   --build-context corepack=docker/corepack \
@@ -42,7 +50,7 @@ tty=; [ -t 1 ] && tty=-t
 # SYS_NICE lets libx265 set its NUMA memory policy: without it, on a host with NUMA nodes (the CI
 # runner) ffmpeg logs "set_mempolicy" and the job page gains a note the baselines do not have.
 # shellcheck disable=SC2016,SC2086 # expanded inside the container; $media is several arguments
-docker run --rm --platform "$platform" $tty --init -u "$(id -u):$(id -g)" --cap-add SYS_NICE --ipc=host -e CI -e GITHUB_ACTIONS -e FC_NUM_RUNS $media \
+docker run --rm --platform "$platform" $tty --init -u "$(id -u):$(id -g)" --cap-add SYS_NICE --ipc=host -e CI -e GITHUB_ACTIONS -e FC_NUM_RUNS -e "WEB_TEST_TIMEOUT_SCALE=$scale" $media \
   -v "$PWD:/src" -v transcoda-e2e-pnpm-store:/pnpm-store \
   "$image" sh -euc '
     mkdir /work/repo && cd /work/repo
@@ -63,6 +71,7 @@ docker run --rm --platform "$platform" $tty --init -u "$(id -u):$(id -g)" --cap-
       cp docs/images/*.png /src/docs/images/
       # With --highlights, the screenshots for the release highlights too.
       if [ -d .changes/images ]; then mkdir -p /src/.changes/images && cp .changes/images/*.png /src/.changes/images/; fi
+      cp -R docs/releases/. /src/docs/releases/
       exit 0
     fi
     status=0

@@ -5,6 +5,15 @@ import type { SigningKey } from './signing-keys.ts';
 export const OFFICIAL_CATALOG_URL =
   'https://raw.githubusercontent.com/transcoda/transcoda-plugins/catalog/index.json';
 
+/** The repository whose release workflow builds and attests the official bundles. */
+export const OFFICIAL_PLUGINS_REPO = 'transcoda/transcoda-plugins';
+
+/**
+ * The workflow that attests each official bundle (actions/attest-build-provenance): the Sigstore
+ * certificate's subject names it, at the release tag or at `main` for a run started by hand.
+ */
+export const OFFICIAL_RELEASE_WORKFLOW = '.github/workflows/release.yml';
+
 /** Beside the catalog index; same key, same CI. */
 export const OFFICIAL_BLOCKLIST_URL =
   'https://raw.githubusercontent.com/transcoda/transcoda-plugins/catalog/blocklist.json';
