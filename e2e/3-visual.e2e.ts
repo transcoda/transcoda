@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { settle } from './helpers.ts';
 
 // Screenshots of the main pages, after the flows have filled the server. Runs once per visual
 // project (light, dark, phone; see playwright.config.ts). Baselines live in e2e/__screenshots__ and
@@ -53,9 +54,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function shot(page: Page, name: string) {
-  // Not 'networkidle': the live event stream stays open. Posters and fonts have to be in.
-  await page.evaluate(() => document.fonts.ready);
-  await page.waitForFunction(() => [...document.images].every((img) => img.complete));
+  await settle(page);
   await expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true });
 }
 
@@ -64,8 +63,15 @@ test('main pages', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Save space' })).toBeVisible();
   await shot(page, 'workflows');
 
+  // The editor fixes its first viewport once, from the cards' measured sizes: the workflows shot's
+  // settle has loaded every font, so they are measured in the fonts the shot shows.
   await page.getByRole('link', { name: 'Save space' }).click();
   await expect(page.locator('[aria-roledescription="node"]').first()).toBeVisible();
+  // The opening viewport applied (React Flow starts at the identity transform).
+  await expect(page.locator('.canvas .react-flow__viewport')).not.toHaveCSS(
+    'transform',
+    'matrix(1, 0, 0, 1, 0, 0)',
+  );
   await shot(page, 'workflow-editor');
 
   await page.goto('/jobs');
