@@ -29,7 +29,7 @@ import { type RemoteHooks, remoteNodeDefinition } from '../../nodes/remote.ts';
 import type { SigningKey } from '../../platform/signing-keys.ts';
 import { PluginServiceError } from '../errors.ts';
 import { Installer } from '../installer.ts';
-import { FetchProxy } from '../network/fetch-proxy.ts';
+import { fetchProxies } from '../network/fetch-proxy.ts';
 import { devPluginRuntimes } from '../runtime/dev.ts';
 import type { HookTarget } from '../runtime/hooks.ts';
 import { loadLimits } from '../runtime/limits.ts';
@@ -142,11 +142,11 @@ export class PluginService {
         inspect: config.pluginInspect,
         isolation: config.pluginIsolation,
         identityOf: deps.identityOf,
-        fetchProxyFor: (name, policy) => {
-          const proxy = new FetchProxy(name, { limits: this.limits, ...deps.fetchAddresses });
-          proxy.setPolicy(policy);
-          return proxy;
-        },
+        fetchProxyFor: fetchProxies(
+          this.limits,
+          config.pluginFetchBudgetBytes,
+          deps.fetchAddresses,
+        ),
         verify: (rt) => this.verify(rt),
         onState: (s) =>
           deps.events.publish({

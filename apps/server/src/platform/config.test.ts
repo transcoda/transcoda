@@ -82,6 +82,20 @@ describe('loadConfig', () => {
     }
   });
 
+  it('reads the plugin fetch budget: 64 MB by default', () => {
+    expect(loadConfig({}).pluginFetchBudgetBytes).toBe(64_000_000);
+    expect(loadConfig({ TRANSCODA_PLUGIN_FETCH_BUDGET_MB: '256' }).pluginFetchBudgetBytes).toBe(
+      256_000_000,
+    );
+    for (const value of ['0', 'abc', '-5']) {
+      expect(() => loadConfig({ TRANSCODA_PLUGIN_FETCH_BUDGET_MB: value })).toThrow(
+        new ConfigError(
+          `TRANSCODA_PLUGIN_FETCH_BUDGET_MB must be a positive number of MB, got "${value}"`,
+        ),
+      );
+    }
+  });
+
   it('reads the decode memory guard: null (the default) when unset, 0 turns it off', () => {
     expect(loadConfig({}).decodeMemoryBytes).toBeNull();
     expect(loadConfig({ TRANSCODA_DECODE_MEMORY_GB: '' }).decodeMemoryBytes).toBeNull();

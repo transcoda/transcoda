@@ -164,6 +164,7 @@ Assets: the network position; the plugin's own secrets.
 | A secret sent to the wrong place | I | tokens substituted only for the plugin's own fields, only after the origin check | `fetch-proxy.ts` |
 | Header smuggling | T | hop-by-hop and `host` headers dropped; Node refuses CR/LF in headers | `fetch-proxy.ts` |
 | Request floods | D | concurrency 2, 10 per second, a queue of 100, body cap, one deadline per call | `fetch-proxy.ts`, `packages/shared/src/plugins/types.ts` (`DEFAULT_LIMITS`) |
+| Buffered responses across plugins taking the server's memory | D | one server-wide budget for buffered response bytes (64 MB, `TRANSCODA_PLUGIN_FETCH_BUDGET_MB`); past it a response waits in a FIFO line for at most 10 s, then fails with a reason that names the budget (#433) | `plugins/network/fetch-budget.ts`, `fetch-proxy.ts` |
 
 Residual: the allowlist is per origin, not per address: a private origin reaches whatever its name resolves to on the LAN. Buffered responses (16 MB × 2 per plugin) sit in the server's memory with no server-wide cap (#433). A service that echoes a secret back hands it to the plugin, which has it anyway.
 
@@ -218,7 +219,7 @@ Assets: server availability, ffmpeg's throughput, other plugins.
 | Too many hosts | D | `maxHosts` 16; past it a start is `stopped` | `plugins/runtime/supervisor.ts` |
 | Crash loops | D | restart backoff, `maxCrashes` in `crashWindowMs`, the boot crash-loop guard | `supervisor.ts`, migration 0012 |
 
-Residual: no per-plugin CPU quota; memory outside the heap is caught after the fact; fetch buffers in the server (#433).
+Residual: no per-plugin CPU quota; memory outside the heap is caught after the fact. Fetch responses are buffered in the server, within the server-wide budget (#433).
 
 ### B12 Plugin output: engine, UI, API, MCP, triggers
 
@@ -284,7 +285,7 @@ Residual: one key for all three document types (each has its own schema, and the
 2. **The permission model is the one wall** for network, files and processes. A flaw in it leaves the OS user as the second layer; media mounts then depend on their own modes.
 3. **The signing key is a single point.** One CI key signs bundles, the index and the blocklist; there is no attestation check in core (#438).
 4. **The blocklist fails open.** A blocked or replayed download keeps the last good list; the 3-day warning makes that visible, not enforced.
-5. **Resource limits are soft.** CPU only by priority, memory outside the heap after the fact, fetch buffers in the server's memory without a server-wide cap (#433).
+5. **Resource limits are soft.** CPU only by priority, memory outside the heap after the fact, fetch responses buffered in the server's memory (bounded by one server-wide budget since #433, not streamed).
 6. **Plugin and media-file text reaches MCP clients labelled, not filtered** (#437). The instructions and fields say it is data and `get_job` marks plugin nodes, but an agent may still follow it, within its token's scopes.
 7. **Isolation can be turned off** (`TRANSCODA_PLUGIN_ISOLATION=off`, `--user`, macOS, dev plugins, `PLUGIN_UID_COUNT=1`); hosts then share the server's user or each other's.
 8. **Auto-discover is core-side LAN probing on an admin's click**: bounded, but real traffic to paths a manifest chose.
@@ -311,7 +312,7 @@ From this pass:
 | --- | --- |
 | MCP answers do not mark text from plugins and media files as data (addressed in 0.11.1: labelled as data, see B12) | #437 |
 | Core does not verify a plugin's build attestation | #438 |
-| A server-wide cap on buffered fetch responses | #433 |
+| A server-wide cap on buffered fetch responses (fixed: a server-wide budget) | #433 |
 | The user docs did not warn against media folders anyone can write to | #442 |
 | A uid could be reused while a process still ran under it | #443 |
 
