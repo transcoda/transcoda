@@ -95,3 +95,35 @@ export function skippedByBranches(
   }
   return out;
 }
+
+/**
+ * When a finish step behind a plugin finish step's outputs runs, while that is still open: "Rescan
+ * library takes “Not listed”" (alternatives joined by "or", takes by "and"). Takes already made
+ * drop out; an alternative that needs another output than one taken drops too. Null when the step
+ * runs whatever is picked, or every step it waits on has picked (a dry run never picks).
+ */
+export function runsIfOf(
+  step: WalkStep,
+  graph: WorkflowGraph,
+  children: Children,
+  catalog: Catalog | null,
+  steps: readonly WalkStep[],
+): string | null {
+  if (!step.when || step.when.some((alt) => alt.length === 0)) return null;
+  const picked = new Map(steps.map((s) => [keyOf(s.workflowPath, s.nodeId), s.port]));
+  const words = (t: { workflowPath: string[]; nodeId: string; port: string }) => {
+    const node = graphAt(t.workflowPath, graph, children)?.nodes.find((n) => n.id === t.nodeId);
+    const title = node?.label ?? (node && catalog?.byType.get(node.type)?.title) ?? t.nodeId;
+    const label = branchOutputsOf(node, catalog)?.find((p) => p.id === t.port)?.label ?? t.port;
+    return `${title} takes “${label}”`;
+  };
+  const open: string[] = [];
+  for (const alt of step.when) {
+    const ports = alt.map((t) => picked.get(keyOf(t.workflowPath, t.nodeId)) ?? null);
+    if (alt.some((t, i) => ports[i] !== null && ports[i] !== t.port)) continue;
+    const left = alt.filter((_, i) => ports[i] === null);
+    if (left.length === 0) return null;
+    open.push(left.map(words).join(' and '));
+  }
+  return open.length > 0 ? open.join(', or ') : null;
+}

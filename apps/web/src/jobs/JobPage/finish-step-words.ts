@@ -105,3 +105,11 @@ function notifyOutcome(
   }
   return null;
 }
+
+/**
+ * A step behind a plugin finish step's outputs that has not picked yet (a dry run, or before it
+ * answers) runs only on some of them: "If Rescan library takes “Not listed”: …".
+ */
+export function runsIfSentence(d: Decision, said: string): string {
+  return d.runsIf === undefined ? said : `If ${d.runsIf}: ${said}`;
+}

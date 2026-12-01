@@ -95,3 +95,18 @@ export const OUTPUTS_TRACE: TraceEntry[] = [
   // A real run traces Render twice (planned, then done).
   entry(9, 'render', 'finish', 'done', 'render: encoded and verified'),
 ];
+
+const scanTakes = (port: string) => [[{ workflowPath: [], nodeId: 'scan', port }]];
+
+/** A plan-only dry run's walk: Rescan has not picked, every side is listed with its guard. */
+export const DRY_OUTPUTS_PATH: WalkStep[] = [
+  { workflowPath: [], nodeId: 'in', port: 'file' },
+  { workflowPath: [], nodeId: 'render', port: 'done' },
+  { workflowPath: [], nodeId: 'ro', port: 'file' },
+  { workflowPath: [], nodeId: 'scan', port: null },
+  { workflowPath: [], nodeId: 'yes', port: null, when: scanTakes('listed') },
+  { workflowPath: [], nodeId: 'no', port: null, when: scanTakes('missing') },
+];
+
+/** The dry run's trace: the plan only, no plugin step answers. */
+export const DRY_OUTPUTS_TRACE: TraceEntry[] = OUTPUTS_TRACE.filter((e) => e.seq <= 6);

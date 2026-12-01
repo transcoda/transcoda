@@ -126,6 +126,12 @@ describe('pipeline: plugin finish steps with outputs', () => {
       'no:null',
       'also:null',
     ]);
+    // The API's walk carries each step's guard, for the job page (#386).
+    const path = t.deps.engine.jobDetail(id)?.path ?? [];
+    expect(path.find((s) => s.nodeId === 'no')?.when).toEqual([
+      [{ workflowPath: [], nodeId: 'scan', port: 'missing' }],
+    ]);
+    expect(path.find((s) => s.nodeId === 'also')).not.toHaveProperty('when');
   });
 
   it('an answer that names no output takes the first one', async () => {

@@ -228,6 +228,18 @@ export const WalkStepSchema = z.object({
   workflowPath: z.array(z.string()),
   nodeId: z.string(),
   port: z.string().nullable(),
+  /**
+   * A finish step behind a plugin finish step's outputs (SDK 1.6.0): the outputs that must be
+   * taken for it to run, as alternatives (any one) of takes (all of them). Absent: it runs
+   * whatever such a step picks (docs/dev/engine.md, "Plugin finish steps with outputs").
+   */
+  when: z
+    .array(
+      z.array(
+        z.object({ workflowPath: z.array(z.string()), nodeId: z.string(), port: z.string() }),
+      ),
+    )
+    .optional(),
 });
 
 export const JobDetailSchema = JobSchema.extend({
