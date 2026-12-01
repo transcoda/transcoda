@@ -356,12 +356,12 @@ export class Pipeline implements JobExecutor {
     // Two-pass loudness normalization measures its tracks first, and renders the argv again.
     const unmeasured = await measureLoudness(this.core, job, ctl, p);
     if (unmeasured !== null) return unmeasured;
+    // Kept test outputs never hold up a real job: the oldest go while scratch space is low
+    // (before the quality search, whose samples need the space too).
+    if (!job.dryRun) await this.core.deps.testOutputs?.makeRoom();
     // Encode video's VMAF mode finds its quality on samples, and renders the argv again.
     const unsearched = await searchQuality(this.core, job, ctl, p);
     if (unsearched !== null) return unsearched;
-
-    // Kept test outputs never hold up a real job: the oldest go while scratch space is low.
-    if (!job.dryRun) await this.core.deps.testOutputs?.makeRoom();
     const encoded = await encode(this.core, job, ctl, p);
     if (encoded !== null) return encoded;
     // Encoded: the GPU is free for the next file while this one is verified and finishes. A retry

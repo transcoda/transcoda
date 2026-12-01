@@ -102,6 +102,25 @@ describe('pipeline: Encode video VMAF mode', () => {
     expect(result?.warnings ?? []).toEqual([]);
   });
 
+  it('searches every video stream in VMAF mode, each on its own samples', async () => {
+    fake.sourceProbe = probeOf(
+      [
+        { type: 'video', codec: 'hevc', default: true, width: 1920, height: 1080 },
+        { type: 'video', codec: 'hevc', width: 1280, height: 720 },
+      ],
+      { sizeBytes: 1000 },
+    );
+    await queue(file(), vmafMode());
+    await t.deps.engine.start();
+    await until('the encode', () => spawner.calls.length >= 1);
+    const samples = sampleRuns();
+    expect(samples).toHaveLength(30);
+    expect(samples.filter((a) => a.join(' ').includes('-map 0:1 '))).toHaveLength(15);
+    const encode = (spawner.calls[0]?.args ?? []).join(' ');
+    expect(encode).toContain('-crf:0 15');
+    expect(encode).toContain('-crf:1 15');
+  });
+
   it('shows its progress as the quality measure', async () => {
     let release: () => void = () => {};
     const held = new Promise<void>((r) => {

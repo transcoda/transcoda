@@ -51,8 +51,9 @@ How it finds the setting:
 
 - **Samples.** Before the encode, five six-second parts spread through the file (past the opening titles, before the credits) are encoded with the same encoder, device, picture changes and bitrate cap the real encode uses, and each is scored against the same part of the source. A file shorter than the samples together is tried whole.
 - **A few tries.** The first try is CRF 24 for HEVC (22 for H.264, 32 for AV1). From the scores it works out the next setting to try, the way a person would narrow it down, and stops when two neighbouring settings fall on either side of the target, after at most six tries. The file is encoded at the highest setting (the smallest file) that reached the target.
-- **Limits.** The search stays between 14 and 38 for H.264 and HEVC (18 and 52 for AV1), so a hard-to-encode file never gets an enormous setting and an easy one never a uselessly small one. When even the best setting allowed misses the target, the file is encoded at the best one tried and the job says so in a warning.
+- **Limits.** The search stays between 14 and 38 for H.264 and HEVC (18 and 52 for AV1), so a hard-to-encode file never gets an enormous setting and an easy one never a uselessly small one. When none of the settings it tries reaches the target, the file is encoded at the best one tried and the job says so in a warning. The search can use its six tries before it reaches the lowest setting allowed, so the warning does not always mean that setting would miss too.
 - **On a GPU** the search runs on the GPU that encodes the file, with that encoder's own quality scale (NVENC's QP or CQ, Quick Sync's quality), so the setting it finds is right for that encoder. If the GPU encode then fails and the file is encoded in software instead, the setting found on the GPU is kept.
+- **Several video streams** (rare) are each searched in turn.
 - **Never above the source bitrate** still applies: the samples and the encode are capped at the source bitrate as in quality mode.
 
 Where you see it:

@@ -90,6 +90,21 @@ export async function searchQuality(
   ctl: JobControl,
   p: Prepared,
 ): Promise<End | null> {
+  // Each searched stream gets its quality, so the next call finds the next one (or none).
+  for (;;) {
+    const before = p.model;
+    const end = await searchOne(core, job, ctl, p);
+    if (end !== null || p.model === before) return end;
+  }
+}
+
+/** Searches the first stream still awaiting its quality; leaves `p.model` as it is without one. */
+async function searchOne(
+  core: PipelineCore,
+  job: JobRow,
+  ctl: JobControl,
+  p: Prepared,
+): Promise<End | null> {
   const index = p.model.streams.findIndex(
     (s) => s.keep && (s.input ?? 0) === 0 && awaitsQualitySearch(s),
   );
@@ -146,6 +161,8 @@ export async function searchQuality(
     const at = (part: number) => report((step + part) / QUALITY_SEARCH_STEPS);
     // The samples, encoded as the encode will be (filters, pixel format, cap), at this quality.
     for (const [i, segment] of segments.entries()) {
+      // A pause holds the search between samples (each is a few seconds of video).
+      await core.waitWhilePaused(ctl);
       let args: string[];
       try {
         args = [
