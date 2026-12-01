@@ -20,6 +20,7 @@ export function plugin(over: Partial<PluginSummary> = {}): PluginSummary {
     nodes: ['example:shout'],
     hasIntegration: false,
     updateAvailable: null,
+    development: false,
     catalogUrl: 'https://catalog.test/index.json',
     installedAt: at,
     updatedAt: at,

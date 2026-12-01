@@ -67,6 +67,7 @@
 @import "./plugin-create-library.css";
 @import "./plugin-discover.css";
 @import "./plugin-whats-new.css";
+@import "./plugin-dev-mode.css";
 @import "./tmdb.css";
 @import "./folder-picker.css";
 @import "./library-run-hours.css";

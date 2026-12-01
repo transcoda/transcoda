@@ -72,6 +72,11 @@ export interface Config {
   catalogToken: string | null;
   /** TRANSCODA_DEV_PLUGINS: absolute bundle paths, never in production. */
   devPlugins: string[];
+  /**
+   * TRANSCODA_PLUGIN_DEV_DIR: the folder of development bundles that plugin developer mode loads
+   * (absolute; null when unset). The mode also needs the Settings switch, see docs/dev/plugins-host.md.
+   */
+  pluginDevDir: string | null;
   /** TRANSCODA_PLUGIN_INSPECT=1: hosts start with an inspector, never in production. */
   pluginInspect: boolean;
   /** TRANSCODA_PLUGIN_UID/GID (set by the image's entrypoint): hosts run as that user; null when unset. */
@@ -280,6 +285,15 @@ function parseDevPlugins(value: string | undefined, nodeEnv: Config['nodeEnv']):
     throw new ConfigError('TRANSCODA_DEV_PLUGINS entries must be absolute paths');
   }
   return paths.map((p) => resolve(p));
+}
+
+function parsePluginDevDir(value: string | undefined): string | null {
+  const dir = value?.trim() ?? '';
+  if (dir === '') return null;
+  if (!dir.startsWith('/')) {
+    throw new ConfigError('TRANSCODA_PLUGIN_DEV_DIR must be an absolute path');
+  }
+  return resolve(dir);
 }
 
 function parsePluginInspect(value: string | undefined, nodeEnv: Config['nodeEnv']): boolean {
@@ -530,6 +544,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ),
     catalogToken: env.TRANSCODA_CATALOG_TOKEN || null,
     devPlugins: parseDevPlugins(env.TRANSCODA_DEV_PLUGINS, nodeEnv),
+    pluginDevDir: parsePluginDevDir(env.TRANSCODA_PLUGIN_DEV_DIR),
     pluginInspect: parsePluginInspect(env.TRANSCODA_PLUGIN_INSPECT, nodeEnv),
     pluginIsolation: parseIsolation(
       env,

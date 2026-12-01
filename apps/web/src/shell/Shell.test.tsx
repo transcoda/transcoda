@@ -1,4 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+const OFF = { on: false, refused: [] };
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLocation } from 'wouter';
 
@@ -70,7 +73,7 @@ beforeEach(() => {
   resetPluginsNav();
   resetAppUpdate();
   appUpdate.mockReset().mockResolvedValue(NO_UPDATE);
-  pluginsList.mockReset().mockResolvedValue({ plugins: [] });
+  pluginsList.mockReset().mockResolvedValue({ plugins: [], missing: [], development: OFF });
   jobsList.mockReset().mockResolvedValue({ jobs: [], counts: counts() });
 });
 afterEach(() => {
@@ -122,13 +125,42 @@ describe('Shell', () => {
   });
 
   it('shows the TMDB notice when the tmdb plugin is installed', async () => {
-    pluginsList.mockResolvedValue({ plugins: [plugin(), plugin({ name: 'tmdb' })] });
+    pluginsList.mockResolvedValue({
+      plugins: [plugin(), plugin({ name: 'tmdb' })],
+      missing: [],
+      development: OFF,
+    });
     render(<Shell>x</Shell>);
     expect(await screen.findByText(NOTICE)).toBeTruthy();
   });
 
+  it('shows the plugin developer mode banner on every layout while the mode is on, with no way to close it', async () => {
+    pluginsList.mockResolvedValue({
+      plugins: [plugin({ development: true })],
+      missing: [],
+      development: { on: true, refused: [] },
+    });
+    const view = render(<Shell>x</Shell>);
+    const banner = await screen.findByText(/Plugin developer mode is on/);
+    expect(banner.closest('[role="status"]')?.querySelector('button')).toBeNull();
+    view.unmount();
+    render(<Shell rail>x</Shell>);
+    expect(await screen.findByText(/Plugin developer mode is on/)).toBeTruthy();
+  });
+
+  it('shows no developer mode banner while the mode is off', async () => {
+    render(<Shell>x</Shell>);
+    await waitFor(() => expect(pluginsList).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(/Plugin developer mode is on/)).toBeNull();
+  });
+
   it('shows no TMDB notice in the rail (editor) layout', async () => {
-    pluginsList.mockResolvedValue({ plugins: [plugin({ name: 'tmdb' })] });
+    pluginsList.mockResolvedValue({
+      plugins: [plugin({ name: 'tmdb' })],
+      missing: [],
+      development: OFF,
+    });
     render(<Shell rail>x</Shell>);
     await waitFor(() => expect(pluginsList).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 20));
@@ -227,6 +259,8 @@ describe('Shell', () => {
             plugin({ name: `p${i}`, updateAvailable: '2.0.0' }),
           ),
         ],
+        missing: [],
+        development: OFF,
       });
 
     it('counts the installed plugins with an update, and the link opens the Updates tab', async () => {

@@ -275,6 +275,14 @@ export function PluginRow({
               ) : (
                 <span className="mono plugin-version">{plugin.version}</span>
               )}
+              {plugin.development ? (
+                <span
+                  className="chip chip-warning"
+                  title="Unsigned, loaded from the development folder; never from a catalog"
+                >
+                  Development
+                </span>
+              ) : null}
               {update && entry ? (
                 <button
                   type="button"

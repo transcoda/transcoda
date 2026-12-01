@@ -62,7 +62,14 @@ export function nodeInfo(
   };
 }
 
-export const listOf = (plugins: PluginSummary[], missing: unknown[] = []) => ({ plugins, missing });
+export const listOf = (
+  plugins: PluginSummary[],
+  missing: unknown[] = [],
+  development: { on: boolean; refused: Array<{ file: string; reason: string }> } = {
+    on: false,
+    refused: [],
+  },
+) => ({ plugins, missing, development });
 
 export function view(): ReturnType<typeof renderAt> {
   return renderAt(

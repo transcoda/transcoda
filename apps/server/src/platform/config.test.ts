@@ -327,6 +327,17 @@ describe('loadConfig', () => {
       expect(loadConfig({ NODE_ENV: 'production' }).devPlugins).toEqual([]);
     });
 
+    it('reads the plugin development folder, in production too, absolute only', () => {
+      expect(loadConfig({}).pluginDevDir).toBeNull();
+      expect(
+        loadConfig({ NODE_ENV: 'production', TRANSCODA_PLUGIN_DEV_DIR: '/dev/plugins/../bundles' })
+          .pluginDevDir,
+      ).toBe('/dev/bundles');
+      expect(() => loadConfig({ TRANSCODA_PLUGIN_DEV_DIR: 'bundles' })).toThrow(
+        new ConfigError('TRANSCODA_PLUGIN_DEV_DIR must be an absolute path'),
+      );
+    });
+
     it('validates the catalog url: https only in production, http and file elsewhere, never ftp', () => {
       const url = (v: string, NODE_ENV: string) =>
         loadConfig({ TRANSCODA_PLUGIN_CATALOG_URL: v, NODE_ENV }).pluginCatalogUrl;

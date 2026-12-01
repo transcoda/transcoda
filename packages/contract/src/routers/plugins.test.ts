@@ -254,12 +254,17 @@ describe('plugin schemas', () => {
       network: [{ origin: 'https://discord.com' }],
       usedBy: [{ id: 'w1', name: 'TV cleanup', active: true }],
       lastTest: { at: '2026-10-17T12:00:00.000Z', ok: false, kind: 'unreachable' },
+      development: false,
     };
     const out = {
       plugins: [summary],
       missing: [{ name: 'sonarr', workflows: [{ id: 'w1', name: 'TV cleanup' }] }],
+      development: { on: true, refused: [{ file: 'draft.js', reason: 'no manifest' }] },
     };
     expect(PluginsListOutputSchema.safeParse(out).success).toBe(true);
+    expect(PluginsListOutputSchema.safeParse({ ...out, development: undefined }).success).toBe(
+      false,
+    );
     expect(PluginsListOutputSchema.safeParse({ plugins: [summary] }).success).toBe(false);
     expect(Object.keys(PluginSummarySchema.shape.lastTest.unwrap().shape)).toEqual([
       'at',

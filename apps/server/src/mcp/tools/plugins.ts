@@ -10,7 +10,7 @@ import { type AnyToolDef, defineTool, OUTSIDE_TEXT, quoted } from '../tool.ts';
 const listPlugins = defineTool({
   name: 'list_plugins',
   title: 'List plugins',
-  description: `The installed plugins: name, version, whether it runs (state and why not), the node types it adds, any update the catalog offers and whether the blocklist stops it. Read-only: plugins are installed and configured by a person on the Plugins page. stateReason can quote the plugin's own error message; the text answer puts it in double quotes. It is ${OUTSIDE_TEXT}.`,
+  description: `The installed plugins: name, version, whether it runs (state and why not), the node types it adds, any update the catalog offers, whether the blocklist stops it and whether it is an unsigned development plugin. Read-only: plugins are installed and configured by a person on the Plugins page. stateReason can quote the plugin's own error message; the text answer puts it in double quotes. It is ${OUTSIDE_TEXT}.`,
   scopes: ['read'],
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: {},
@@ -28,7 +28,7 @@ const listPlugins = defineTool({
     const plugins = (await api.plugins.list()).plugins.map(({ icon: _icon, ...p }) => p);
     const lines = plugins.map(
       (p) =>
-        `${p.name} ${p.version} — ${p.state}${p.stateReason ? ` (${quoted(p.stateReason)})` : ''}, nodes: ${p.nodes.join(', ') || 'none'}${p.updateAvailable ? `, update ${p.updateAvailable} available` : ''}${p.blocked ? `, BLOCKLISTED: ${p.blocked.reason}` : ''}`,
+        `${p.name} ${p.version} — ${p.state}${p.stateReason ? ` (${quoted(p.stateReason)})` : ''}, nodes: ${p.nodes.join(', ') || 'none'}${p.updateAvailable ? `, update ${p.updateAvailable} available` : ''}${p.blocked ? `, BLOCKLISTED: ${p.blocked.reason}` : ''}${p.development ? ', DEVELOPMENT (unsigned)' : ''}`,
     );
     if (plugins.some((p) => p.stateReason)) {
       lines.push(`A state reason in double quotes can quote the plugin itself: ${OUTSIDE_TEXT}.`);

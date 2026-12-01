@@ -1,0 +1,12 @@
+/* ---------- Plugin developer mode (the Plugins page) ---------- */
+
+/* The development bundles that did not load, one per line. */
+.dev-folder-notice {
+  align-items: flex-start;
+}
+
+.dev-folder-notice ul {
+  margin: var(--sp-1) 0 0;
+  padding-left: var(--sp-4);
+  overflow-wrap: anywhere;
+}
