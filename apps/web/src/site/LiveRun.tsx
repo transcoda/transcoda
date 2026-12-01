@@ -48,15 +48,27 @@ function TabDot({ through, ms }: { through: number | null; ms: number }) {
 /**
  * The height the tallest example's graph has needed so far: every example's canvas is that tall,
  * with its graph centred in it, so the page below does not jump as the examples change and the
- * canvas's dot grid fills the panel. Each example counts with the height its graph needs at its
- * latest fit (`onNatural`), not the canvas's own, which is at least the tallest already.
+ * canvas's dot grid fills the panel. Each example counts with the greatest height its graph has
+ * needed (`onNatural`; a graph shrinks when a new file starts), not the canvas's own, which is at
+ * least the tallest already. The heights are for one page width: a new width starts them afresh,
+ * so a narrower window does not keep a wide one's height.
  */
 function useTallest(shown: string) {
-  const [heights, setHeights] = useState<Record<string, number>>({});
+  const [seen, setSeen] = useState<{ width: number; heights: Record<string, number> }>({
+    width: 0,
+    heights: {},
+  });
   const onNatural = useCallback(
-    (height: number) => setHeights((h) => (h[shown] === height ? h : { ...h, [shown]: height })),
+    (height: number) =>
+      setSeen((s) => {
+        const width = document.documentElement.clientWidth;
+        const heights = s.width === width ? s.heights : {};
+        if ((heights[shown] ?? 0) >= height && heights === s.heights) return s;
+        return { width, heights: { ...heights, [shown]: Math.max(heights[shown] ?? 0, height) } };
+      }),
     [shown],
   );
+  const heights = seen.heights;
   return { onNatural, tallest: Math.max(0, ...Object.values(heights)) };
 }
 
