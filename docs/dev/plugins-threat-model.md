@@ -112,6 +112,20 @@ Residual: the bundle's top-level code runs before the drop, while it can still r
 
 Residual (developer mode): whoever can write to the development folder while the mode is on runs code as a plugin, with no signature, checksum or blocklist between them and the sandbox. The sandbox is the same as for any plugin, so this is the promise's "plugins are trusted code", with the folder's write access as the trust decision; the admin makes it by setting the variable and the switch, and the banner keeps it in view. Mount the folder read-only in the container.
 
+### B3a Declarative plugins
+
+A declarative plugin (#478) is a JSON document the host reads as data and runs with the SDK's runner, in the same host, sandbox and fetch proxy as a bundle (see [plugins-host.md](plugins-host.md#declarative-plugins)). It is distributed, signed and blocklisted as a bundle. Assets: the integration's secrets, the services it reaches, and that the document runs no code.
+
+| Threat | | Mitigation | Where |
+| --- | --- | --- | --- |
+| A template is used as an expression (code in a "manifest") | E | placeholders only (`{scope.name}`); any other brace is a load error; values are put in once and never scanned again | `packages/sdk/src/declarative-template.ts` (`parseTemplate`, `renderText`) |
+| A file name or other media value changes the request (path climb, an added query parameter, header or JSON field) | T | url values percent-encoded as one piece and rendered `.`/`..` segments refused; query values form-encoded; JSON built as a value and serialized; header values with CR, LF or NUL fail the step | `declarative-template.ts` (`renderUrl`, `renderJson`), `declarative.ts` (`send`) |
+| The document sends a secret somewhere visible (a url, a message) | I | a secret placeholder is allowed only in auth, header and query values and the body; secrets reach the proxy as tokens | `declarative.ts` (`SECRET_PLACES`), `plugin-host/redact.ts` |
+| The document reaches a host the admin did not enter | I | a request url must start with a url setting; those are the only `allowedOrigins`, so the install dialog lists only settings | `declarative.ts` (`checkRequest`, `originsOf`) |
+| A JavaScript bundle passes as declarative to look harmless, or the reverse | S | the host decides by content and never imports a document; a file that starts with `{` and is not a valid document is refused. Nothing in the UI claims "no code" today, so a mislabel gains nothing | `plugin-host/main.ts` (`loadDeclarative`) |
+
+Residual: a declarative plugin still sends the admin's secrets to the hosts in its settings, and its authors choose what it sends; trust in the source (the signed catalog) matters as for any plugin. A service that echoes a secret back puts it in the answer, which a `message` may then show (redacted by value like any plugin text).
+
 ### B4 Host process (OS)
 
 Assets: the server process; the container's privileges.

@@ -18,6 +18,12 @@ export {
   type PluginPaths,
 } from './context.ts';
 export {
+  checkDeclarative,
+  DECLARATIVE_FORMAT,
+  declarativePlugin,
+  isDeclarativeText,
+} from './declarative.ts';
+export {
   type AnyFinishAction,
   type BuildContext,
   type BuildModel,

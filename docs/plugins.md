@@ -47,6 +47,10 @@ Plugin nodes carry a version, and a workflow version remembers the node version 
 
 For people who write plugins. With `TRANSCODA_PLUGIN_DEV_DIR` set to a folder of plugin bundles and **Developer mode** turned on in Settings → Plugins, Transcoda loads those bundles without a catalog or signature and reloads one when it changes. It is off by default, only a signed-in person can turn it on (never an API token or an AI client), and while it is on every page shows a banner and each such plugin is marked **Development** on the Plugins page. Development plugins run in the same sandbox as installed ones. A bundle with the name of a plugin you installed is not loaded; the Plugins page says which and why. Turn the mode off when you are done. How to write one: [plugin-sdk.md](plugin-sdk.md#developer-mode).
 
+## Declarative plugins
+
+A simple integration (rescan a library, post a notice, call a webhook) can be written as a declarative plugin: a document that lists its settings and the requests it sends, with no code of its own. You install, configure, update and remove it like any other plugin, from the same signed catalog, and it runs in the same sandbox. It can only reach the addresses you enter in its settings. Writing one: [plugin-sdk.md](plugin-sdk.md#declarative-plugins-sdk-111).
+
 ## Official plugins
 
 ### Sonarr

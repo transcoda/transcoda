@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { SDK_VERSION } from '@transcoda/sdk';
 import { describe, expect, it } from 'vitest';
 import { findPlugin } from '../../db/repos/plugins.ts';
 import { createCoreRegistry } from '../../nodes/registry.ts';
@@ -62,12 +63,12 @@ describe('install', () => {
     await serve('example', '0.1.0', { manifest: { sdk: '^2' }, indexSdk: '^1' });
     expect(await install(t, 'example')).toEqual({
       ok: false,
-      reason: 'sdk ^2 is not supported by this server (sdk 1.10.0)',
+      reason: `sdk ^2 is not supported by this server (sdk ${SDK_VERSION})`,
     });
     await serve('example', '0.1.0', { indexSdk: '^2' });
     expect(await install(t, 'example')).toEqual({
       ok: false,
-      reason: 'sdk ^2 is not supported by this server (sdk 1.10.0)',
+      reason: `sdk ^2 is not supported by this server (sdk ${SDK_VERSION})`,
     });
     await clean('example');
 
