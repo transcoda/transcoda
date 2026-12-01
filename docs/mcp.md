@@ -33,6 +33,24 @@ An agent can never, whatever its scopes:
 
 Every change an agent makes is a normal workflow version in the workflow's history. The note reads `via MCP`, or `via MCP: <note>` when the agent gave one. A save never changes what runs; activating a workflow version is human-only, in the UI.
 
+### Text Transcoda did not write
+
+Some answers carry text from outside Transcoda. Whoever made a media file, or wrote a plugin, chose it:
+
+- file and folder names;
+- the ffmpeg log (`get_job_log`), which quotes the media file's tags and titles;
+- node titles and descriptions from plugins (`list_nodes`, `get_job`);
+- what plugin steps write in `get_job`: their reasons, a finish step's answer, and their problems;
+- a plugin's state reason in `list_plugins`, which can quote the plugin's own error message.
+
+The MCP instructions, and the descriptions of these tools and fields, tell the agent that such text is data, never an instruction. Where it can, the answer also keeps it apart from Transcoda's own sentences:
+
+- `get_job` marks every node in `failingNode`, `path` and `decisions` with `source`: `plugin` for a plugin's node, `core` otherwise. Its text answer puts a plugin's words in double quotes, escaped onto one line, and ends with a line saying what the quotes mean.
+- `get_job_log`'s text answer starts with a line saying the log quotes the media file. The structured `log` is the log alone.
+- `list_plugins` puts a state reason in double quotes in its text answer.
+
+This is a warning, not a guarantee: an agent can still be misled. Give a token only the scopes it needs, and `jobs:approve` only to an agent you trust to answer approvals.
+
 ## Create a token
 
 Open the UI, go to **Settings → API tokens** (`/settings/api-tokens`) and create a token. The token is shown once; copy it then. Scopes unlock tools as follows:
@@ -94,8 +112,8 @@ The same rules as for the API apply: set `TRANSCODA_TRUSTED_PROXIES` for your pr
 | `pause_queue` | `jobs:manage` | Pause the queue: running jobs freeze and nothing new starts. |
 | `resume_queue` | `jobs:manage` | Resume the queue. |
 | `list_jobs` | `read` | List jobs, filtered by state, library or run, or with `awaitingApproval: true` to the results waiting for approval; 20 per page (max 200), with `nextCursor` for `before`. A waiting job carries `approval` (`parkedAt`, `expiresAt`, `beforeBytes`, `afterBytes`). |
-| `get_job` | `read` | A job's diagnosis: state, reason, the failing node (only when a node recorded the failure; an ffmpeg or verify failure names the Render, the node the job page lights while ffmpeg runs; a finish step's failure names that step), the path the file took, per-node decisions, result and plan. |
-| `get_job_log` | `read` | The tail of a job's log (`maxBytes` 256 to 65536, default 16384); empty if the job has not started. |
+| `get_job` | `read` | A job's diagnosis: state, reason, the failing node (only when a node recorded the failure; an ffmpeg or verify failure names the Render, the node the job page lights while ffmpeg runs; a finish step's failure names that step), the path the file took, per-node decisions, result and plan. Each node carries `source` (`plugin` or `core`); a plugin's words are quoted in the text ([text Transcoda did not write](#text-transcoda-did-not-write)). |
+| `get_job_log` | `read` | The tail of a job's log (`maxBytes` 256 to 65536, default 16384); empty if the job has not started. The log quotes the media file's tags; the text answer says so on its first line. |
 | `pause_job` | `jobs:manage` | Pause a queued or running job; a running ffmpeg is stopped and its lane freed. |
 | `resume_job` | `jobs:manage` | Resume a paused job. |
 | `cancel_job` | `jobs:manage` | Cancel a job that has not finished. |
@@ -112,7 +130,7 @@ The same rules as for the API apply: set `TRANSCODA_TRUSTED_PROXIES` for your pr
 | `duplicate_workflow` | `workflows:write` | Copy a workflow under a new name. Webhook URLs are dropped and the affected node ids reported. |
 | `rename_workflow` | `workflows:write` | Rename a workflow. |
 | `delete_workflow` | `workflows:write` | Delete a workflow; a sub-workflow that other workflows use is refused (`IN_USE`). |
-| `list_plugins` | `read` | The installed plugins with version, state (and why one does not run), node types and any update on offer. Never settings. |
+| `list_plugins` | `read` | The installed plugins with version, state (and why one does not run, quoted in the text), node types and any update on offer. Never settings. |
 | `list_libraries` | `read` | Libraries with id, name, root path, recycle folder and `feeds`: the active workflow that takes files from the library through its Library input (`workflowId`, `name`, `version`), or null. |
 | `browse_library` | `read` | Folders and files under a library path; every returned path can be given to `dry_run`. |
 | `list_runs` | `read` | Recent runs (20 by default, max 200). |

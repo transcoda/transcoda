@@ -230,6 +230,7 @@ Assets: the media written; what admins and their tools read.
 | Finish steps undoing the write | T | plugin finish phases only library-manager, media-server and notify, after the write | `nodes/remote.ts`, `packages/shared/src/plugins/types.ts` (`FINISH_PHASES`) |
 | Oversized or malformed answers | D | zod checks, 2000-character messages, migration results capped | `plugin-host/main.ts`, `nodes/remote.ts` |
 | Plugin text in the UI | T | rendered as text by React; only `http(s)` links become links | `apps/web/src/plugins/PluginsPage/plugin-text.ts` (`webLink`) |
+| Plugin or media-file text steering an MCP client | T, E | the MCP instructions and the descriptions of the tools and fields that carry it say it is data, never an instruction; `get_job` marks plugin nodes `source: plugin`; text answers quote a plugin's words on one line (`get_job`, `list_plugins`) and head the ffmpeg log with a warning (#437) | `mcp/instructions.ts`, `mcp/tool.ts` (`OUTSIDE_TEXT`, `quoted`), `mcp/tools/job-report.ts`, `mcp/tools/jobs.ts`, `mcp/tools/plugins.ts` |
 | Settings schemas with costly regexes | D | the server drops `pattern`, `format`, `patternProperties`; strings capped | `nodes/plugin-settings-schema.ts` |
 | Plugin management through a token or MCP | E | admin session only; `list_plugins` is the one plugin MCP tool and never shows settings | `rpc/procedures/plugins.ts`, `mcp/tools/plugins.ts` |
 | Trigger: anonymous callers learn which plugins exist | I | token checked before the 404 | `http/trigger.ts` |
@@ -238,7 +239,7 @@ Assets: the media written; what admins and their tools read.
 | Trigger: large bodies, slow plugins, repeats | D | 2 MB body, 5 s timeout, 503 when not running, a dedup window | `http/trigger.ts`, `plugins/service/triggers.ts` |
 | Who triggered what | R | the job is created by the token's user; one log line per call, counts only | `http/trigger.ts` |
 
-Residual: text a plugin writes (step answers, node titles, problems), like text from media files, reaches MCP clients unmarked. An AI client could take it for instructions and act within its token's scopes; the MCP instructions do not yet say such text is data (#437).
+Residual: text a plugin writes (step answers, node titles, problems), like text from media files, still reaches MCP clients, now labelled as data (#437). A label is a warning, not a barrier: an AI client may still follow such text and act within its token's scopes. The scopes stay the limit; `jobs:approve` is a scope of its own for that reason.
 
 ### B13 Auto-discover
 
@@ -284,7 +285,7 @@ Residual: one key for all three document types (each has its own schema, and the
 3. **The signing key is a single point.** One CI key signs bundles, the index and the blocklist; there is no attestation check in core (#438).
 4. **The blocklist fails open.** A blocked or replayed download keeps the last good list; the 3-day warning makes that visible, not enforced.
 5. **Resource limits are soft.** CPU only by priority, memory outside the heap after the fact, fetch buffers in the server's memory without a server-wide cap (#433).
-6. **Plugin text reaches MCP clients unmarked** (#437).
+6. **Plugin and media-file text reaches MCP clients labelled, not filtered** (#437). The instructions and fields say it is data and `get_job` marks plugin nodes, but an agent may still follow it, within its token's scopes.
 7. **Isolation can be turned off** (`TRANSCODA_PLUGIN_ISOLATION=off`, `--user`, macOS, dev plugins, `PLUGIN_UID_COUNT=1`); hosts then share the server's user or each other's.
 8. **Auto-discover is core-side LAN probing on an admin's click**: bounded, but real traffic to paths a manifest chose.
 
@@ -308,7 +309,7 @@ From this pass:
 
 | Gap | Issue |
 | --- | --- |
-| MCP answers do not mark text from plugins and media files as data | #437 |
+| MCP answers do not mark text from plugins and media files as data (addressed in 0.11.1: labelled as data, see B12) | #437 |
 | Core does not verify a plugin's build attestation | #438 |
 | A server-wide cap on buffered fetch responses | #433 |
 | The user docs did not warn against media folders anyone can write to | #442 |

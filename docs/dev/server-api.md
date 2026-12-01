@@ -77,6 +77,7 @@ Today's rules for the server outside the encode engine. The engine is in [engine
 - A token sees only the tools its scopes allow (`toolsFor`). A hidden tool answers "not found".
 - Never, and tested in `mcp/never.test.ts`: no tool activates, deactivates or queues a real run (`dry_run` always sends `dryRun: true`); no tool reads a secret or settings; no auth, token or events tool. A `metrics` token sees no tool (`mcp/tool.metrics-scope.test.ts`).
 - Logging: one `mcp tool call` line per call with tool, token id, ok and code. Never arguments or results.
+- Text Transcoda did not write (plugin titles, reasons, answers, problems and state reasons; file names; the ffmpeg log with the file's tags) is named as data in `mcp/instructions.ts` and in the descriptions of the tools and fields that carry it (`OUTSIDE_TEXT` in `mcp/tool.ts`). A text answer puts a plugin's words through `quoted()`, a JSON string on one line, and `get_job` marks each node with `source`. A new tool that returns such text does the same ([plugins-threat-model.md](plugins-threat-model.md), B12).
 
 ## Metrics
 
