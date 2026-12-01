@@ -68,7 +68,7 @@ describe('fieldsFor over the node catalogue', () => {
   it('encode-video rate control and the bitrate cap read as labelled fields with hints', () => {
     expect(field('core:encode-video', 'rateControl')).toMatchObject({
       label: 'Rate control',
-      hint: 'Quality keeps a constant quality (CRF, or CQ/QP on hardware), bitrate aims at the target bitrate, vmaf finds the quality that reaches the target VMAF on samples of the file',
+      hint: 'Quality keeps a constant quality (CRF, or CQ/QP on hardware), bitrate aims at the target bitrate, VMAF finds the quality that reaches the target VMAF on samples of the file',
       default: 'quality',
       spec: { kind: 'enum', options: ['quality', 'bitrate', 'vmaf'], control: 'segmented' },
     });

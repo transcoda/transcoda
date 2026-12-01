@@ -391,7 +391,7 @@ export const encodeVideo = defineNode({
       .enum(['quality', 'bitrate', 'vmaf'])
       .default('quality')
       .describe(
-        'Rate control; quality keeps a constant quality (CRF, or CQ/QP on hardware), bitrate aims at the target bitrate, vmaf finds the quality that reaches the target VMAF on samples of the file',
+        'Rate control; quality keeps a constant quality (CRF, or CQ/QP on hardware), bitrate aims at the target bitrate, VMAF finds the quality that reaches the target VMAF on samples of the file',
       ),
     quality: z
       .number()
