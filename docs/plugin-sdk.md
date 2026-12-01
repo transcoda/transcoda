@@ -1,6 +1,6 @@
 # Writing a Transcoda plugin
 
-For plugin authors. The SDK is `@transcoda/sdk` (version `1.9.0`; the surface is frozen for 1.x and the full reference is [`packages/sdk/README.md`](../packages/sdk/README.md)). To start a plugin, `npx @transcoda/sdk create <name>` (see [Starting a plugin](#starting-a-plugin-create-sdk-18)); to try it in Transcoda as you build it, [Developer mode](#developer-mode). A plugin is one self-contained JavaScript file, built from TypeScript, that Transcoda installs into `/config/plugins` and runs in its own sandboxed process. Official plugins live in the separate `transcoda-plugins` repository; its `plugins/example` is the smallest working one. Install the SDK from npm with `npm install --save-dev @transcoda/sdk zod` (plugins bundle it, so it is a dev dependency).
+For plugin authors. The SDK is `@transcoda/sdk` (version `1.10.0`; the surface is frozen for 1.x and the full reference is [`packages/sdk/README.md`](../packages/sdk/README.md)). To start a plugin, `npx @transcoda/sdk create <name>` (see [Starting a plugin](#starting-a-plugin-create-sdk-18)); to try it in Transcoda as you build it, [Developer mode](#developer-mode). A plugin is one self-contained JavaScript file, built from TypeScript, that Transcoda installs into `/config/plugins` and runs in its own sandboxed process. Official plugins live in the separate `transcoda-plugins` repository; its `plugins/example` is the smallest working one. Install the SDK from npm with `npm install --save-dev @transcoda/sdk zod` (plugins bundle it, so it is a dev dependency).
 
 ## What a plugin is
 
@@ -261,7 +261,7 @@ writes a new plugin project into `./tidy-names` (or `--dir <folder>`; the folder
 - `media-server`: an integration with a server URL, an API key and path mappings, and a finish step in the `media-server` phase that asks the server to rescan the new file's folder (as the server sees it, through `ctx.plugin.paths`).
 - `condition`: a condition node (Yes and No) that branches on the file's size.
 
-Each project has `src/` with a test beside every node (`@transcoda/sdk/testing`), a `tsdown.config.ts` that builds one self-contained `dist/<name>-<version>.js`, a `tsconfig.json`, `npm run dev` (rebuild on every save), a `README.md`, an `AGENTS.md` with this guide's rules for coding agents, and `.github/workflows/release.yml`: on a `v<version>` tag it checks the tag against `package.json`, type-checks, tests, builds and attaches the bundle and its `.sha256` to a GitHub release. The tool versions are the ones this SDK is built with.
+Each project has `src/` with a test beside every node (`@transcoda/sdk/testing`), a `tsdown.config.ts` that builds one self-contained `dist/<name>-<version>.js`, a `tsconfig.json`, `npm run dev` (rebuild on every save, see [Developer mode](#developer-mode)), `npm run lint` (see [Checking a plugin](#checking-a-plugin-lint-sdk-110)), a `README.md`, an `AGENTS.md` with this guide's rules for coding agents, and `.github/workflows/release.yml`: on a `v<version>` tag it checks the tag against `package.json`, type-checks, tests, builds, lints and attaches the bundle and its `.sha256` to a GitHub release. The tool versions are the ones this SDK is built with.
 
 ## Developer mode
 
@@ -269,7 +269,9 @@ Developer mode runs the bundles you build without a catalog, a checksum or a sig
 
 1. Start Transcoda with `TRANSCODA_PLUGIN_DEV_DIR` set to an absolute folder. Transcoda loads every `*.js` in it, and every `*/dist/*.js` one folder down, so the folder can hold bundles or plugin projects (a `create` project builds into `dist/`). In Docker, mount the folder read-only and set the variable to its path inside the container.
 2. Turn on **Developer mode** in Settings → Plugins. It is **off by default** and is changed only there, in a signed-in browser session: the API refuses every API token for a settings change, and no MCP tool reaches it. Without the variable the switch cannot be turned on.
-3. Run `npm run dev`. Transcoda looks at the folder every second; a bundle that changed and has stayed the same for one look is started again (its settings and its enabled or disabled state are kept), a new one is loaded, a deleted one is unloaded.
+3. Run `npm run dev` in the project (`transcoda-plugin dev`, SDK 1.10). It rebuilds on every save, lints each new bundle (problems are printed, the bundle is still copied) and copies it into the folder as `<name>.js`, written beside it and renamed so Transcoda never reads half a file. Pass the folder as `--to <folder>`, or set `TRANSCODA_PLUGIN_DEV_DIR` in your shell too; with Docker, it is the folder as your machine sees it, not the path inside the container. A project that sits in the folder itself is not copied, since Transcoda reads its `dist/`. Add `--server http://localhost:8080 --token tcd_…` (or `TRANSCODA_URL` and `TRANSCODA_TOKEN`; an API token with the `read` scope) and after each copy it asks `GET /api/v1/plugins` whether Transcoda loaded the bundle, and prints the reason when it did not (`development.refused`) or when developer mode is off. `--no-build` only watches `dist/`, for a build you run yourself.
+
+Transcoda looks at the folder every second; a bundle that changed and has stayed the same for one look is started again (its settings and its enabled or disabled state are kept), a new one is loaded, a deleted one is unloaded.
 
 A development plugin is marked **Development** on the Plugins page (and `DEVELOPMENT (unsigned)` in MCP's `list_plugins`), and every page shows a banner while the mode is on, also in production builds. It runs in exactly the sandbox of an installed plugin: its own process under Node's permission model, its own plugin user in the Docker image, a staged copy of the bytes Transcoda read (never the file in your folder), the controlled HTTP client, the same limits. Before it runs, Transcoda starts the bundle once in a throw-away host, also as a plugin user, to read its manifest. What it skips is the catalog, the checksum, the signature and the blocklist; it is never written to the database, and its settings and enabled state live in memory until Transcoda restarts or the mode is turned off.
 
@@ -278,6 +280,26 @@ A development plugin is marked **Development** on the Plugins page (and `DEVELOP
 `TRANSCODA_DEV_PLUGINS=/abs/a.js,/abs/b.js`, the older way, is for working on Transcoda itself (the tests use it): it loads bundles from arbitrary absolute paths at start, with no reload. Such a plugin runs under Node's permission model with the same limits (its read grant is for that file, resolved through symlinks), but it is **not isolated**: it runs as the server's user from its own path, is not staged, and its checksum and signature are never checked. With the server's user it can signal the server. It is listed as Development too, never persisted, and its enabled state and settings live in memory for the life of the process. A dev bundle with the name of an installed plugin, a second bundle of one name, or a bundle that does not start is refused and logged as an error. `TRANSCODA_PLUGIN_INSPECT=1` starts the hosts with `--allow-inspector --inspect`. Both variables stop the server when `NODE_ENV=production`; `TRANSCODA_PLUGIN_DEV_DIR` does not.
 
 Outside production the logger prints each line's message followed by its structured fields as `key=value` pairs (a plugin's name, a finish step's text, the job id); production writes the same fields as JSON lines.
+
+## Checking a plugin (`lint`, SDK 1.10)
+
+```sh
+npx transcoda-plugin lint              # the project's dist/*.js (npm run lint in a new project)
+npx transcoda-plugin lint dist/tidy-names-1.0.0.js
+```
+
+checks a built bundle the way Transcoda and the plugin review will, before a release. It prints one line per problem and exits 1 when there is one, so it can run in a release workflow (the starter's does). It reads the bundle's text, then loads the bundle (this runs its top-level code, so lint only your own) and reads the plugin as the plugin host does:
+
+- **Self-contained:** no import of anything but `node:` built-ins, no `require()`, no dynamic `import()`.
+- **No dynamic code:** no `eval`, `new Function` or `Function()` (zod's own `new Function("")` probe is fine).
+- **Nothing the sandbox refuses:** no `node:fs`, `child_process`, `worker_threads`, `cluster`, `vm`, `inspector`, `module`, `net`, `tls`, `dgram`, `dns`, `http`, `https` or `http2`, no `process.binding`, no global `fetch` (only `ctx.plugin.fetch` reaches the network).
+- **The manifest:** a `definePlugin` default export that `definePlugin` accepts; the name rules; `version` is semver; `sdk` is a range that includes the SDK lint runs with; node types start with `<name>:` and are unique; every node's settings schema converts as Transcoda draws it, with no secret in node settings; triggers and the integration as the host reads them.
+- **Migrations:** a node past version 1 has a migration into its current version, and every version a migration starts from reaches the current one without a gap, a fork or overshooting; each step has a note.
+- **Network:** every `allowedOrigins` entry is an origin or names a setting, and a plugin that calls `fetch` declares at least one.
+- **Size and name:** at most 32 MB, named `<name>-<version>.js`.
+- **The project** (when given a folder): `package.json` has no runtime `dependencies` and no install scripts, and its `version` and `transcoda.sdk` match the bundle.
+
+It does not replace `--check-plugin`, which starts the bundle in Transcoda's real sandbox.
 
 ## `--check-plugin`
 

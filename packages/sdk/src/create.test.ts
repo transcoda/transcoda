@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -8,15 +8,20 @@ import { TEMPLATES } from './create-templates.ts';
 import { pluginManifest } from './plugin.ts';
 import { fakeHookContext, runDecide } from './testing.ts';
 
-// Projects are written inside this package (git-ignored `.local/`), so their `@transcoda/sdk` and
-// `zod` imports resolve to this SDK and its zod: the starter is imported and run as written.
+// Projects are written inside this package (git-ignored `.local/`), so their `zod` import resolves
+// to this SDK's zod, and a node_modules link makes `@transcoda/sdk` this SDK (a project's own
+// package.json is the nearest one, so the package cannot reference itself by name there): the
+// starter is imported and run as written.
 const LOCAL = fileURLToPath(new URL('../.local/', import.meta.url));
+const SDK_DIR = fileURLToPath(new URL('..', import.meta.url));
 const CLI = fileURLToPath(new URL('./cli.ts', import.meta.url));
 let root: string;
 
 beforeAll(async () => {
   await mkdir(LOCAL, { recursive: true });
   root = await mkdtemp(join(LOCAL, 'create-'));
+  await mkdir(join(root, 'node_modules/@transcoda'), { recursive: true });
+  await symlink(SDK_DIR, join(root, 'node_modules/@transcoda/sdk'));
 });
 afterAll(() => rm(root, { recursive: true, force: true }));
 
@@ -96,7 +101,7 @@ describe('the command line', () => {
   });
 
   it('prints usage, and refuses what it does not know', async () => {
-    expect((await run(['--help'])).out).toContain('Usage: transcoda-plugin create <name>');
+    expect((await run(['--help'])).out).toContain('transcoda-plugin create <name>');
     expect(await run(['build'])).toMatchObject({
       code: 1,
       err: expect.stringContaining('unknown command "build"'),

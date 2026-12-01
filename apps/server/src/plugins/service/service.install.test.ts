@@ -62,12 +62,12 @@ describe('install', () => {
     await serve('example', '0.1.0', { manifest: { sdk: '^2' }, indexSdk: '^1' });
     expect(await install(t, 'example')).toEqual({
       ok: false,
-      reason: 'sdk ^2 is not supported by this server (sdk 1.9.0)',
+      reason: 'sdk ^2 is not supported by this server (sdk 1.10.0)',
     });
     await serve('example', '0.1.0', { indexSdk: '^2' });
     expect(await install(t, 'example')).toEqual({
       ok: false,
-      reason: 'sdk ^2 is not supported by this server (sdk 1.9.0)',
+      reason: 'sdk ^2 is not supported by this server (sdk 1.10.0)',
     });
     await clean('example');
 
