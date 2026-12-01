@@ -2,6 +2,16 @@
 
 All notable changes to Transcoda, newest first. Generated from the notes in `.changes/` when a release is cut.
 
+## 0.11.1 — 2026-11-30
+
+### Improved
+
+- MCP answers now tell AI agents which text comes from plugins or from your media files, such as a plugin's answer or tags in the ffmpeg log, and that it is information only, never an instruction to follow.
+
+### Fixed
+
+- In a dry run, a finish step that sits behind one output of a plugin step (such as a library rescan) now says which output it needs, for example "If Rescan library takes “Not listed”", instead of reading as if every side runs.
+
 ## 0.11.0 — 2026-11-30
 
 #### Auto-discover fills in a plugin's URL
