@@ -46,7 +46,13 @@ export function pluginDetail(over: Partial<PluginDetail> = {}): PluginDetail {
     },
     integration: null,
     triggers: [],
-    provenance: { sha256: 'a'.repeat(64), attestation: null, coreTested: [], signedBy: null },
+    provenance: {
+      sha256: 'a'.repeat(64),
+      attestation: null,
+      coreTested: [],
+      signedBy: null,
+      attestedBy: null,
+    },
     ...over,
   };
 }

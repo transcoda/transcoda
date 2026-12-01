@@ -4,6 +4,7 @@ import { deletePlugin, insertPlugin } from '../../db/repos/plugins.ts';
 import type { ExitReason } from '../runtime/process.ts';
 import type { PluginRuntime } from '../runtime/supervisor.ts';
 import { policyOf } from '../settings.ts';
+import { attestFor } from './attestation.ts';
 import { blockedReason, messageOf, realOrSame, startFailure } from './helpers.ts';
 import type { ServiceOps } from './ops.ts';
 import type { InstallResult } from './types.ts';
@@ -32,6 +33,12 @@ export async function doInstall(
   if (!found.ok) return found;
   const listed = ops.blocklist.match({ name, version, sha256: found.version.sha256 });
   if (listed !== null) return { ok: false, reason: blockedReason(listed) };
+  const attested = await attestFor(ops, catalogUrl, {
+    name,
+    version,
+    sha256: found.version.sha256,
+  });
+  if (!attested.ok) return attested;
   // No row, so any files under this name are leftovers of a crash: clear them for a clean write.
   await ops.installer.remove(name, version).catch(() => undefined);
   const dl = await ops.installer.download(
@@ -85,6 +92,7 @@ export async function doInstall(
         integration: ready.integration,
         triggers: ready.triggers,
         signedBy: dl.signedBy,
+        attestedBy: attested.attestedBy,
       },
       ops.deps.now(),
     );

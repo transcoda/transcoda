@@ -69,13 +69,14 @@ Assets: which code runs; the blocklist's power to stop known-bad builds.
 | --- | --- | --- | --- |
 | A forged or altered bundle, index or blocklist | S, T | ed25519 over the exact bytes, detached `.sig`, pinned keys; a missing signature is an error, never "unsigned" | `plugins/trust/signature.ts`, `plugins/trust/signed-fetch.ts`, `platform/official-plugins.ts`, `platform/signing-keys.ts` |
 | Rollback to an older signed index or blocklist | T | `generated` must not move backwards; only verified documents are cached | `plugins/trust/catalog.ts`, `plugins/trust/blocklist.ts` |
-| Oversized downloads | D | 4 MB index, 1 MB manifest, 32 MB bundle, a small signature cap | `plugins/trust/catalog.ts`, `plugins/installer.ts`, `plugins/trust/signed-fetch.ts` |
+| Oversized downloads | D | 4 MB index, 1 MB manifest, 32 MB bundle, a small signature cap, a 1 MB attestation answer within 15 s | `plugins/trust/catalog.ts`, `plugins/installer.ts`, `plugins/trust/signed-fetch.ts`, `plugins/trust/attestation.ts` |
 | Catalog token sent to the wrong host | I | https only, `CATALOG_TOKEN_HOSTS`, rechecked on every redirect; downloads use `node:http(s)`, not the global `fetch` | `plugins/network/token-hosts.ts`, `plugins/trust/http-get.ts` |
 | Blocklist suppressed by blocking its download | D | the last good list is in force before any plugin boots; after 3 days without a refresh the Plugins page warns and a metric shows the age (#380) | `plugins/trust/blocklist.ts`, `metrics/catalog.ts` |
 | A custom catalog key silences the official blocklist | T | the server logs a warning at start | `plugins/trust/official-keys.ts` |
+| A bundle signed with the CI key but not built by the release workflow | S, T | official installs and updates need a Sigstore build provenance for the bundle's sha256 from the plugins repository's release workflow at the release tag or `main`, verified offline against a bundled trusted root; missing or failed refuses; the result is stored, never rechecked at start (#438) | `plugins/trust/attestation.ts`, `plugins/service/attestation.ts`, `platform/sigstore-trusted-root.json` |
 | Unsigned custom catalogs | S | shown with a warning; a key can be pinned per catalog | `plugins/service/catalogs.ts` |
 
-Residual: one key signs bundles, the index and the blocklist, and it lives in CI. Whoever holds it could sign a build and a blocklist alike until a core release drops the key. A first install takes any validly signed index; a network attacker can replay the newest index the server has seen, or block refreshes (fails open, now visible). The build attestation is shown as a link and not verified by core (#438).
+Residual: one key signs bundles, the index and the blocklist, and it lives in CI. Whoever holds it could sign a build and a blocklist alike until a core release drops the key. A first install takes any validly signed index; a network attacker can replay the newest index the server has seen, or block refreshes (fails open, now visible). Since #438 core verifies the build attestation at install and update, so the key alone no longer gets a build accepted from the official catalog: it would also take a release run of the plugins repository's release workflow (which needs a tag on `main`) or a compromise of Sigstore or GitHub's OIDC issuer. Plugins installed before the check are not re-checked; the next update checks them. Custom catalogs have no attestation and rely on their signature alone.
 
 ### B2 Install and update
 
@@ -277,13 +278,13 @@ Residual: the server keeps `CAP_SETUID`, `CAP_SETGID` and `CAP_KILL` to start an
 
 Reviewed from the plugins repository's maintaining guide and workflows. The signing key lives only in the `plugin-signing` environment (required reviewers, `main` and `*-v*` only); the jobs that see it install nothing, restore no cache and run only scripts that import `node:` modules; builds run without a cache; tags must be on `main`; actions are pinned by SHA; `pr-gate` requires the owner's label for risky paths and the owner's approval for outside PRs. Bundles are checked statically and in core's real host (`--check-plugin`) before signing, and each release has a build provenance attestation.
 
-Residual: one key for all three document types (each has its own schema, and the index pins each bundle's sha256, so swapping one signed document for another type is not useful today); attestations not verified by core (#438).
+Residual: one key for all three document types (each has its own schema, and the index pins each bundle's sha256, so swapping one signed document for another type is not useful today). Core verifies each official bundle's build attestation at install and update (#438).
 
 ## Main residual risks
 
 1. **Plugins are trusted code.** A plugin uses its own secrets as it likes, can do on its services what their API keys allow, and can send anything core gives it to its allowed origins.
 2. **The permission model is the one wall** for network, files and processes. A flaw in it leaves the OS user as the second layer; media mounts then depend on their own modes.
-3. **The signing key is a single point.** One CI key signs bundles, the index and the blocklist; there is no attestation check in core (#438).
+3. **The signing key is a single point.** One CI key signs bundles, the index and the blocklist. For bundles this is narrowed by the attestation check at install and update (#438); the index and the blocklist still rest on the key alone.
 4. **The blocklist fails open.** A blocked or replayed download keeps the last good list; the 3-day warning makes that visible, not enforced.
 5. **Resource limits are soft.** CPU only by priority, memory outside the heap after the fact, fetch responses buffered in the server's memory (bounded by one server-wide budget since #433, not streamed).
 6. **Plugin and media-file text reaches MCP clients labelled, not filtered** (#437). The instructions and fields say it is data and `get_job` marks plugin nodes, but an agent may still follow it, within its token's scopes.

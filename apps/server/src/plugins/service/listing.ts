@@ -84,6 +84,7 @@ export function detailOf(rec: Installed, parts: RowParts): PluginDetail {
       attestation: known?.attestation ?? null,
       coreTested: known?.coreTested ?? [],
       signedBy: rec.signedBy,
+      attestedBy: rec.attestedBy ?? null,
     },
   };
 }

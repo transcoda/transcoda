@@ -114,6 +114,11 @@ export const PluginDetailSchema = PluginSummarySchema.extend({
     coreTested: z.array(z.string()),
     /** Id of the key that verified the bundle at install; null: installed unsigned. */
     signedBy: z.string().nullable(),
+    /**
+     * The workflow identity whose build attestation core verified at install or update; null:
+     * not checked (a custom catalog, a dev plugin, or installed before core checked).
+     */
+    attestedBy: z.string().nullable(),
   }),
 });
 export type PluginDetail = z.infer<typeof PluginDetailSchema>;
