@@ -103,6 +103,15 @@ describe('vmafArgs', () => {
     expect(full.slice(-6)).toEqual(['-an', '-sn', '-dn', '-f', 'null', '-']);
     expect(full).toEqual(expect.arrayContaining(['-progress', 'pipe:1', '-nostdin']));
   });
+
+  it("reads a segment's own file from its start, against the source seeked to it", () => {
+    const sample = { start: 30, duration: 6, distorted: '/transcode/quality-sample-2.mkv' };
+    const args = vmafArgs(input(), 'vmaf_v0.6.1', sample);
+    expect(args.join(' ')).toContain(
+      '-t 6.000 -i /transcode/quality-sample-2.mkv -ss 30.000 -t 6.000 -i /media/source.mkv',
+    );
+    expect(args).not.toContain('/transcode/out.mkv');
+  });
 });
 
 describe('parseVmafScore', () => {

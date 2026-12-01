@@ -846,6 +846,27 @@ describe('loudness measure progress', () => {
   });
 });
 
+describe('quality search progress (Encode video in VMAF mode)', () => {
+  const finding = {
+    ...fx.running,
+    progress: {
+      percent: 52,
+      outTimeSeconds: 0,
+      speed: null,
+      fps: null,
+      sizeBytes: null,
+      etaSeconds: null,
+      measure: 'quality' as const,
+    },
+  };
+
+  it('reads as finding the quality setting, with its percent', () => {
+    expect(activityLine(finding)).toBe('Encoding · finding the quality setting 52%');
+    expect(detailLine(finding)).toBe('Finding the quality setting · 52%');
+    expect(phoneRunningLine(finding)).toBe('Finding the quality setting');
+  });
+});
+
 describe('fmtTimeLeft', () => {
   it('reads seconds, minutes, and hours with minutes', () => {
     expect(fmtTimeLeft(40)).toBe('40 s');

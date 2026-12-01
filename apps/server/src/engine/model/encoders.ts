@@ -2,6 +2,7 @@
 // which change with ffmpeg versions, and the profiles each can be asked for. Internal to model/:
 // code outside imports it through model.ts (render.ts re-exports RenderError).
 import type { StreamPlan } from '@transcoda/sdk';
+import { renderQuality } from './quality-target.ts';
 
 /** A model that cannot be rendered safely; the pipeline fails the job with `render: <message>`. */
 export class RenderError extends Error {
@@ -91,10 +92,12 @@ type Rate =
   | null;
 
 function rateOf(s: StreamPlan): Rate {
-  if (s.quality !== null && s.bitrateKbps !== null) {
-    return { kind: 'capped', quality: s.quality, kbps: s.bitrateKbps };
+  // VMAF mode before the search: the search's first try (quality-target.ts).
+  const quality = renderQuality(s);
+  if (quality !== null && s.bitrateKbps !== null) {
+    return { kind: 'capped', quality, kbps: s.bitrateKbps };
   }
-  if (s.quality !== null) return { kind: 'quality', quality: s.quality };
+  if (quality !== null) return { kind: 'quality', quality };
   if (s.bitrateKbps !== null) return { kind: 'bitrate', kbps: s.bitrateKbps };
   return null;
 }
@@ -213,11 +216,11 @@ const ENCODER_ARGS: Record<string, EncoderArgs> = {
   // libaom: crf with a zero bitrate is constant quality, with a nonzero one constrained quality
   // (that bitrate is the ceiling); its speed knob is cpu-used.
   'libaom-av1': (i, s) => [
-    ...opt('crf', i, s.quality),
+    ...opt('crf', i, renderQuality(s)),
     ...opt(
       'b',
       i,
-      s.bitrateKbps === null ? (s.quality === null ? null : '0') : kbps(s.bitrateKbps),
+      s.bitrateKbps === null ? (renderQuality(s) === null ? null : '0') : kbps(s.bitrateKbps),
     ),
     ...opt('cpu-used', i, s.preset),
   ],

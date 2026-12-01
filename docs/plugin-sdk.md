@@ -1,6 +1,6 @@
 # Writing a Transcoda plugin
 
-For plugin authors. The SDK is `@transcoda/sdk` (version `1.10.0`; the surface is frozen for 1.x and the full reference is [`packages/sdk/README.md`](../packages/sdk/README.md)). To start a plugin, `npx @transcoda/sdk create <name>` (see [Starting a plugin](#starting-a-plugin-create-sdk-18)); to try it in Transcoda as you build it, [Developer mode](#developer-mode). A plugin is one self-contained JavaScript file, built from TypeScript (or, for a simple REST integration, a [declarative](#declarative-plugins-sdk-110) JSON document), that Transcoda installs into `/config/plugins` and runs in its own sandboxed process. Official plugins live in the separate `transcoda-plugins` repository; its `plugins/example` is the smallest working one. Install the SDK from npm with `npm install --save-dev @transcoda/sdk zod` (plugins bundle it, so it is a dev dependency).
+For plugin authors. The SDK is `@transcoda/sdk` (version `1.11.0`; the surface is frozen for 1.x and the full reference is [`packages/sdk/README.md`](../packages/sdk/README.md)). To start a plugin, `npx @transcoda/sdk create <name>` (see [Starting a plugin](#starting-a-plugin-create-sdk-18)); to try it in Transcoda as you build it, [Developer mode](#developer-mode). A plugin is one self-contained JavaScript file, built from TypeScript (or, for a simple REST integration, a [declarative](#declarative-plugins-sdk-111) JSON document), that Transcoda installs into `/config/plugins` and runs in its own sandboxed process. Official plugins live in the separate `transcoda-plugins` repository; its `plugins/example` is the smallest working one. Install the SDK from npm with `npm install --save-dev @transcoda/sdk zod` (plugins bundle it, so it is a dev dependency).
 
 ## What a plugin is
 
@@ -263,7 +263,7 @@ writes a new plugin project into `./tidy-names` (or `--dir <folder>`; the folder
 
 Each project has `src/` with a test beside every node (`@transcoda/sdk/testing`), a `tsdown.config.ts` that builds one self-contained `dist/<name>-<version>.js`, a `tsconfig.json`, `npm run dev` (rebuild on every save), a `README.md`, an `AGENTS.md` with this guide's rules for coding agents, and `.github/workflows/release.yml`: on a `v<version>` tag it checks the tag against `package.json`, type-checks, tests, builds and attaches the bundle and its `.sha256` to a GitHub release. The tool versions are the ones this SDK is built with.
 
-## Declarative plugins (SDK 1.10)
+## Declarative plugins (SDK 1.11)
 
 Most integrations are "call this endpoint with these settings": rescan a library, post a notice, call a webhook. Such a plugin can be a **manifest instead of code**: one JSON document that names the settings, a test request for **Check connection**, and each finish step's request and how its answer is read. Transcoda's host runs it with a generic runner built into the SDK, so the plugin runs no code of its own, and what it sends where can be read in the document. The worked example is [`examples/plugins/larchlight.plugin.json`](../examples/plugins/larchlight.plugin.json) (Larchlight is an invented library manager).
 
@@ -272,7 +272,7 @@ Most integrations are "call this endpoint with these settings": rescan a library
   "transcoda": "declarative/1",
   "name": "larchlight",
   "version": "1.0.0",
-  "sdk": "^1.10",
+  "sdk": "^1.11",
   "integration": {
     "title": "Larchlight",
     "settings": {
@@ -302,7 +302,7 @@ Most integrations are "call this endpoint with these settings": rescan a library
 }
 ```
 
-**The document.** `transcoda` is `"declarative/1"`. `name`, `version` and `sdk` are those of any plugin (declarative plugins need a core with SDK 1.10 or later, so `sdk` is `"^1.10"`); `icon` is optional, as for code plugins. Every object is strict: a key the format does not know is an error, so a typo never passes silently.
+**The document.** `transcoda` is `"declarative/1"`. `name`, `version` and `sdk` are those of any plugin (declarative plugins need a core with SDK 1.11 or later, so `sdk` is `"^1.11"`); `icon` is optional, as for code plugins. Every object is strict: a key the format does not know is an error, so a typo never passes silently.
 
 - **`integration`**: `title`, an optional `id` (default: the plugin's name), `settings`, `test` and an optional `discovery` (as in [Finding the service on the network](#finding-the-service-on-the-network-sdk-17)). A setting is `{ "type", "description", "optional"?, "advanced"?, "default"? }`; `description` is what `.describe()` is to a code plugin (the label, then a hint after the first comma). Types: `string` (`maxLength`), `number` (`min`, `max`, `integer`), `boolean`, `enum` (`values`), `url`, `secret` and `pathMappings`. Secrets are stored encrypted, shown and handled exactly like a code plugin's `secret()` fields (see [Secrets and `fetch`](#secrets-and-fetch)).
 - **`nodes`**: finish steps (at most 32). Each has an `id` (the node type is `<name>:<id>`), `version` (default 1), `title`, `description`, `icon`, `phase` (`library-manager`, `media-server` or `notify`), `required` (default false: a failure is a warning; true: a problem), its own `settings` (`string`, `number`, `boolean` and `enum` only: secrets, urls and mappings belong to the integration), `migrations`, `request`, an optional `message`, and optional `outputs` with `output`.
@@ -348,7 +348,7 @@ The test request may name only `{settings.…}`, and its `message` `{response.�
 
 Developer mode runs the bundles you build without a catalog, a checksum or a signature, and reloads one when it changes:
 
-1. Start Transcoda with `TRANSCODA_PLUGIN_DEV_DIR` set to an absolute folder. Transcoda loads every `*.js` and `*.plugin.json` in it, and one folder down every `*/dist/*.js` and `*/*.plugin.json`, so the folder can hold bundles, [declarative plugins](#declarative-plugins-sdk-110) or plugin projects (a `create` project builds into `dist/`). In Docker, mount the folder read-only and set the variable to its path inside the container.
+1. Start Transcoda with `TRANSCODA_PLUGIN_DEV_DIR` set to an absolute folder. Transcoda loads every `*.js` and `*.plugin.json` in it, and one folder down every `*/dist/*.js` and `*/*.plugin.json`, so the folder can hold bundles, [declarative plugins](#declarative-plugins-sdk-111) or plugin projects (a `create` project builds into `dist/`). In Docker, mount the folder read-only and set the variable to its path inside the container.
 2. Turn on **Developer mode** in Settings → Plugins. It is **off by default** and is changed only there, in a signed-in browser session: the API refuses every API token for a settings change, and no MCP tool reaches it. Without the variable the switch cannot be turned on.
 3. Run `npm run dev`. Transcoda looks at the folder every second; a bundle that changed and has stayed the same for one look is started again (its settings and its enabled or disabled state are kept), a new one is loaded, a deleted one is unloaded.
 

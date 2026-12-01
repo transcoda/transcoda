@@ -1,4 +1,4 @@
-// Declarative plugins (SDK 1.10): a JSON document instead of code. `declarativePlugin` checks the
+// Declarative plugins (SDK 1.11): a JSON document instead of code. `declarativePlugin` checks the
 // document and turns it into an ordinary plugin whose hooks are this file's generic runner, so the
 // host runs it in the same sandbox, through the same fetch proxy, with the same secret handling
 // as any plugin. Nothing in the document is ever run: requests are templates (see

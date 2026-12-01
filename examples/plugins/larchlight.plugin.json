@@ -2,7 +2,7 @@
   "transcoda": "declarative/1",
   "name": "larchlight",
   "version": "1.0.0",
-  "sdk": "^1.10",
+  "sdk": "^1.11",
   "integration": {
     "title": "Larchlight",
     "settings": {

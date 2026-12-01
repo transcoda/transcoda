@@ -581,6 +581,42 @@ describe('validateWorkflow', () => {
     ).toEqual([]);
   });
 
+  it('the VMAF mode needs the scoring ffmpeg: an error on the rate control without it', () => {
+    const g = mainWith(node('ev', 'core:encode-video', { rateControl: 'vmaf' }));
+    const vmaf = {
+      available: true as const,
+      path: 'ffmpeg-vmaf',
+      version: 'n8.1.3',
+      models: ['vmaf_v0.6.1', 'vmaf_4k_v0.6.1'],
+    };
+    expect(validateWorkflow(g, ctx({ capabilities: { ...caps, vmaf } }))).toEqual([]);
+    const missing = {
+      ...caps,
+      vmaf: {
+        available: false as const,
+        path: 'ffmpeg',
+        error: 'this ffmpeg has no libvmaf filter',
+      },
+    };
+    expect(
+      validateWorkflow(g, ctx({ capabilities: missing })).map((i) => [
+        i.code,
+        i.settingPath,
+        i.message,
+      ]),
+    ).toEqual([
+      [
+        'INVALID_SETTINGS',
+        'rateControl',
+        'Encode video: VMAF scoring is not available here (this ffmpeg has no libvmaf filter), needed to aim at a VMAF score',
+      ],
+    ]);
+    // A fixed quality needs nothing of it.
+    expect(
+      validateWorkflow(mainWith(node('ev', 'core:encode-video')), ctx({ capabilities: missing })),
+    ).toEqual([]);
+  });
+
   it('move-copy is unavailable without output roots and its outputRoot must be configured', () => {
     const g = (outputRoot: string) =>
       chain(

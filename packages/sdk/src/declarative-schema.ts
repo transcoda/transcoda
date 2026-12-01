@@ -1,4 +1,4 @@
-// The shape of a declarative plugin document (SDK 1.10): JSON, checked before anything else reads
+// The shape of a declarative plugin document (SDK 1.11): JSON, checked before anything else reads
 // it. Strict objects everywhere, so a misspelt key is an error rather than ignored.
 import { JsonValueSchema } from '@transcoda/shared';
 import { z } from 'zod';

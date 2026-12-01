@@ -49,7 +49,7 @@ For people who write plugins. With `TRANSCODA_PLUGIN_DEV_DIR` set to a folder of
 
 ## Declarative plugins
 
-A simple integration (rescan a library, post a notice, call a webhook) can be written as a declarative plugin: a document that lists its settings and the requests it sends, with no code of its own. You install, configure, update and remove it like any other plugin, from the same signed catalog, and it runs in the same sandbox. It can only reach the addresses you enter in its settings. Writing one: [plugin-sdk.md](plugin-sdk.md#declarative-plugins-sdk-110).
+A simple integration (rescan a library, post a notice, call a webhook) can be written as a declarative plugin: a document that lists its settings and the requests it sends, with no code of its own. You install, configure, update and remove it like any other plugin, from the same signed catalog, and it runs in the same sandbox. It can only reach the addresses you enter in its settings. Writing one: [plugin-sdk.md](plugin-sdk.md#declarative-plugins-sdk-111).
 
 ## Official plugins
 

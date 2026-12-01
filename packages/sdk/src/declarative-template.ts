@@ -1,4 +1,4 @@
-// Placeholders of a declarative plugin (SDK 1.10): `{settings.apiKey}`, `{file.path}`. There is no
+// Placeholders of a declarative plugin (SDK 1.11): `{settings.apiKey}`, `{file.path}`. There is no
 // expression language on purpose: a template is literal text and placeholders, every value is
 // put in once, as data, and never read as a template again. Encoding is chosen by where the text
 // goes (a url, a query parameter, a header, a JSON value), never by the template.

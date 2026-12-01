@@ -39,7 +39,8 @@ function packageJson(name: string, template: Template, sdkVersion: string): stri
       transcoda: { sdk: '^1' },
       scripts: {
         build: 'tsdown',
-        dev: 'tsdown --watch',
+        dev: 'transcoda-plugin dev',
+        lint: 'transcoda-plugin lint',
         test: 'vitest run',
         typecheck: 'tsc --noEmit',
       },
@@ -109,19 +110,20 @@ A [Transcoda](https://transcoda.app) plugin: ${TEMPLATE_TEXT[template]}.
 npm install
 npm test
 npm run build      # dist/${name}-0.1.0.js
+npm run lint       # checks the bundle the way Transcoda and the plugin review will
 \`\`\`
 
 ## Trying it in Transcoda
 
 1. Start Transcoda with \`TRANSCODA_PLUGIN_DEV_DIR\` set to the folder that holds this project (or to its \`dist\` folder).
 2. In Transcoda, open **Settings → Plugins** and turn on **Developer mode**.
-3. Run \`npm run dev\`: every save rebuilds the bundle, and Transcoda reloads the plugin within a second or two.
+3. Run \`npm run dev -- --to <folder>\` (or set \`TRANSCODA_PLUGIN_DEV_DIR\` in your shell too): every save rebuilds the bundle, lints it and copies it into the folder, and Transcoda reloads the plugin within a second or two. If the project itself sits in the folder, nothing is copied: Transcoda reads \`dist/\`. Add \`--server <url> --token <token>\` (an API token with the \`read\` scope) to see whether Transcoda loaded it, or why not.
 
 The plugin shows on the Plugins page marked **Development**. It runs in the same sandbox as any plugin, but it is unsigned: turn developer mode off when you are done.
 
 ## Releasing
 
-Push a tag \`v<version>\` (matching \`package.json\`). The workflow in \`.github/workflows/release.yml\` tests, builds and attaches \`${name}-<version>.js\` and its \`.sha256\` to a GitHub release, ready to list in a catalog. The author guide: https://github.com/transcoda/transcoda/blob/main/docs/plugin-sdk.md
+Push a tag \`v<version>\` (matching \`package.json\`). The workflow in \`.github/workflows/release.yml\` tests, builds, lints and attaches \`${name}-<version>.js\` and its \`.sha256\` to a GitHub release, ready to list in a catalog. The author guide: https://github.com/transcoda/transcoda/blob/main/docs/plugin-sdk.md
 `;
 }
 
@@ -137,7 +139,7 @@ This is a Transcoda plugin, built with \`@transcoda/sdk\`. The author guide is h
 - When you change a node's settings, bump its \`version\` and add a migration: saved workflows must keep working.
 - A condition answers on the ports \`pass\` and \`else\` (shown as Yes and No); title it as a question.
 - Test with Vitest and \`@transcoda/sdk/testing\` (\`fakeHookContext\`, \`fakePluginContext\`, \`runDecide\`, \`runFinishRun\`). Nothing needs a network or Transcoda.
-- Done means \`npm run typecheck\`, \`npm test\` and \`npm run build\` pass.
+- Done means \`npm run typecheck\`, \`npm test\`, \`npm run build\` and \`npm run lint\` pass.
 `;
 }
 
@@ -164,6 +166,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm run lint
       - name: Checksum
         run: cd dist && for f in *.js; do sha256sum "$f" | cut -d' ' -f1 > "$f.sha256"; done
       - name: GitHub release
