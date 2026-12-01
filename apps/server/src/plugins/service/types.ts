@@ -50,7 +50,9 @@ export interface PluginServiceDeps {
     | 'pluginIsolation'
     | 'nodeEnv'
     | 'publicUrl'
-  >;
+  > &
+    // Optional so test configs need not set it; unset means the default budget.
+    Partial<Pick<Config, 'pluginFetchBudgetBytes'>>;
   secretKey: Buffer;
   registry: NodeRegistry;
   workflows: WorkflowService;
