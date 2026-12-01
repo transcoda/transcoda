@@ -270,7 +270,7 @@ describe('N12 on-node settings', () => {
     expect(onNode).toEqual({
       'core:input-library': ['libraryId'],
       'core:set-default-track': ['audioLanguages'],
-      'core:encode-video': ['quality', 'bitrateKbps'],
+      'core:encode-video': ['quality', 'bitrateKbps', 'targetVmaf'],
       'core:size-gate': ['minSavingPercent'],
       'core:quality-gate': ['minVmaf'],
       'core:keep-languages': ['languages'],

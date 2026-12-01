@@ -120,6 +120,21 @@ function checkSettingValues(
         );
       }
     }
+    // The VMAF mode scores its samples with the scoring ffmpeg (capabilities.vmaf).
+    if (
+      def.type === 'core:encode-video' &&
+      s.rateControl === 'vmaf' &&
+      caps.vmaf?.available !== true
+    ) {
+      const why = caps.vmaf?.available === false ? ` (${caps.vmaf.error})` : '';
+      issues.push(
+        error(
+          'INVALID_SETTINGS',
+          `${name}: VMAF scoring is not available here${why}, needed to aim at a VMAF score`,
+          { nodeId: n.id, settingPath: 'rateControl' },
+        ),
+      );
+    }
     if (def.type === 'core:encode-video' && caps.available) {
       for (const [setting, filter, what] of filtersNeeded(s)) {
         if (caps.filters.includes(filter)) continue;

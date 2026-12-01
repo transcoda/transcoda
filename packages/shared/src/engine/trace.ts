@@ -31,6 +31,11 @@ const ConvertedStreamSchema = ChangedStreamSchema.extend({
   /** Normalized to this integrated loudness (LUFS) in two passes; absent when not normalized. */
   loudnessLufs: z.number().optional(),
   /**
+   * Encode video's VMAF mode: the score the quality is searched for while encoding (`quality` is
+   * then null in the build's trace). Absent for a fixed quality or bitrate.
+   */
+  targetVmaf: z.number().optional(),
+  /**
    * A video encode's picture changes (`StreamPlan.videoFilters`): deinterlaced, the part of the
    * picture kept, and the output size. Absent when the picture is encoded as the source has it,
    * and in traces written before it existed.

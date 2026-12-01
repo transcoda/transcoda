@@ -210,6 +210,11 @@ export interface RenderInput {
    * CUDA or VA-API filter (`cudaFrames`, `vaapiFrames`).
    */
   filters?: readonly string[];
+  /**
+   * Read only this part of the source (`-ss`/`-t` on input 0): a quality search's sample encode.
+   * Absent: the whole file.
+   */
+  seek?: { start: number; duration: number };
 }
 
 /** ffmpeg demuxer for a sidecar subtitle codec (`ssa` is read by the ass demuxer). */
@@ -611,6 +616,9 @@ export function renderArgs(r: RenderInput): string[] {
     ...model.globalArgs,
     ...model.inputArgs,
     ...gpuDeviceArgs(model, streams, r.device, frames),
+    ...(r.seek === undefined
+      ? []
+      : ['-ss', r.seek.start.toFixed(3), '-t', r.seek.duration.toFixed(3)]),
     '-i',
     r.input,
     // Every extra input is listed, used or not, so input numbers match `StreamPlan.input`.
