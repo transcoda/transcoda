@@ -7,5 +7,9 @@
   "react-compiler-runtime": {
     "reason": "The npm package (a React Flow 13 dependency) ships no licence file; its package.json says MIT and it lives in the facebook/react repository, whose MIT licence this is.",
     "text": "react-MIT.txt"
+  },
+  "@sigstore/verify": {
+    "reason": "The npm package ships no licence file; its package.json says Apache-2.0 and it lives in the sigstore/sigstore-js repository, whose Apache-2.0 licence this is (the same file @sigstore/bundle ships).",
+    "text": "sigstore-js-Apache-2.0.txt"
   }
 }
