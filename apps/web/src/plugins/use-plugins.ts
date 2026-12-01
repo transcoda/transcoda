@@ -60,6 +60,8 @@ export function usePlugins() {
     plugins: list.data?.plugins,
     /** Plugins that are not installed but whose nodes workflows use. */
     missing: list.data?.missing,
+    /** Plugin developer mode, and the development bundles that are not loaded. */
+    development: list.data?.development,
     pluginsError: list.error,
     loading: list.loading && !list.data,
     catalogs: (fresh ?? catalog.data)?.catalogs,

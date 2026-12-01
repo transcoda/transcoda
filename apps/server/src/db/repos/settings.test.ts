@@ -31,6 +31,7 @@ describe('settings', () => {
       testEncodeKeepHours: 2,
       encodeDevice: 'auto',
       gpuOrder: [],
+      pluginDevMode: false,
     });
     setSetting(db, SETTING_KEYS.queuePaused, true, now);
     expect(getSettingOr(db, SETTING_KEYS.queuePaused, z.boolean(), false)).toBe(true);

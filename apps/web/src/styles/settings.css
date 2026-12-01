@@ -386,3 +386,36 @@
 .setting-switch-row .setting-tag {
   margin-left: auto;
 }
+
+/* A switch inside a setting row (Plugins: Developer mode). */
+.setting-check {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.setting-check span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.setting-check input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent-text);
+}
+
+.setting-check input:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.setting-check input:disabled,
+.setting-check input:disabled + span {
+  cursor: not-allowed;
+  opacity: 0.6;
+}

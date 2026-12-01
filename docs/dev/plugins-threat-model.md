@@ -30,7 +30,8 @@ The promise is **accident protection, not a wall**: plugins are trusted code. Th
 
 | Actor | Can | Trusted for |
 | --- | --- | --- |
-| Admin (signed-in session) | install, update, remove, enable plugins; edit settings; add catalogs and keys; run Auto-discover | everything about plugins |
+| Admin (signed-in session) | install, update, remove, enable plugins; edit settings; add catalogs and keys; run Auto-discover; turn plugin developer mode on | everything about plugins |
+| Plugin developer (with the admin's folder and switch) | put unsigned bundles in `TRANSCODA_PLUGIN_DEV_DIR` while developer mode is on | the same as any plugin: nothing beyond the promise |
 | API token holder (`jobs:create`) | call plugin triggers | queueing files inside libraries |
 | MCP client (token) | read plugin state, jobs and logs; save workflows; approve with `jobs:approve` | what its token's scopes allow |
 | Anonymous network client | reach the HTTP port | nothing |
@@ -46,7 +47,7 @@ The promise is **accident protection, not a wall**: plugins are trusted code. Th
 | --- | --- | --- |
 | B1 | Internet ↔ catalog, signatures, blocklist | index, manifest, `.sig` files, blocklist |
 | B2 | Download ↔ stored plugin (install, update) | manifest, bundle, the hosts and discovery shown in the dialog |
-| B3 | Stored bundle ↔ started host (bundle load) | the verified bytes, staged; the `ready` message |
+| B3 | Stored bundle ↔ started host (bundle load) | the verified bytes, staged; the `ready` message; in developer mode, unsigned bundles from the development folder |
 | B4 | Server ↔ host process (OS) | uid, gid, capabilities, environment, file descriptors |
 | B5 | Plugin code ↔ Node runtime (permission model) | fs, child processes, workers, addons, WASI, inspector, sockets |
 | B6 | Host ↔ server message channel (fd 3) | newline-delimited JSON both ways, stdout, stderr |
@@ -104,8 +105,12 @@ Assets: that what runs is what was verified, under the name it was verified as.
 | The bundle's top-level code undoes the permission drop | E | `drop` and `has` are captured before the import; a grant that survives the drop is fatal (#377) | `plugin-host/main.ts` (`permissionModel`, `dropGrants`) |
 | Bundle captures the real `fetch` | I | the global is replaced before the import | `plugin-host/main.ts` (`hardenGlobals`) |
 | Plugin user reads the stored copies in `/config` | I | hosts run a staged copy in the run directory; `/config` has no access for others | `docker/entrypoint.sh`, `plugins/installer.ts` |
+| Unsigned code runs through developer mode without the admin knowing | E | needs both `TRANSCODA_PLUGIN_DEV_DIR` and the `plugins.devMode` setting (default off); the setting changes only in a person's session (`settings.update` refuses every API token; no MCP tool); every page shows a banner while it is on, and each plugin is marked Development | `platform/config.ts`, `rpc/procedures/settings.ts`, `plugins/service/service.ts` (`applyDevMode`), `apps/web/src/shell/Shell.tsx` |
+| A development bundle takes the place of an installed, signed plugin (its name, settings, workflows) | S | refused with the reason while a plugin of that name is installed; installing over a loaded development plugin is refused too | `plugins/service/dev-folder.ts` (`holder`), `plugins/service/install.ts` |
 
 Residual: the bundle's top-level code runs before the drop, while it can still read its own bundle and the host file (both public). The identity check after `ready` proves what runs from then on, not the bundle's first lines.
+
+Residual (developer mode): whoever can write to the development folder while the mode is on runs code as a plugin, with no signature, checksum or blocklist between them and the sandbox. The sandbox is the same as for any plugin, so this is the promise's "plugins are trusted code", with the folder's write access as the trust decision; the admin makes it by setting the variable and the switch, and the banner keeps it in view. Mount the folder read-only in the container.
 
 ### B4 Host process (OS)
 
@@ -118,6 +123,7 @@ Assets: the server process; the container's privileges.
 | Inherited file descriptors | I | spawn passes stdio and fd 3 only, no stdin; probed (`fd4`) | `plugins/runtime/process.ts`, `plugins/testing/fixtures/denial.plugin.ts` |
 | ffmpeg inheriting the server's capabilities | E | children wrapped in `setpriv`, dropping inheritable and ambient capabilities | `platform/child-caps.ts` |
 | Dev plugins or inspect mode in production | E | refused in production | `platform/config.ts` |
+| A development bundle (developer mode) runs as the server's user | E | probed and run like any plugin: a staged copy, a uid of the supervisor's range, the identity check after `ready` | `plugins/service/dev-mode.ts` (`probe`, `bundle`), `plugins/runtime/supervisor.ts` (`probe`) |
 
 Residual: with isolation off (`TRANSCODA_PLUGIN_ISOLATION=off`, a container started with `--user`, macOS, dev plugins) every host runs as the server's user, as the promise says. The host's bounding set stays at the server's (dropping it needs `CAP_SETPCAP`); with no permitted capabilities and no-new-privs it cannot be used.
 
@@ -288,8 +294,9 @@ Residual: one key for all three document types (each has its own schema, and the
 4. **The blocklist fails open.** A blocked or replayed download keeps the last good list; the 3-day warning makes that visible, not enforced.
 5. **Resource limits are soft.** CPU only by priority, memory outside the heap after the fact, fetch responses buffered in the server's memory (bounded by one server-wide budget since #433, not streamed).
 6. **Plugin and media-file text reaches MCP clients labelled, not filtered** (#437). The instructions and fields say it is data and `get_job` marks plugin nodes, but an agent may still follow it, within its token's scopes.
-7. **Isolation can be turned off** (`TRANSCODA_PLUGIN_ISOLATION=off`, `--user`, macOS, dev plugins, `PLUGIN_UID_COUNT=1`); hosts then share the server's user or each other's.
-8. **Auto-discover is core-side LAN probing on an admin's click**: bounded, but real traffic to paths a manifest chose.
+7. **Developer mode runs unsigned code** from a folder, on purpose, once an admin set both the variable and the switch; same sandbox, no signature (B3).
+8. **Isolation can be turned off** (`TRANSCODA_PLUGIN_ISOLATION=off`, `--user`, macOS, dev plugins, `PLUGIN_UID_COUNT=1`); hosts then share the server's user or each other's.
+9. **Auto-discover is core-side LAN probing on an admin's click**: bounded, but real traffic to paths a manifest chose.
 
 ## Findings and where they went
 

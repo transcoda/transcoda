@@ -65,6 +65,24 @@ function NavLink({
   );
 }
 
+/**
+ * Plugin developer mode is on: unsigned plugins run. Shown on every page, in every build, for as
+ * long as the mode is in force; it has no close button (docs/dev/plugins-host.md).
+ */
+function DevModeBanner() {
+  return (
+    <div className="alert alert-warning dev-mode-banner" role="status">
+      <Icon name="alert" size={16} round />
+      <span>
+        Plugin developer mode is on. Unsigned development plugins are running on this server.
+      </span>
+      <GuardedLink href="/settings/plugins" className="dev-mode-banner-link">
+        Plugin settings
+      </GuardedLink>
+    </div>
+  );
+}
+
 /** The main navigation's id (the phone header's "Menu" button controls it). */
 export const MAIN_NAV_ID = 'main-nav';
 /** The page's main region: the skip link's target. */
@@ -124,7 +142,7 @@ export function Shell({
   const serverName = appearance.serverName;
   const [error, setError] = useState<string | null>(null);
   // The TMDB terms ask for a notice wherever its data is used: shown while the plugin is installed.
-  const { tmdb, updates } = usePluginsNav();
+  const { tmdb, updates, development } = usePluginsNav();
   // A newer Transcoda release: a 1 on Settings, and the link lands on About where the notes are.
   const appUpdate = useAppUpdate()?.update ?? null;
   const jobCounts = useJobsCounts();
@@ -171,7 +189,12 @@ export function Shell({
 
   const name = user?.username ?? '';
   // A page that fails to draw shows a message with Reload; the frame and the nav stay.
-  const page = <PageErrorBoundary resetKey={location}>{children}</PageErrorBoundary>;
+  const page = (
+    <>
+      {development ? <DevModeBanner /> : null}
+      <PageErrorBoundary resetKey={location}>{children}</PageErrorBoundary>
+    </>
+  );
   const nav = (
     <>
       <NavLink href="/" icon="workflows" rail={rail} section="/workflows/*">

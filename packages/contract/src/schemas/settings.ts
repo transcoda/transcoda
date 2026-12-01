@@ -91,6 +91,14 @@ export const SettingsSchema = z.object({
       mode: z.enum(['separate-user', 'same-user', 'not-required']),
       variable: z.literal('TRANSCODA_PLUGIN_ISOLATION'),
     }),
+    /**
+     * Plugin developer mode: unsigned bundles from `devDir` load, marked Development. Off by
+     * default; changed only here, in a person's session (never by an API token or over MCP), and
+     * in force only while `devDir` (TRANSCODA_PLUGIN_DEV_DIR) is set too.
+     */
+    devMode: editable(z.boolean()),
+    /** TRANSCODA_PLUGIN_DEV_DIR: the folder of development bundles; null when unset. */
+    devDir: fromEnv(z.string().nullable()),
   }),
   about: z.object({ version: z.string(), node: z.string() }),
 });
@@ -115,6 +123,7 @@ export const SettingsUpdateInputSchema = z
     testEncodeKeepHours: z.number().int().min(0).max(TEST_ENCODE_KEEP_HOURS_MAX),
     encodeDevice: EncodeDeviceSchema,
     gpuOrder: z.array(GpuIdSchema).max(16),
+    pluginDevMode: z.boolean(),
   })
   .partial()
   .strict()

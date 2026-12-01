@@ -46,6 +46,7 @@ export interface PluginServiceDeps {
     | 'pluginBlocklistUrl'
     | 'catalogToken'
     | 'devPlugins'
+    | 'pluginDevDir'
     | 'pluginInspect'
     | 'pluginIsolation'
     | 'nodeEnv'
@@ -68,6 +69,8 @@ export interface PluginServiceDeps {
   identityOf?: SupervisorDeps['identityOf'];
   /** Fetch-proxy name resolution and address classification (tests stand loopback in for a LAN). */
   fetchAddresses?: Pick<FetchProxyDeps, 'resolve' | 'classify'> | undefined;
+  /** How often the plugin development folder is looked at (default DEV_POLL_MS); tests shorten it. */
+  devPollMs?: number | undefined;
   /** Library roots, for `testMapping`. */
   libraryRoots(): string[];
 }

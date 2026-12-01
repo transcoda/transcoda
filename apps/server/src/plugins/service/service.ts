@@ -30,7 +30,6 @@ import type { SigningKey } from '../../platform/signing-keys.ts';
 import { PluginServiceError } from '../errors.ts';
 import { Installer } from '../installer.ts';
 import { fetchProxies } from '../network/fetch-proxy.ts';
-import { devPluginRuntimes } from '../runtime/dev.ts';
 import type { HookTarget } from '../runtime/hooks.ts';
 import { loadLimits } from '../runtime/limits.ts';
 import { PluginCallError } from '../runtime/process.ts';
@@ -40,6 +39,7 @@ import { openStoredSettings, PluginSettings, policyOf } from '../settings.ts';
 import { BlocklistClient } from '../trust/blocklist.ts';
 import { blocklistInertWarning } from '../trust/official-keys.ts';
 import { PluginCatalogs, UPDATE_CHECK_DELAY_MS, UPDATE_CHECK_MS } from './catalogs.ts';
+import { DevMode } from './dev-mode.ts';
 import { blockedReason, libraryCheck, messageOf, realOrSame } from './helpers.ts';
 import { doInstall } from './install.ts';
 import { detailOf, missingIn, type RowParts, summaryOf, usageIn } from './listing.ts';
@@ -82,6 +82,8 @@ export class PluginService {
   private readonly limits: SupervisorLimits;
   private readonly sdkVersion: string;
   private readonly dev = new Map<string, Installed>();
+  /** Plugin developer mode (dev-mode.ts). */
+  private readonly devMode: DevMode;
   private readonly provenance = new Map<string, Provenance>();
   private readonly settings: PluginSettings;
   readonly blocklist: BlocklistClient;
@@ -172,6 +174,18 @@ export class PluginService {
       unavailable: (name) => this.unavailable(name),
       libraryCheck: (local) => libraryCheck(local, () => deps.libraryRoots()),
     });
+    this.devMode = new DevMode({
+      deps,
+      installer: this.installer,
+      supervisor: this.supervisor,
+      settings: this.settings,
+      sdkVersion: this.sdkVersion,
+      dev: this.dev,
+      names: () => this.names(),
+      serial: (fn) => this.serial(fn),
+      registerNodes: (name, version, nodes) => this.registerNodes(name, version, nodes),
+      unstage: (name, version) => this.unstage(name, version),
+    });
     this.rows = {
       status: (rec) => this.statusOf(rec),
       blocked: (rec) => this.blockedOf(rec),
@@ -220,7 +234,11 @@ export class PluginService {
     await this.blocklist.loadCache();
     const rows = listPlugins(this.deps.db);
     await Promise.all(rows.map((row) => this.boot(row)));
-    await this.startDev(rows.map((r) => r.name));
+    await this.devMode.startListed(
+      rows.map((r) => r.name),
+      this.limits,
+    );
+    if (this.devMode.wanted()) await this.devMode.start();
     this.started = true;
     for (const name of this.supervisor.running()) await upgradeWorkflows(this.ops, name);
     this.startupRecheck = this.recheckBlocklist();
@@ -252,6 +270,7 @@ export class PluginService {
     await this.startupRecheck;
     await this.updateRun;
     await this.tail;
+    await this.devMode.stop();
     await this.supervisor.stopAll();
     // A clean stop: whatever ran this boot did not take the server down.
     this.clearStartAttempts();
@@ -344,53 +363,14 @@ export class PluginService {
     }
   }
 
-  private async startDev(installed: string[]): Promise<void> {
-    const { config, log } = this.deps;
-    if (config.devPlugins.length === 0) return;
-    const { runtimes, refused } = await devPluginRuntimes(
-      config.devPlugins,
-      config.pluginHostPath,
-      {
-        installed,
-        limits: this.limits,
-        sdkVersion: this.sdkVersion,
-      },
-    );
-    for (const r of refused) {
-      log.error({ msg: 'dev plugin not loaded', path: r.path, reason: r.reason });
-    }
-    const ts = this.deps.now().toISOString();
-    await Promise.all(
-      runtimes.map(async (rt) => {
-        const record: Installed = {
-          name: rt.name,
-          version: rt.version,
-          enabled: true,
-          catalogUrl: null,
-          sha256: rt.sha256,
-          manifest: rt.manifest,
-          nodes: [],
-          integration: null,
-          triggers: [],
-          signedBy: null,
-          installedAt: ts,
-          updatedAt: ts,
-          dev: true,
-        };
-        this.dev.set(rt.name, record);
-        log.warn({ msg: 'dev plugin', plugin: rt.name, version: rt.version, path: rt.bundlePath });
-        const ready = await this.supervisor.add(rt);
-        if (ready === null || 'error' in ready) return;
-        record.nodes = ready.nodes as unknown as NodeMetadata[];
-        record.integration = ready.integration;
-        record.triggers = ready.triggers;
-        try {
-          this.registerNodes(rt.name, rt.version, record.nodes);
-        } catch (err) {
-          log.error({ msg: 'dev plugin nodes refused', plugin: rt.name, error: messageOf(err) });
-        }
-      }),
-    );
+  // ---- plugin developer mode (dev-mode.ts) ----
+
+  /**
+   * Plugin developer mode was switched in Settings (a person's session only: settings.update
+   * refuses every API token, and no MCP tool reaches it). Loads or unloads the folder.
+   */
+  applyDevMode(on: boolean): void {
+    if (this.started && !this.stopping) this.devMode.apply(on);
   }
 
   /**
@@ -437,7 +417,7 @@ export class PluginService {
   private async verify(
     rt: PluginRuntime,
   ): Promise<{ ok: true; bundlePath: string } | { ok: false; reason: string }> {
-    if (this.dev.has(rt.name)) return { ok: true, bundlePath: rt.bundlePath };
+    if (this.dev.has(rt.name)) return this.devMode.bundle(rt);
     // The blocklist comes first: a listed build never runs, whatever else is true of it.
     const listed = this.blocklist.match(rt);
     if (listed !== null) return { ok: false, reason: blockedReason(listed) };
@@ -498,13 +478,18 @@ export class PluginService {
   listing(): {
     plugins: PluginSummary[];
     missing: Array<{ name: string; workflows: WorkflowRef[] }>;
+    development: ReturnType<DevMode['status']>;
   } {
     const index = this.workflowIndex();
     const plugins = this.names().flatMap((name) => {
       const rec = this.record(name);
       return rec ? [summaryOf(rec, this.rows, index)] : [];
     });
-    return { plugins, missing: missingIn(index, () => this.names()) };
+    return {
+      plugins,
+      missing: missingIn(index, () => this.names()),
+      development: this.devMode.status(),
+    };
   }
 
   /** Which node types each workflow uses; null before `start()` or when the lookup fails. */
@@ -703,7 +688,9 @@ export class PluginService {
       if (rec.dev) {
         throw new PluginServiceError(
           'invalid',
-          `${name} is a dev plugin: remove it from TRANSCODA_DEV_PLUGINS`,
+          this.devMode.isFolderPlugin(name)
+            ? `${name} is a development plugin: delete its bundle from the development folder, or turn developer mode off`
+            : `${name} is a dev plugin: remove it from TRANSCODA_DEV_PLUGINS`,
         );
       }
       await this.supervisor.remove(name);
@@ -729,6 +716,7 @@ export class PluginService {
   enable(name: string): Promise<PluginDetail> {
     return this.serial(async () => {
       const rec = this.need(name);
+      this.devMode.enabled(name);
       if (!rec.dev) {
         updatePlugin(this.deps.db, name, { enabled: true }, this.deps.now());
         // An explicit retry: the crash-loop guard starts counting again.

@@ -43,6 +43,10 @@ When a catalog has a newer version the plugin's row says so and offers **Update*
 
 Plugin nodes carry a version, and a workflow version remembers the node version it was saved with. When an update only adds a setting or makes another change that cannot alter results (a *safe* migration), a workflow pinned to the older node version keeps running: the plugin migrates its settings every time the node runs. When a migration changes behavior, Transcoda does not guess. The active version that uses the node is held: it shows `plugin update changes behavior of <title>; review and activate a new version` and does not run (no job starts, so nothing runs with the wrong settings). The update also wrote a new version of that workflow with the migrated settings; open it, check it, and activate it. A dropped node version has no migration path, so the active version reads "no upgrade path" and does not run until you activate a version without it. Disabling or removing a plugin has a similar confirmation that names the workflows it affects.
 
+## Developer mode
+
+For people who write plugins. With `TRANSCODA_PLUGIN_DEV_DIR` set to a folder of plugin bundles and **Developer mode** turned on in Settings → Plugins, Transcoda loads those bundles without a catalog or signature and reloads one when it changes. It is off by default, only a signed-in person can turn it on (never an API token or an AI client), and while it is on every page shows a banner and each such plugin is marked **Development** on the Plugins page. Development plugins run in the same sandbox as installed ones. A bundle with the name of a plugin you installed is not loaded; the Plugins page says which and why. Turn the mode off when you are done. How to write one: [plugin-sdk.md](plugin-sdk.md#developer-mode).
+
 ## Official plugins
 
 ### Sonarr

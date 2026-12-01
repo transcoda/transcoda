@@ -78,4 +78,36 @@ describe('PluginsSection', () => {
     expect(screen.getByText('Same user')).toBeTruthy();
     expect(container.textContent).toContain('From TRANSCODA_PLUGIN_ISOLATION');
   });
+
+  it('developer mode is off by default and cannot be turned on without a development folder', async () => {
+    renderAt('/settings/plugins', <PluginsSection />);
+    const box = (await screen.findByRole('checkbox', {
+      name: /developer mode/i,
+    })) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(true);
+    expect(screen.getByText(/Set TRANSCODA_PLUGIN_DEV_DIR/)).toBeTruthy();
+  });
+
+  it('with a development folder, developer mode is switched on and sent on its own', async () => {
+    const loaded = settingsFixture();
+    loaded.plugins.devDir = {
+      value: '/srv/plugin-bundles',
+      variable: 'TRANSCODA_PLUGIN_DEV_DIR',
+      set: true,
+    };
+    mocks.get.mockResolvedValue(loaded);
+    const answer = structuredClone(loaded);
+    answer.plugins.devMode = { value: true, default: false, source: { kind: 'database' } };
+    mocks.update.mockResolvedValue(answer);
+    renderAt('/settings/plugins', <PluginsSection />);
+    const box = (await screen.findByRole('checkbox', {
+      name: /developer mode/i,
+    })) as HTMLInputElement;
+    expect(box.disabled).toBe(false);
+    expect(screen.getByText(/Bundles in \/srv\/plugin-bundles load unsigned/)).toBeTruthy();
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledWith({ pluginDevMode: true }));
+  });
 });

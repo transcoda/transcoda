@@ -130,7 +130,7 @@ The same rules as for the API apply: set `TRANSCODA_TRUSTED_PROXIES` for your pr
 | `duplicate_workflow` | `workflows:write` | Copy a workflow under a new name. Webhook URLs are dropped and the affected node ids reported. |
 | `rename_workflow` | `workflows:write` | Rename a workflow. |
 | `delete_workflow` | `workflows:write` | Delete a workflow; a sub-workflow that other workflows use is refused (`IN_USE`). |
-| `list_plugins` | `read` | The installed plugins with version, state (and why one does not run, quoted in the text), node types and any update on offer. Never settings. |
+| `list_plugins` | `read` | The installed plugins with version, state (and why one does not run, quoted in the text), node types, any update on offer and whether it is an unsigned development plugin. Never settings, and no tool turns plugin developer mode on. |
 | `list_libraries` | `read` | Libraries with id, name, root path, recycle folder and `feeds`: the active workflow that takes files from the library through its Library input (`workflowId`, `name`, `version`), or null. |
 | `browse_library` | `read` | Folders and files under a library path; every returned path can be given to `dry_run`. |
 | `list_runs` | `read` | Recent runs (20 by default, max 200). |

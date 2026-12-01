@@ -18,8 +18,8 @@
       "project": ["src/**/*.{ts,tsx}"]
     },
     "packages/*": {
-      // The SDK's second entry point (`@transcoda/sdk/testing`).
-      "entry": ["src/testing.ts"],
+      // The SDK's second entry point (`@transcoda/sdk/testing`) and its command line.
+      "entry": ["src/testing.ts", "src/cli.ts"],
       "project": ["src/**/*.ts"]
     }
   },

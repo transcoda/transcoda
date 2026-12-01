@@ -27,6 +27,7 @@ export const SETTING_KEYS = {
   testEncodeKeepHours: 'engine.testEncodeKeepHours',
   encodeDevice: 'engine.encodeDevice',
   gpuOrder: 'engine.gpuOrder',
+  pluginDevMode: 'plugins.devMode',
 } as const;
 export type SettingKey = (typeof SETTING_KEYS)[keyof typeof SETTING_KEYS];
 
@@ -44,6 +45,8 @@ export const SETTING_DEFAULTS = {
   encodeDevice: 'auto',
   /** GPU ids in the order they are tried; empty is the default order (NVIDIA by index, then Intel). */
   gpuOrder: [],
+  /** Plugin developer mode; it also needs TRANSCODA_PLUGIN_DEV_DIR. */
+  pluginDevMode: false,
 } as const satisfies Record<keyof typeof SETTING_KEYS, JsonValue>;
 
 /** A typed setting, or `fallback` when the row is missing. */
