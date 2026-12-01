@@ -18,7 +18,7 @@ import {
 export { modelChanges } from './changes.ts';
 export { VIDEO_ENCODERS, yuv420Depth } from './encoders.ts';
 export { ffmpegFailure, looksLikeGpuFailure, softwareFallback } from './fallback.ts';
-export { cpuFilterChain, hasFilters, type Size, shownSize } from './filters.ts';
+export { cpuFilterChain, filteredSize, hasFilters, type Size, shownSize } from './filters.ts';
 export {
   type LoudnessMeasured,
   type LoudnessMeasurements,
@@ -27,6 +27,15 @@ export {
   loudnessStreams,
   measurementUsable,
 } from './loudness.ts';
+export {
+  awaitsQualitySearch,
+  nextQuality,
+  pickQuality,
+  QUALITY_SEARCH_SAMPLES,
+  QUALITY_SEARCH_STEPS,
+  type QualityTry,
+  qualityRange,
+} from './quality-target.ts';
 export {
   coverExtractArgs,
   deviceVendor,
@@ -284,8 +293,13 @@ function metadataChanges(s: StreamPlan, p: ProbeStream): string[] {
 export function conversion(s: StreamPlan): string {
   const parts = [s.encoder ?? s.codec];
   // A video quality with a bitrate is capped quality: the bitrate is a ceiling, not a target.
-  const capped = s.type === 'video' && s.quality !== null && s.bitrateKbps !== null;
+  const capped =
+    s.type === 'video' &&
+    (s.quality !== null || s.targetVmaf !== undefined) &&
+    s.bitrateKbps !== null;
   if (s.quality !== null) parts.push(`${qualityName(s.encoder, capped)} ${s.quality}`);
+  // VMAF mode before the search: the target stands where the quality will be.
+  else if (s.type === 'video' && s.targetVmaf !== undefined) parts.push(`vmaf ${s.targetVmaf}`);
   if (s.preset !== null) parts.push(s.preset);
   if (s.profile !== null) parts.push(s.profile);
   if (s.bitrateKbps !== null) parts.push(`${capped ? 'max ' : ''}${s.bitrateKbps}k`);
@@ -309,6 +323,13 @@ export function qualityName(encoder: string | null, capped = false): string {
 /** `loudness normalized to -16 LUFS (true peak -2 dBTP, range 11 LU, two passes)`. */
 function loudnessNote(t: NonNullable<StreamPlan['loudness']>): string {
   return `loudness normalized to ${t.integrated} LUFS (true peak ${t.truePeak} dBTP, range ${t.range} LU, two passes)`;
+}
+
+/** `quality for VMAF 95 decided while encoding`, or `quality chosen for VMAF 95` once searched. */
+function targetVmafNote(s: StreamPlan): string {
+  return s.quality === null
+    ? `quality for VMAF ${s.targetVmaf} decided while encoding`
+    : `quality chosen for VMAF ${s.targetVmaf}`;
 }
 
 /**
@@ -344,6 +365,7 @@ export function diffFromProbe(model: BuildModel, probe: ProbeResult): string[] {
     if (s.mode === 'convert') {
       changes.push(`convert ${p.codec}→${s.codec} (${conversion(s)})`);
       if (s.type === 'video') changes.push(...filterNotes(s.videoFilters));
+      if (s.type === 'video' && s.targetVmaf !== undefined) changes.push(targetVmafNote(s));
     }
     if (s.loudness !== undefined) changes.push(loudnessNote(s.loudness));
     const to = moved.get(s.sourceIndex);

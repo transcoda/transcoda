@@ -615,6 +615,23 @@ describe('conversion notes read back (the job page parses them)', () => {
     ).toMatchObject({ encoder: 'libx265', quality: 'CRF 24', bitDepth: 8 });
   });
 
+  it('a VMAF target before the search reads as VMAF; once searched, as the quality found', () => {
+    const v: StreamPlan = {
+      ...video,
+      mode: 'convert',
+      codec: 'hevc',
+      encoder: 'libx265',
+      quality: null,
+      targetVmaf: 95,
+      preset: 'medium',
+      bitrateKbps: 8000,
+      pixelFormat: 'yuv420p',
+    };
+    expect(conversion(v)).toBe('libx265 vmaf 95 medium max 8000k yuv420p');
+    expect(parseConversion(note(v), 'video')).toMatchObject({ quality: 'VMAF 95', kbps: null });
+    expect(conversion({ ...v, quality: 27 })).toBe('libx265 crf 27 medium max 8000k yuv420p');
+  });
+
   it('a capped quality (Encode video never above the source): cq, and the ceiling is no bitrate', () => {
     expect(
       parseConversion(

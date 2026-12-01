@@ -457,6 +457,14 @@ function speedParts(job: Job): string[] {
 
 /** An encoding job's pass before the encode: reading an audio track for its loudness. */
 const MEASURING_LOUDNESS = 'Measuring loudness';
+/** An encoding job's pass before the encode: Encode video's VMAF mode trying samples. */
+const FINDING_QUALITY = 'Finding the quality setting';
+
+/** The words for an encoding job's pass before the encode; null while it encodes. */
+function measureWord(job: Job): string | null {
+  const m = job.progress?.measure;
+  return m === 'loudness' ? MEASURING_LOUDNESS : m === 'quality' ? FINDING_QUALITY : null;
+}
 /** A Quality gate scoring the result against the source. */
 const MEASURING_QUALITY = 'Measuring picture quality (VMAF)';
 
@@ -521,8 +529,9 @@ export function activityLine(job: Job): string | undefined {
     if (v.stage === 'quality') return `${word} · VMAF${pct === null ? '' : ` ${pct}%`}`;
     return `${word} · checking the source`;
   }
-  if (job.state === 'encoding' && job.progress?.measure === 'loudness') {
-    return `${word} · measuring loudness${pct === null ? '' : ` ${pct}%`}`;
+  const measuring = job.state === 'encoding' ? measureWord(job) : null;
+  if (measuring !== null) {
+    return `${word} · ${measuring.toLowerCase()}${pct === null ? '' : ` ${pct}%`}`;
   }
   return pct === null ? word : `${word} · ${pct}%`;
 }
@@ -586,10 +595,9 @@ export function detailLine(job: Job, opts: { queuePaused?: boolean; now?: Date }
   switch (job.state) {
     case 'encoding': {
       const pct = percentOf(job);
-      if (job.progress?.measure === 'loudness') {
-        return [MEASURING_LOUDNESS, ...(pct === null ? [] : [`${pct}%`]), ...speedParts(job)].join(
-          ' · ',
-        );
+      const measuring = measureWord(job);
+      if (measuring !== null) {
+        return [measuring, ...(pct === null ? [] : [`${pct}%`]), ...speedParts(job)].join(' · ');
       }
       if (pct === null) return 'Encoding';
       return [`${pct}%`, ...speedParts(job)].join(' · ');
@@ -665,7 +673,7 @@ export function detailLine(job: Job, opts: { queuePaused?: boolean; now?: Date }
 /** The running card's line on a phone (screen 08): "Encoding · 118 fps · ETA 3 min". */
 export function phoneRunningLine(job: Job): string {
   if (job.state === 'encoding') {
-    const word = job.progress?.measure === 'loudness' ? MEASURING_LOUDNESS : 'Encoding';
+    const word = measureWord(job) ?? 'Encoding';
     return [word, ...speedParts(job)].join(' · ');
   }
   return detailLine(job);
