@@ -101,9 +101,8 @@ export const HIGHLIGHTS: Record<string, Shot[]> = {
         const panel = page.locator(`[id="${await open.getAttribute('aria-controls')}"]`);
         const discover = panel.getByRole('button', { name: 'Auto-discover Sonarr' });
         await discover.waitFor();
-        // From the top of the settings card down to just under Auto-discover.
-        const card = panel.locator('.plugin-settings').first();
-        return box(page, card, discover, 16, card, 20);
+        // The panel's top and sides, down to just under Auto-discover (its buttons are further down).
+        return box(page, panel, discover, 12, panel, 12);
       },
     },
     {
