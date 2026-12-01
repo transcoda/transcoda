@@ -1,4 +1,5 @@
-// The Encode video step's after side with the picture changes the trace carries (#330).
+// The Encode video step's after side with the picture changes the trace carries (#330), and the
+// rate of its VMAF mode, before and after the quality search.
 import type { TraceChanges } from '@transcoda/shared';
 import { describe, expect, it } from 'vitest';
 import type { Decision } from '../../editor/trace/trace-overlay.ts';
@@ -32,7 +33,7 @@ const video = (over: Partial<Converted> = {}): Converted => ({
   ...over,
 });
 
-function encodeStep(converted: Converted) {
+function encodeStep(converted: Converted, ctx: Partial<StepContext> = {}) {
   const d: Decision = {
     key: '1',
     attempt: 1,
@@ -63,7 +64,7 @@ function encodeStep(converted: Converted) {
     took: null,
     skippedBy: null,
   };
-  const [s] = steps([d], CTX);
+  const [s] = steps([d], { ...CTX, ...ctx });
   if (!s) throw new Error('no step');
   return s;
 }
@@ -99,5 +100,33 @@ describe('steps: Encode video with picture changes', () => {
 
   it('a trace without picture changes reads as before', () => {
     expect(encodeStep(video()).detail).toMatchObject({ after: 'H.264 8-bit, libx264, CRF 23' });
+  });
+});
+
+describe('steps: Encode video in VMAF mode', () => {
+  const target = video({ quality: null, targetVmaf: 95, bitrateKbps: 5000 });
+
+  it('a plan says the quality is decided while encoding', () => {
+    expect(encodeStep(target).detail).toMatchObject({
+      after: 'H.264 8-bit, libx264, VMAF 95, at most 5.0 Mb/s, quality decided while encoding',
+    });
+    const plan = {
+      encoder: 'libx264',
+      quality: 'VMAF 95',
+      kbps: null,
+      channels: null,
+      bitDepth: 8,
+    };
+    expect(encodeStep(target, { videoConversion: plan }).detail).toMatchObject({
+      after: 'H.264 8-bit, libx264, VMAF 95, at most 5.0 Mb/s, quality decided while encoding',
+    });
+  });
+
+  it('after the search it names the quality found, from the plan', () => {
+    const ran = { encoder: 'libx264', quality: 'CRF 27', kbps: null, channels: null, bitDepth: 8 };
+    const s = encodeStep(target, { dryRun: false, state: 'done', videoConversion: ran });
+    expect(s.detail).toMatchObject({
+      after: 'H.264 8-bit, libx264, CRF 27 for VMAF 95, at most 5.0 Mb/s',
+    });
   });
 });

@@ -13,7 +13,6 @@ import {
   fmtKbps,
   isPicture,
   normalizeLanguage,
-  type ProbeStream,
 } from '@transcoda/shared';
 import { z } from 'zod';
 import {
@@ -22,7 +21,6 @@ import {
   fitToContainer,
   kept,
   planIssues,
-  qualityName,
   resolveEncoder,
   streamLabel,
   streamsOf,
@@ -50,10 +48,7 @@ import {
   tag,
 } from './stream-rules.ts';
 import { planVideoFilters, videoFilterSettings } from './video-filters.ts';
-
-function sourceOf(probe: ProbeResult, s: StreamPlan): ProbeStream | undefined {
-  return probe.streams.find((p) => p.index === s.sourceIndex);
-}
+import { sourceBitrate, sourceOf, videoRate, wholeKbps } from './video-rate.ts';
 
 /**
  * Warnings for kept non-default tracks of `type` some target cannot play (allowed: the player
@@ -92,6 +87,7 @@ const COPY: Pick<
   | 'profile'
   | 'pixelFormat'
   | 'videoFilters'
+  | 'targetVmaf'
 > = {
   mode: 'copy',
   encoder: null,
@@ -102,6 +98,7 @@ const COPY: Pick<
   profile: null,
   pixelFormat: null,
   videoFilters: undefined,
+  targetVmaf: undefined,
 };
 
 /**
@@ -141,65 +138,6 @@ const keepTitlesAsBefore: NodeMigration = {
       ? { ...settings, updateTitles: false }
       : settings,
 };
-
-/** Whole kbps of a measured rate (never rounded up, so a cap stays at or under the source). */
-const wholeKbps = (kbps: number | null | undefined) =>
-  kbps === null || kbps === undefined || kbps < 1 ? null : Math.floor(kbps);
-
-/**
- * A video stream's source bitrate, and whether it is the whole file's: mkv streams written by
- * ffmpeg carry none, and the file's rate (video plus every other stream) still bounds the video.
- */
-function sourceBitrate(probe: ProbeResult, s: StreamPlan): { kbps: number; whole: boolean } | null {
-  const own = wholeKbps(sourceOf(probe, s)?.bitrateKbps);
-  if (own !== null) return { kbps: own, whole: false };
-  const file = wholeKbps(probe.bitrateKbps);
-  return file === null ? null : { kbps: file, whole: true };
-}
-
-/**
- * Encode video's rate control as a plan: quality alone (constant quality), a bitrate alone (target
- * bitrate), or both (capped quality: render gives the encoder the bitrate as its ceiling). With
- * neverIncreaseBitrate the source bitrate caps either mode.
- */
-function videoRate(
-  settings: {
-    rateControl: 'quality' | 'bitrate';
-    quality: number;
-    bitrateKbps: number;
-    neverIncreaseBitrate: boolean;
-    preset: string;
-  },
-  encoder: string,
-  source: { kbps: number; whole: boolean } | null,
-): { quality: number | null; bitrateKbps: number | null; how: string; note: string } {
-  const cap = settings.neverIncreaseBitrate ? source : null;
-  const note =
-    settings.neverIncreaseBitrate && source === null ? '; source bitrate unknown, not capped' : '';
-  if (settings.rateControl === 'bitrate') {
-    const capped = cap !== null && settings.bitrateKbps > cap.kbps;
-    const kbps = capped ? cap.kbps : settings.bitrateKbps;
-    const why = capped
-      ? `, capped from ${fmtKbps(settings.bitrateKbps)} at the ${cap.whole ? 'whole file’s' : 'source'} bitrate`
-      : '';
-    return {
-      quality: null,
-      bitrateKbps: kbps,
-      how: `${encoder} ${fmtKbps(kbps)} ${settings.preset}${why}`,
-      note,
-    };
-  }
-  const ceiling =
-    cap === null
-      ? ''
-      : `, at most ${fmtKbps(cap.kbps)}${cap.whole ? ': the whole file’s bitrate' : ''}`;
-  return {
-    quality: settings.quality,
-    bitrateKbps: cap?.kbps ?? null,
-    how: `${encoder} ${qualityName(encoder, cap !== null)} ${settings.quality} ${settings.preset}${ceiling}`,
-    note,
-  };
-}
 
 const AUDIO_ENCODERS = { aac: 'aac', ac3: 'ac3', opus: 'libopus' } as const;
 
@@ -441,17 +379,19 @@ export const encodeVideo = defineNode({
   // Encoder availability depends on the `encoder` setting value; per-setting
   // availability is for the engine track.
   // The card shows the first of these the editor shows: quality, or the bitrate in bitrate mode.
-  onNodeSettings: ['quality', 'bitrateKbps'],
+  onNodeSettings: ['quality', 'bitrateKbps', 'targetVmaf'],
+  // The VMAF mode (rate control `vmaf`, `targetVmaf`) came without a version: a saved node keeps
+  // its rate control and reads the target's default, as the picture settings did.
   version: 2,
   migrations: [keepBitrateAsBefore('Encode video')],
   settings: z.object({
     codec: z.enum(['hevc', 'h264', 'av1']).default('hevc').describe('Target codec'),
     encoder: z.string().default('auto').describe('Encoder (auto picks hardware first)'),
     rateControl: z
-      .enum(['quality', 'bitrate'])
+      .enum(['quality', 'bitrate', 'vmaf'])
       .default('quality')
       .describe(
-        'Rate control; quality keeps a constant quality (CRF, or CQ/QP on hardware), bitrate aims at the target bitrate',
+        'Rate control; quality keeps a constant quality (CRF, or CQ/QP on hardware), bitrate aims at the target bitrate, vmaf finds the quality that reaches the target VMAF on samples of the file',
       ),
     quality: z
       .number()
@@ -462,6 +402,17 @@ export const encodeVideo = defineNode({
       .meta({
         description: 'Quality (CRF); lower is better',
         [SHOW_WHEN]: { rateControl: 'quality' },
+      }),
+    targetVmaf: z
+      .number()
+      .int()
+      .min(70)
+      .max(99)
+      .default(95)
+      .meta({
+        description:
+          'Target VMAF; the smallest file whose samples score at least this (95: hard to tell from the source)',
+        [SHOW_WHEN]: { rateControl: 'vmaf' },
       }),
     bitrateKbps: z
       .number()
@@ -535,6 +486,7 @@ export const encodeVideo = defineNode({
           codec,
           encoder,
           quality: rate.quality,
+          targetVmaf: rate.targetVmaf,
           bitrateKbps: rate.bitrateKbps,
           preset: settings.preset,
           pixelFormat,

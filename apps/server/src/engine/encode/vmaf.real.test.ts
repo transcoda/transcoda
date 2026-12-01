@@ -7,6 +7,8 @@ import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { makeExec } from '../../capabilities/ffmpeg.ts';
 import { probeVmaf } from '../../capabilities/vmaf.ts';
+import { modelFromProbe, renderArgs } from '../model/model.ts';
+import { probeOf, withStream } from '../testing/builders.ts';
 import { fixturesAvailable, tempDir, toolPaths, vmafFfmpegPath } from '../testing/fixtures.ts';
 import { sampleSegments, scoreVmaf, type VmafInput } from './vmaf.ts';
 
@@ -88,6 +90,30 @@ describe.skipIf(!fixturesAvailable() || !probed.available)('scoreVmaf with real 
     const squeezed = await scoreVmaf(base(out, { size, filters: { scale: filters.scale } }), deps);
     expect(same.score).toBeGreaterThan(85);
     expect(squeezed.score).toBeLessThan(same.score - 20);
+  }, 120_000);
+
+  it("scores a quality search's sample encodes, each its own file, frame-aligned with the source", async () => {
+    // The sample encodes as the search renders them: the source seeked, the video alone.
+    const model = withStream(
+      modelFromProbe(probeOf([{ type: 'video', codec: 'h264', width: 640, height: 360 }])),
+      0,
+      { mode: 'convert', codec: 'h264', encoder: 'libx264', quality: 18, preset: 'ultrafast' },
+    );
+    const segments = sampleSegments(SECONDS, 2, 2);
+    const files = segments.map((_, i) => join(dir, `quality-sample-${i}.mkv`));
+    for (const [i, seg] of segments.entries()) {
+      const args = renderArgs({ model, input: source, output: files[i] as string, seek: seg });
+      await execFileAsync(toolPaths().ffmpegPath, ['-v', 'error', ...args]);
+    }
+    const r = await scoreVmaf(
+      base(files[0] as string, {
+        segments: segments.map((seg, i) => ({ ...seg, distorted: files[i] as string })),
+        durationSeconds: null,
+      }),
+      deps,
+    );
+    // Scored from each sample's start against the source seeked to it: the same frames.
+    for (const s of r.segments) expect(s.score).toBeGreaterThan(90);
   }, 120_000);
 
   it('scores sampled segments, each on its own, with progress up to the end', async () => {

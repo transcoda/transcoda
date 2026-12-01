@@ -1,6 +1,6 @@
 # @transcoda/sdk
 
-The plugin SDK (version `1.7.0`), on npm as [`@transcoda/sdk`](https://www.npmjs.com/package/@transcoda/sdk): `npm install --save-dev @transcoda/sdk zod`. Plugins bundle it, so it is a dev dependency; a bundle has no runtime `dependencies`. The author guide (manifest, limits, secrets, finish phases, dev mode, releasing, the security promise) is [`docs/plugin-sdk.md`](../../docs/plugin-sdk.md). `@transcoda/sdk/testing` holds the test helpers.
+The plugin SDK (version `1.8.0`), on npm as [`@transcoda/sdk`](https://www.npmjs.com/package/@transcoda/sdk): `npm install --save-dev @transcoda/sdk zod`. Plugins bundle it, so it is a dev dependency; a bundle has no runtime `dependencies`. The author guide (manifest, limits, secrets, finish phases, dev mode, releasing, the security promise) is [`docs/plugin-sdk.md`](../../docs/plugin-sdk.md). `@transcoda/sdk/testing` holds the test helpers.
 
 ## Verifying the package
 
@@ -8,7 +8,7 @@ The plugin SDK (version `1.7.0`), on npm as [`@transcoda/sdk`](https://www.npmjs
 
 ```sh
 npm audit signatures                         # every installed package: registry signatures and attestations
-npm view @transcoda/sdk@1.7.0 dist.attestations   # this version's provenance (predicate https://slsa.dev/provenance/v1)
+npm view @transcoda/sdk@1.8.0 dist.attestations   # this version's provenance (predicate https://slsa.dev/provenance/v1)
 ```
 
 `npm audit signatures` should report `@transcoda/sdk` under "verified attestations". The provenance it checks names `https://github.com/transcoda/transcoda`, `.github/workflows/sdk-publish.yml` and `refs/tags/sdk-v<version>`; a version without provenance, or with another repository or workflow, did not come from us. The only official package is `@transcoda/sdk` on npm; look-alike names (other scopes, `transcoda-sdk`) are not ours.
@@ -27,6 +27,7 @@ npm view @transcoda/sdk@1.7.0 dist.attestations   # this version's provenance (p
 - A build hook may change the model's `container`, `targets` and `streams`; the walk fails a hook that changes any other field, ffmpeg's global and input options (`globalArgs`, `inputArgs`) among them.
 - Since 1.6.0 a video `StreamPlan` in convert mode may carry `videoFilters: { deinterlace?, crop?: { width, height, x, y }, scale?: { width, height } }`, the picture changes core's Encode video planned (deinterlace, then crop, then scale; whole, even pixels). A build hook may read or change them; the render refuses values that are not whole, even pixel counts.
 - Since 1.6.0 an audio `StreamPlan` in convert mode may carry `loudness: { integrated, truePeak, range }` (`LoudnessTarget`), the targets of core's Encode audio for a loudness-normalized track. The engine measures the source track in a first pass and normalizes in the encode. A build hook may read it or drop the stream, but the walk fails a hook that adds or changes it.
+- Since 1.8.0 a video `StreamPlan` in convert mode may carry `targetVmaf`, the VMAF score (0–100) core's Encode video aims at in its VMAF mode. Its `quality` is then null in the build: the engine finds the quality before the encode, by encoding short samples with the stream's encoder and scoring them. A build hook may read, change or clear it.
 - Since 1.6.0 a `BuildModel` may carry `sidecarOutputs` (`SidecarOutput[]`): subtitle tracks of the source that core's Extract subtitles to files writes next to the video (`sourceIndex`, the `file` name such as `Example Show S01E03.en.forced.srt`, `codec`, `format`, `ifExists`, `label`). A build hook may read them, but the walk fails a hook that adds, removes or changes one.
 - Hooks (`onJobDone`, `onJobFailed`, `afterReplace`) are best effort and never change a job.
 

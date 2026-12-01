@@ -30,7 +30,7 @@ import { approvalSentence, coreFinishSentence, runsIfSentence } from './finish-s
 import { gateSentence } from './quality-gate-step.ts';
 import { withoutTitle, withoutVerdict } from './reason-text.ts';
 import { embedSubtitles, extractSubtitles, listAnd, sidecarsOnlyWrite } from './subtitle-steps.ts';
-import { bitDepthOf, pictureOf, videoRate } from './video-encode-text.ts';
+import { bitDepthOf, pictureOf, ranAs, videoRate } from './video-encode-text.ts';
 
 export { didText } from './reason-text.ts';
 
@@ -102,16 +102,6 @@ export function videoConversionOf(
 ): Conversion | null {
   const v = plan?.streams.find((s) => s.type === 'video' && s.action === 'convert');
   return v ? parseConversion(v.note, 'video') : null;
-}
-
-/**
- * The trace's video conversion with the encoder that really ran, when the plan says another one
- * (a GPU encode that fell back to software); its quality goes with it.
- */
-function ranAs(v: Converted, ran: Conversion | null | undefined): Converted {
-  if (!ran || v.encoder === null || ran.encoder === v.encoder) return v;
-  const q = ran.quality === null ? Number.NaN : Number(ran.quality.split(' ')[1]);
-  return { ...v, encoder: ran.encoder, quality: Number.isFinite(q) ? q : v.quality };
 }
 
 /**

@@ -213,6 +213,15 @@ export interface StreamPlan {
    * the stream, but the walk fails a hook that adds or changes it.
    */
   loudness?: LoudnessTarget | undefined;
+  /**
+   * A converted video stream encoded at the quality that reaches this VMAF score (0–100; since
+   * 1.8.0). The engine searches for that quality before the encode: it encodes short samples of
+   * the source with the stream's encoder at a few qualities and scores each against the source.
+   * `quality` stays null until then (a plan shows "decided while encoding"); a `bitrateKbps`
+   * alongside it is the ceiling, as with a fixed quality. Set by core's Encode video; a build hook
+   * may read, change or clear it.
+   */
+  targetVmaf?: number | undefined;
 }
 
 /**

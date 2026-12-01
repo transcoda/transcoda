@@ -47,6 +47,7 @@ describe('fieldsFor over the node catalogue', () => {
       'encoder',
       'rateControl',
       'quality',
+      'targetVmaf',
       'bitrateKbps',
       'neverIncreaseBitrate',
       'preset',
@@ -67,9 +68,15 @@ describe('fieldsFor over the node catalogue', () => {
   it('encode-video rate control and the bitrate cap read as labelled fields with hints', () => {
     expect(field('core:encode-video', 'rateControl')).toMatchObject({
       label: 'Rate control',
-      hint: 'Quality keeps a constant quality (CRF, or CQ/QP on hardware), bitrate aims at the target bitrate',
+      hint: 'Quality keeps a constant quality (CRF, or CQ/QP on hardware), bitrate aims at the target bitrate, vmaf finds the quality that reaches the target VMAF on samples of the file',
       default: 'quality',
-      spec: { kind: 'enum', options: ['quality', 'bitrate'], control: 'segmented' },
+      spec: { kind: 'enum', options: ['quality', 'bitrate', 'vmaf'], control: 'segmented' },
+    });
+    expect(field('core:encode-video', 'targetVmaf')).toMatchObject({
+      label: 'Target VMAF',
+      showWhen: { rateControl: 'vmaf' },
+      default: 95,
+      spec: { kind: 'number', integer: true, min: 70, max: 99 },
     });
     expect(field('core:encode-video', 'quality')).toMatchObject({
       label: 'Quality',
@@ -373,6 +380,7 @@ describe('onNodeControlKeys', () => {
     expect(onNodeControlKeys(def('core:encode-video'))).toEqual([
       { key: 'quality', control: 'number' },
       { key: 'bitrateKbps', control: 'number' },
+      { key: 'targetVmaf', control: 'number' },
     ]);
     expect(onNodeControlKeys(def('core:size-gate'))).toEqual([
       { key: 'minSavingPercent', control: 'number' },

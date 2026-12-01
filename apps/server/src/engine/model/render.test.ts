@@ -571,6 +571,29 @@ describe('renderArgs: video bitrate', () => {
     return args.slice(args.indexOf('-c:0') + 2, args.indexOf(end));
   };
 
+  it('a VMAF target before the search renders the search start, capped as a quality is', () => {
+    const model = withStream(modelFromProbe(src), 0, {
+      mode: 'convert',
+      codec: 'hevc',
+      encoder: 'libx265',
+      quality: null,
+      targetVmaf: 95,
+      bitrateKbps: 4000,
+      preset: 'medium',
+      pixelFormat: 'yuv420p',
+    });
+    const args = renderArgs({ model, input: '/i', output: '/o.mkv' });
+    expect(args.join(' ')).toContain('-crf:0 24 -maxrate:0 4000k -bufsize:0 8000k');
+    // A sample encode reads only its part of the source.
+    const sample = renderArgs({
+      model,
+      input: '/i',
+      output: '/s.mkv',
+      seek: { start: 12.5, duration: 6 },
+    });
+    expect(sample.join(' ')).toContain('-ss 12.500 -t 6.000 -i /i ');
+  });
+
   it('a target bitrate (no quality) renders each encoder in its bitrate mode', () => {
     expect(rateArgs('libx265', null, 4000)).toEqual(['-b:0', '4000k', '-preset:0', 'p5']);
     expect(rateArgs('libx264', null, 4000)).toEqual(['-b:0', '4000k', '-preset:0', 'p5']);

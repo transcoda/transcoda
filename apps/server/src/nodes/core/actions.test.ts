@@ -416,6 +416,33 @@ describe('core:encode-video', () => {
       expect(result.reason).toBe('video h264 → hevc (hevc_nvenc cq 24 medium, at most 5.0 Mb/s)');
     });
 
+    it('vmaf mode leaves the quality to the search, with the target and the cap', async () => {
+      const result = await build(encodeVideo, buildCtx(sized), {
+        rateControl: 'vmaf',
+        targetVmaf: 93,
+      });
+      expect(byIndex(result.model, 0)).toMatchObject({
+        mode: 'convert',
+        quality: null,
+        targetVmaf: 93,
+        bitrateKbps: 5000,
+      });
+      expect(result.reason).toBe(
+        'video h264 → hevc (libx265 VMAF 93 medium, at most 5.0 Mb/s, quality decided while encoding)',
+      );
+      // Another rate control clears the target.
+      const fixed = await build(
+        encodeVideo,
+        { ...buildCtx(sized), model: result.model },
+        {
+          skipIf: 'never',
+          neverIncreaseBitrate: false,
+        },
+      );
+      expect(byIndex(fixed.model, 0)).toMatchObject({ quality: 24 });
+      expect(byIndex(fixed.model, 0).targetVmaf).toBeUndefined();
+    });
+
     it('bitrate mode above the source bitrate is capped at it', async () => {
       const result = await build(encodeVideo, buildCtx(sized), {
         rateControl: 'bitrate',

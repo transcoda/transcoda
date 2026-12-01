@@ -1,4 +1,4 @@
-# Encode video: picture settings
+# Encode video: picture settings and VMAF target
 
 Encode video can change the picture while it re-encodes: scale a large video down, deinterlace an interlaced one and crop black bars. All three are off by default; a new or existing node encodes the picture as the source has it until you turn one on.
 
@@ -43,6 +43,27 @@ AMD GPUs encode through VA-API. This path is new and **has not been checked on a
 - **10-bit.** HEVC from a 10-bit source stays 10-bit (Main10).
 - **When it fails** the encode is tried once more on the same GPU with the source decoded on the CPU, then in software, and the job page says so.
 
+## Aiming at a VMAF score
+
+**Rate control** has three choices: **quality** (a fixed CRF, or CQ/QP on a GPU), **bitrate** (a target bitrate) and **vmaf**. With **vmaf**, Encode video finds the quality setting for each file instead of using a fixed one: the smallest file whose picture still scores at least **Target VMAF** (70 to 99, default 95) against the source. [VMAF](https://github.com/Netflix/vmaf) is Netflix's measure of how alike two videos look to a viewer, from 0 to 100; about 93 and up is hard to tell from the source on a TV.
+
+How it finds the setting:
+
+- **Samples.** Before the encode, five six-second parts spread through the file (past the opening titles, before the credits) are encoded with the same encoder, device, picture changes and bitrate cap the real encode uses, and each is scored against the same part of the source. A file shorter than the samples together is tried whole.
+- **A few tries.** The first try is CRF 24 for HEVC (22 for H.264, 32 for AV1). From the scores it works out the next setting to try, the way a person would narrow it down, and stops when two neighbouring settings fall on either side of the target, after at most six tries. The file is encoded at the highest setting (the smallest file) that reached the target.
+- **Limits.** The search stays between 14 and 38 for H.264 and HEVC (18 and 52 for AV1), so a hard-to-encode file never gets an enormous setting and an easy one never a uselessly small one. When even the best setting allowed misses the target, the file is encoded at the best one tried and the job says so in a warning.
+- **On a GPU** the search runs on the GPU that encodes the file, with that encoder's own quality scale (NVENC's QP or CQ, Quick Sync's quality), so the setting it finds is right for that encoder. If the GPU encode then fails and the file is encoded in software instead, the setting found on the GPU is kept.
+- **Never above the source bitrate** still applies: the samples and the encode are capped at the source bitrate as in quality mode.
+
+Where you see it:
+
+- **Time.** The search adds time before the encode: up to six rounds of encoding and scoring 30 seconds of video. The job shows **Finding the quality setting** with its progress while it runs.
+- **A plan-only dry run** cannot know the setting, so its plan says `quality for VMAF 95 decided while encoding`, and the command it shows carries the first try. A test encode (a dry run that encodes) runs the search for real.
+- **The job page** shows the setting it found and how it got there: `quality chosen for VMAF 95; VMAF 95.1 on 5 samples at crf 27 (tried crf 24: 96.8, crf 26: 95.6, crf 27: 95.1, crf 28: 94.6)`, and the Encode video step shows `CRF 27 for VMAF 95`.
+- **The size estimate** before a job runs still comes from the workflow's earlier results, as for any encode.
+
+The mode needs the scoring ffmpeg that ships in the image (the same one the Quality gate uses). Without it, the editor shows an error on Rate control and the workflow cannot be activated.
+
 ## Checking how it looks
 
-To make sure a smaller picture or a lower quality setting still looks right, put a **Quality gate** after Render: it scores each result against its source with VMAF and keeps the original when the score is below the minimum you set ([details](plugins.md#when-the-quality-gate-keeps-the-original)). Encode video itself does not aim for a VMAF score yet; that is planned.
+To make sure a smaller picture or a lower quality setting still looks right, put a **Quality gate** after Render: it scores each result against its source with VMAF and keeps the original when the score is below the minimum you set ([details](plugins.md#when-the-quality-gate-keeps-the-original)). With **vmaf** rate control the samples already aim at the score; a Quality gate checks the whole result, or more samples of it, after the encode.

@@ -35,6 +35,7 @@ import { measureLoudness } from './loudness.ts';
 import { moveCopy, recycleSidecarsAfterReplace, replace } from './output.ts';
 import { runPrepare } from './prepare.ts';
 import { decideQualityGate } from './quality-gate.ts';
+import { searchQuality } from './quality-search.ts';
 import {
   dropBeforeReplace,
   extractedBytes,
@@ -355,6 +356,9 @@ export class Pipeline implements JobExecutor {
     // Two-pass loudness normalization measures its tracks first, and renders the argv again.
     const unmeasured = await measureLoudness(this.core, job, ctl, p);
     if (unmeasured !== null) return unmeasured;
+    // Encode video's VMAF mode finds its quality on samples, and renders the argv again.
+    const unsearched = await searchQuality(this.core, job, ctl, p);
+    if (unsearched !== null) return unsearched;
 
     // Kept test outputs never hold up a real job: the oldest go while scratch space is low.
     if (!job.dryRun) await this.core.deps.testOutputs?.makeRoom();

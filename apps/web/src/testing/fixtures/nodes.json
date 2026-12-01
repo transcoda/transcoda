@@ -818,11 +818,12 @@
           },
           "rateControl": {
             "default": "quality",
-            "description": "Rate control; quality keeps a constant quality (CRF, or CQ/QP on hardware), bitrate aims at the target bitrate",
+            "description": "Rate control; quality keeps a constant quality (CRF, or CQ/QP on hardware), bitrate aims at the target bitrate, vmaf finds the quality that reaches the target VMAF on samples of the file",
             "type": "string",
             "enum": [
               "quality",
-              "bitrate"
+              "bitrate",
+              "vmaf"
             ]
           },
           "quality": {
@@ -834,6 +835,16 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 63
+          },
+          "targetVmaf": {
+            "default": 95,
+            "description": "Target VMAF; the smallest file whose samples score at least this (95: hard to tell from the source)",
+            "x-transcoda-show-when": {
+              "rateControl": "vmaf"
+            },
+            "type": "integer",
+            "minimum": 70,
+            "maximum": 99
           },
           "bitrateKbps": {
             "default": 6000,
@@ -956,7 +967,8 @@
       },
       "onNodeSettings": [
         "quality",
-        "bitrateKbps"
+        "bitrateKbps",
+        "targetVmaf"
       ],
       "finishPhase": null,
       "source": {

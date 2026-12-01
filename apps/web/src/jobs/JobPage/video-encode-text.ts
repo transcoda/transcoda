@@ -1,6 +1,6 @@
 // The Encode video step's words for what the encode makes: its rate control, its bit depth and
 // the picture it plans (size, deinterlaced, cropped), from the trace's converted video stream.
-import type { TraceChanges } from '@transcoda/shared';
+import type { Conversion, TraceChanges } from '@transcoda/shared';
 import { fmtKbps } from '../../lib/rate.ts';
 
 type Converted = TraceChanges['converted'][number];
@@ -17,13 +17,20 @@ function qualityName(encoder: string, capped: boolean): string {
 
 /**
  * A video conversion's rate control: "CRF 24", "3.0 Mb/s" (a target bitrate) or
- * "CRF 24, at most 5.0 Mb/s" (a quality the source bitrate caps); null for neither.
+ * "CRF 24, at most 5.0 Mb/s" (a quality the source bitrate caps); null for neither. Encode
+ * video's VMAF mode: "VMAF 95, quality decided while encoding" before the search, "CRF 27 for
+ * VMAF 95" once the quality was found.
  */
 export function videoRate(v: Converted): string | null {
   const kbps = v.bitrateKbps === null ? null : fmtKbps(v.bitrateKbps);
+  const cap = kbps === null ? '' : `, at most ${kbps}`;
+  const target = v.targetVmaf;
+  if (v.quality === null && target !== undefined) {
+    return `VMAF ${target}${cap}, quality decided while encoding`;
+  }
   if (v.quality === null) return kbps;
   const quality = `${qualityName(v.encoder ?? '', kbps !== null)} ${v.quality}`;
-  return kbps === null ? quality : `${quality}, at most ${kbps}`;
+  return `${quality}${target === undefined ? '' : ` for VMAF ${target}`}${cap}`;
 }
 
 export const bitDepthOf = (pixelFormat: string | null): number | null => {
@@ -45,4 +52,18 @@ export function pictureOf(v: Converted): { size: string[]; done: string[] } {
     size: height === undefined ? [] : [`${height}p`],
     done: [...(f?.deinterlace ? ['deinterlaced'] : []), ...(f?.crop ? ['cropped'] : [])],
   };
+}
+
+/**
+ * The trace's video conversion with the encoder that really ran, when the plan says another one
+ * (a GPU encode that fell back to software); its quality goes with it. In Encode video's VMAF mode
+ * the plan also has the quality the search found (the trace was written before it).
+ */
+export function ranAs(v: Converted, ran: Conversion | null | undefined): Converted {
+  if (!ran || v.encoder === null) return v;
+  const searched = v.quality === null && v.targetVmaf !== undefined;
+  if (ran.encoder === v.encoder && !searched) return v;
+  const [name, n] = ran.quality?.split(' ') ?? [];
+  const q = name === undefined || name === 'VMAF' ? Number.NaN : Number(n);
+  return { ...v, encoder: ran.encoder, quality: Number.isFinite(q) ? q : v.quality };
 }

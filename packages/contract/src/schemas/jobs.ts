@@ -34,9 +34,10 @@ export const JobProgressSchema = z.object({
   verify: VerifyProgressSchema.optional(),
   /**
    * Encoding only: a pass that reads the source before the encode, measured by its time like an
-   * encode. `loudness`: measuring an audio track for loudness normalization.
+   * encode. `loudness`: measuring an audio track for loudness normalization. `quality`: encoding
+   * and scoring samples to find the quality that reaches Encode video's VMAF target.
    */
-  measure: z.enum(['loudness']).optional(),
+  measure: z.enum(['loudness', 'quality']).optional(),
 });
 
 /**
