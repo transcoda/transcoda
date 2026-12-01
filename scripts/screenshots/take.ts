@@ -21,7 +21,7 @@ import {
   utimes,
   writeFile,
 } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   type APIRequestContext,
@@ -30,28 +30,12 @@ import {
   type Page,
   request,
 } from '@playwright/test';
+import { compressPng } from './compress.ts';
+import { type Clip, HIGHLIGHTS, type Shot, type ShowcaseIds } from './highlights.ts';
+import { type PluginInstall, serveFixtureCatalog } from './plugin-catalog.ts';
 
 /** What this script uses from the seed, which lives with the server's code it writes through. */
-interface RealJobs {
-  replaced: string;
-  nothingToDo: string;
-  failed: string;
-  dryRun: string;
-  approval: string;
-  qualityGate: string;
-  subtitles: string;
-}
-interface ShowcaseIds {
-  libraries: { movies: string; shows: string };
-  workflows: {
-    saveSpace: string;
-    shows: string;
-    approval: string;
-    quality: string;
-    subtitles: string;
-  };
-  realJobs: RealJobs;
-}
+type RealJobs = ShowcaseIds['realJobs'];
 interface Seed {
   SHOWCASE_NOW: string;
   showcaseFolders(
@@ -70,9 +54,18 @@ const WORK = process.env.SHOWCASE_WORK ?? '/tmp/transcoda-showcase';
 const PORT = Number(process.env.SHOWCASE_PORT ?? 4183);
 const BASE = `http://127.0.0.1:${PORT}`;
 const OUT = join(ROOT, 'docs', 'images');
-/** `--highlights`: the release highlights' screenshots too, into .changes/images (.changes/README.md). */
-const HIGHLIGHTS = process.argv.includes('--highlights');
-const HIGHLIGHTS_OUT = join(ROOT, '.changes', 'images');
+/**
+ * `--highlights [version]`: a release's highlight shots too (highlights.ts; the newest list without
+ * a version), into .changes/images, or into docs/releases/<version> for a release already made.
+ */
+const HIGHLIGHTS_AT = process.argv.indexOf('--highlights');
+const HIGHLIGHTS_ARG = HIGHLIGHTS_AT < 0 ? undefined : process.argv[HIGHLIGHTS_AT + 1];
+const HIGHLIGHT_VERSION =
+  HIGHLIGHTS_AT < 0
+    ? null
+    : HIGHLIGHTS_ARG && !HIGHLIGHTS_ARG.startsWith('-')
+      ? HIGHLIGHTS_ARG.replace(/^v/, '')
+      : (Object.keys(HIGHLIGHTS)[0] ?? null);
 const ADMIN = { username: 'admin', password: 'showcase-password-not-secret' };
 /** Set once the folder exists: the server stores real paths (on macOS /tmp is /private/tmp). */
 let MEDIA = process.env.SHOWCASE_MEDIA ?? join(WORK, 'media');
@@ -116,7 +109,8 @@ function log(message: string) {
   process.stdout.write(`screenshots: ${message}\n`);
 }
 
-function startServer(): ChildProcess {
+/** `env`: more of the server's environment (the fixture plugin catalog). */
+function startServer(env: Record<string, string> = {}): ChildProcess {
   return spawn(
     process.execPath,
     ['--import', join(ROOT, 'scripts/screenshots/clock.mjs'), 'dist/main.js'],
@@ -134,6 +128,7 @@ function startServer(): ChildProcess {
         TRANSCODA_WEB_DIR: join(ROOT, 'apps/web/dist'),
         TRANSCODA_UPDATE_CHECK: 'false',
         // The Plugins page shows the official catalog: the one thing fetched from the network.
+        ...env,
       },
     },
   );
@@ -437,7 +432,8 @@ async function shot(page: Page, name: string) {
   log(`wrote docs/images/${name}.png`);
 }
 
-async function capture(browser: Browser, ids: ShowcaseIds) {
+/** A signed-in dark page at 1440×900, 2× scale, with the browser's clock fixed. */
+async function capture(browser: Browser, run: (page: Page) => Promise<void>) {
   const context = await browser.newContext({
     baseURL: BASE,
     viewport: { width: 1440, height: 900 },
@@ -450,7 +446,12 @@ async function capture(browser: Browser, ids: ShowcaseIds) {
   // Date reads a fixed time; timers still run, so the pages load as usual.
   await page.clock.setFixedTime(BROWSER_NOW);
   try {
-    await pages(page, ids);
+    await page.goto('/login');
+    await page.getByLabel('Username').fill(ADMIN.username);
+    await page.getByLabel('Password').fill(ADMIN.password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByRole('navigation', { name: 'Main' }).waitFor();
+    await run(page);
   } catch (err) {
     // What the page showed when a wait gave up.
     await page
@@ -462,12 +463,6 @@ async function capture(browser: Browser, ids: ShowcaseIds) {
 }
 
 async function pages(page: Page, ids: ShowcaseIds) {
-  await page.goto('/login');
-  await page.getByLabel('Username').fill(ADMIN.username);
-  await page.getByLabel('Password').fill(ADMIN.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('navigation', { name: 'Main' }).waitFor();
-
   // First, while the catalog the server fetched at start is "just" checked.
   await page.clock.setFixedTime(justAfterServerNow());
   await page.goto('/plugins');
@@ -520,98 +515,40 @@ async function pages(page: Page, ids: ShowcaseIds) {
   await savings.getByRole('button', { name: /^Estimate/ }).click();
   await savings.getByText(/^Estimated /).waitFor({ timeout: 60_000 });
   await shot(page, 'library-stats');
-
-  if (HIGHLIGHTS) await highlights(page, ids);
 }
 
-/**
- * A box in page pixels around `from` and `to` (and as wide as `across`), from the top of `from`
- * to the bottom of `to`, padded.
- */
-async function box(
-  page: Page,
-  from: ReturnType<Page['locator']>,
-  to: ReturnType<Page['locator']>,
-  pad = 24,
-  across?: ReturnType<Page['locator']>,
-  bottom = pad,
-) {
-  // Bounding boxes are in the viewport; at the top of the page that is the page.
-  await page.evaluate(() => window.scrollTo(0, 0));
-  const a = await from.boundingBox();
-  const b = await to.boundingBox();
-  const c = across ? await across.boundingBox() : b;
-  if (!a || !b || !c) throw new Error('nothing to crop to');
-  const width = page.viewportSize()?.width ?? 1440;
-  const x = Math.max(0, Math.min(a.x, b.x, c.x) - pad);
-  const y = Math.max(0, a.y - pad);
-  return {
-    x,
-    y,
-    width: Math.min(width, Math.max(a.x + a.width, b.x + b.width, c.x + c.width) + pad) - x,
-    height: b.y + b.height + bottom - y,
-  };
+/** Installs the shots' plugins from the fixture catalog. */
+async function installPlugins(installs: PluginInstall[], catalogUrl: string) {
+  const ctx = await request.newContext({ baseURL: BASE });
+  await api(ctx, 'POST', '/auth/login', ADMIN);
+  for (const p of installs) {
+    await api(ctx, 'POST', '/plugins', { ...p, catalogUrl });
+    log(`installed ${p.name} ${p.version}`);
+  }
+  await ctx.dispose();
 }
 
-/** A cropped shot for the release highlights, in .changes/images. */
-async function cropped(page: Page, name: string, clip: Awaited<ReturnType<typeof box>>) {
-  await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(500);
-  await page.screenshot({
-    path: join(HIGHLIGHTS_OUT, `${name}.png`),
-    animations: 'disabled',
-    caret: 'hide',
-    fullPage: true,
-    clip,
-  });
-  log(`wrote .changes/images/${name}.png`);
-}
-
-/**
- * The release highlights' screenshots (.changes/README.md, "Highlights"), cropped to what each
- * paragraph is about. They are this release's: replace them for the next one.
- */
-async function highlights(page: Page, ids: ShowcaseIds) {
-  await mkdir(HIGHLIGHTS_OUT, { recursive: true });
-  await page.clock.setFixedTime(BROWSER_NOW);
-
-  // The Quality gate: the job's steps, with the VMAF it measured.
-  await page.goto(`/jobs/${ids.realJobs.qualityGate}`);
-  await page.getByRole('heading', { level: 1 }).waitFor();
-  const steps = page.locator('section.job-steps');
-  await steps.getByText(/scored VMAF/).waitFor();
-  await cropped(page, 'quality-gate', await box(page, steps, steps, 0));
-
-  // Subtitle files: the job's title and its result.
-  await page.goto(`/jobs/${ids.realJobs.subtitles}`);
-  await page.getByRole('heading', { level: 1 }).waitFor();
-  const result = page.locator('section.job-result');
-  await result.waitFor();
-  await cropped(
-    page,
-    'subtitle-files',
-    await box(page, page.getByRole('navigation', { name: /breadcrumb/i }), result),
-  );
-
-  // Encode video's picture settings, in the editor's inspector (tall enough to show them all).
-  await page.setViewportSize({ width: 1440, height: 1500 });
-  await page.goto(`/workflows/${ids.workflows.quality}`);
-  await page.locator('[aria-roledescription="node"]', { hasText: 'Encode video' }).first().click();
-  const maxRes = page.getByText('Max resolution', { exact: true });
-  await maxRes.waitFor();
-  const cropHelp = page.getByText(/finds them in a few short samples/i);
-  await cropped(page, 'encode-video-picture', await box(page, maxRes, cropHelp, 16));
-  await page.setViewportSize({ width: 1440, height: 900 });
-
-  // Statistics: the totals and the likely saving.
-  await page.clock.setFixedTime(justAfterServerNow());
-  await page.goto(`/libraries/${ids.libraries.movies}/stats`);
-  const savings = page.getByRole('region', { name: 'Likely savings' });
-  await savings.getByRole('button', { name: /^Estimate/ }).click();
-  const estimate = savings.getByText(/^if Save space/);
-  await estimate.waitFor({ timeout: 60_000 });
-  const title = page.getByRole('heading', { name: 'Statistics', level: 1 });
-  await cropped(page, 'library-statistics', await box(page, title, estimate, 24, savings, 10));
+/** A release's highlight shots, cropped and compressed. */
+async function highlights(page: Page, ids: ShowcaseIds, shots: Shot[], out: string) {
+  await mkdir(out, { recursive: true });
+  const atServerNow = () => page.clock.setFixedTime(justAfterServerNow());
+  for (const s of shots) {
+    await page.clock.setFixedTime(BROWSER_NOW);
+    const clip: Clip = await s.take({ page, ids, atServerNow });
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(500);
+    const file = join(out, `${s.name}.png`);
+    await page.screenshot({
+      path: file,
+      animations: 'disabled',
+      caret: 'hide',
+      fullPage: true,
+      clip,
+    });
+    await compressPng(file);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    log(`wrote ${relative(ROOT, file)}`);
+  }
 }
 
 for (const need of [join(FIXTURES, 'manifest.json'), join(ROOT, 'apps/server/dist/main.js')]) {
@@ -621,21 +558,43 @@ for (const need of [join(FIXTURES, 'manifest.json'), join(ROOT, 'apps/server/dis
   }
 }
 
+const shots = HIGHLIGHT_VERSION === null ? [] : HIGHLIGHTS[HIGHLIGHT_VERSION];
+if (!shots) {
+  console.error(`no highlights for ${HIGHLIGHT_VERSION} in scripts/screenshots/highlights.ts`);
+  process.exit(1);
+}
+const released = join(ROOT, 'docs', 'releases', HIGHLIGHT_VERSION ?? '');
+const highlightsOut = existsSync(released) ? released : join(ROOT, '.changes', 'images');
 const ids = await runRealJobs();
 log('seeding the showcase library');
 seedShowcase(join(WORK, 'config', 'transcoda.sqlite'), MEDIA, ids);
 if (process.env.SHOWCASE_STOP === 'seed') process.exit(0);
-const server = startServer();
+let server = startServer();
 serverStartedAt = Date.now();
+let catalog: Awaited<ReturnType<typeof serveFixtureCatalog>> | null = null;
 try {
   await healthy();
   await mkdir(OUT, { recursive: true });
   const browser = await chromium.launch();
   try {
-    await capture(browser, ids);
+    await capture(browser, (page) => pages(page, ids));
+    const installs = shots.flatMap((s) => s.plugins ?? []);
+    if (installs.length > 0) {
+      // Again on a server whose official catalog is the fixture one, after the README's Plugins shot.
+      await stopServer(server);
+      catalog = await serveFixtureCatalog(ROOT, join(WORK, 'catalog'), SHOWCASE_NOW);
+      server = startServer(catalog.env);
+      serverStartedAt = Date.now();
+      await healthy();
+      await installPlugins(installs, catalog.catalogUrl);
+    }
+    if (shots.length > 0) {
+      await capture(browser, (page) => highlights(page, ids, shots, highlightsOut));
+    }
   } finally {
     await browser.close();
   }
 } finally {
   await stopServer(server);
+  await catalog?.close();
 }
