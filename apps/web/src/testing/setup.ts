@@ -10,6 +10,7 @@ import {
 } from 'node:stream/web';
 import { configure } from '@testing-library/react';
 import { vi } from 'vitest';
+import { timeoutScale } from './timeout-scale.ts';
 
 // The vmThreads pool runs each file in a VM context whose jsdom global lacks the Web Streams
 // classes Node has; @orpc/client needs TransformStream. Lend Node's where they are missing.
@@ -25,8 +26,9 @@ for (const [name, impl] of Object.entries({
 
 // `pnpm check` runs every workspace's tests in parallel, so a jsdom worker can get a fraction of a
 // core and a render that takes 50 ms alone takes seconds. Testing Library's 1 s default for
-// findBy*/waitFor then expires on healthy code. Only a failing wait pays this ceiling.
-configure({ asyncUtilTimeout: 8000 });
+// findBy*/waitFor then expires on healthy code. Only a failing wait pays this ceiling, scaled like
+// the test timeout where renders are slower still (timeout-scale.ts).
+configure({ asyncUtilTimeout: 8000 * timeoutScale() });
 
 if (!globalThis.ResizeObserver) {
   // Fires once, synchronously, on observe so React Flow measures nodes (cards are 210 x 120; groups
