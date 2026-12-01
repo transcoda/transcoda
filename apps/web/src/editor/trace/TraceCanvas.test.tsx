@@ -13,6 +13,7 @@ import {
   traceSub,
 } from '../../testing/fixtures/trace.ts';
 import { READABLE_ZOOM } from '../flow/open-viewport.ts';
+import { MIN_ZOOM } from '../ui/Canvas.tsx';
 import { fitTrace, type NodeRef, refitTrace, TraceCanvas } from './TraceCanvas.tsx';
 import type { TraceSource } from './trace-overlay.ts';
 
@@ -390,6 +391,26 @@ describe('fitTrace', () => {
     const f = fitTrace(bounds(100, -50, 800, 40), 1000);
     expect(100 * f.viewport.zoom + f.viewport.x).toBeCloseTo((1000 - 800 * f.viewport.zoom) / 2, 5);
     expect(f.height).toBeGreaterThanOrEqual(240);
+  });
+
+  it('as a picture (`fill`), centres the graph top to bottom in a canvas at least that tall', () => {
+    const b = bounds(0, -20, 800, 200);
+    const job = fitTrace(b, 1000);
+    expect(job.natural).toBe(job.height);
+    // No zoom controls: the same pad above and below, so the graph alone needs less height.
+    const alone = fitTrace(b, 1000, MIN_ZOOM, undefined, 0);
+    expect(alone.viewport.zoom).toBe(job.viewport.zoom);
+    expect(alone.height).toBe(alone.natural);
+    expect(alone.natural).toBe(200 + 24 + 24);
+    expect(alone.viewport.y).toBeCloseTo(24 + 20, 5);
+    // In a taller canvas the graph sits in the middle, the same space above and below.
+    const tall = fitTrace(b, 1000, MIN_ZOOM, undefined, 420);
+    expect(tall.height).toBe(420);
+    expect(tall.natural).toBe(alone.natural);
+    const top = -20 * tall.viewport.zoom + tall.viewport.y;
+    expect(top).toBeCloseTo(420 - (top + 200 * tall.viewport.zoom), 5);
+    // Never shorter than the graph needs.
+    expect(fitTrace(b, 1000, MIN_ZOOM, undefined, 100).height).toBe(alone.natural);
   });
 });
 

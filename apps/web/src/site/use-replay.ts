@@ -37,7 +37,7 @@ export interface Replay {
   example: Example;
   index: number;
   frame: Frame;
-  /** The run has ended and stays (a picked example, or reduced motion). */
+  /** The run has ended and stays (a picked example). */
   finished: boolean;
   /** Counts the starts of an example (a new start draws its tab's ring afresh). */
   start: number;
@@ -49,9 +49,10 @@ export interface Replay {
 
 /**
  * The hero's replay. The examples play one after the other, each from its first frame to its
- * finished run. Picking one plays it from the start and stops there: no more rotation. With
- * reduced motion each example is its finished run, and nothing moves on its own. `still` holds
- * one frame of the first example.
+ * finished run. Picking one plays it from the start and stops there: no more rotation. Reduced
+ * motion plays the same steps (the job page updates under it too); only the loops and eases stop
+ * (site.css, tokens.css), and the count jumps instead of counting up. `still` holds one frame of
+ * the first example.
  */
 export function useReplay(examples: readonly Example[]): Replay {
   const reduced = useReducedMotion();
@@ -62,15 +63,12 @@ export function useReplay(examples: readonly Example[]): Replay {
     return { example: 0, frame, rotate: true, start: 0 };
   });
   const example = examples[pos.example] ?? (examples[0] as Example);
-  const frames = useMemo(
-    () => buildFrames(example.run, example.demos, reduced),
-    [example, reduced],
-  );
+  const frames = useMemo(() => buildFrames(example.run, example.demos), [example]);
   const at = Math.min(pos.frame, frames.length - 1);
   const frame = frames[at] as Frame;
   const last = at === frames.length - 1;
   useEffect(() => {
-    if (still || reduced || (last && !pos.rotate)) return;
+    if (still || (last && !pos.rotate)) return;
     const timer = setTimeout(
       () =>
         setPos((p) =>
@@ -82,7 +80,7 @@ export function useReplay(examples: readonly Example[]): Replay {
     );
     return () => clearTimeout(timer);
     // `pos` itself: picking the example that plays starts its first frame's timer afresh.
-  }, [still, reduced, last, at, frame, pos, examples.length]);
+  }, [still, last, at, frame, pos, examples.length]);
   // Held still (`?still`), a picked example shows its finished run, not its empty start.
   const pick = useCallback(
     (i: number) =>
@@ -98,7 +96,7 @@ export function useReplay(examples: readonly Example[]): Replay {
     example,
     index: pos.example,
     frame,
-    finished: reduced || (last && !pos.rotate),
+    finished: last && !pos.rotate,
     start: pos.start,
     still,
     reduced,

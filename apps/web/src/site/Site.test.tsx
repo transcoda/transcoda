@@ -177,7 +177,7 @@ describe('the example tabs', () => {
     expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1, -1]);
   });
 
-  it('with reduced motion, show each example finished, and nothing moves on', async () => {
+  it('with reduced motion, still play the run step by step, the count jumping', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(prefers-reduced-motion: reduce)',
       addEventListener: () => {},
@@ -185,13 +185,11 @@ describe('the example tabs', () => {
     }));
     fakeTimers();
     await show();
-    expect(meter()).toEqual({ live: 'Save space · finished', figure: '12.5GB saved' });
+    expect(meter()).toEqual({ live: 'Save space · running', figure: '0.0GB saved' });
     await play(runMs(0) + 1000);
-    expect(selected()).toBe('Save space');
-    fireEvent.click(screen.getByRole('tab', { name: 'Tidy tracks' }));
-    expect(meter()).toEqual({ live: 'Tidy tracks · finished', figure: '10tracks removed' });
-    const log = document.querySelector('.site-log')?.textContent;
-    await play(5000);
-    expect(document.querySelector('.site-log')?.textContent).toBe(log);
+    expect(selected()).toBe('Tidy tracks');
+    fireEvent.click(screen.getByRole('tab', { name: 'Save space' }));
+    await play(runMs(0) + 1000);
+    expect(meter()).toEqual({ live: 'Save space · finished', figure: '12.5GB saved' });
   });
 });

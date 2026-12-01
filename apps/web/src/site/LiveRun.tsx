@@ -1,8 +1,9 @@
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useCallback, useMemo, useRef, useState } from 'react';
 import type { NodeRef } from '../editor/trace/TraceCanvas.tsx';
 import { TraceCanvas } from '../editor/trace/TraceCanvas.tsx';
 import { buildCatalog } from '../hooks/use-catalog.ts';
-import { EXAMPLES } from './examples.ts';
+import { LibrariesProvided } from '../hooks/use-libraries.ts';
+import { EXAMPLES, LIBRARIES } from './examples.ts';
 import nodes from './nodes.json';
 import { siteGraph } from './replay.ts';
 import { useCountUp, useReplay } from './use-replay.ts';
@@ -45,26 +46,30 @@ function TabDot({ through, ms }: { through: number | null; ms: number }) {
 }
 
 /**
- * The height of the tallest canvas shown so far: the canvas sizes itself to each example's graph,
- * and holding the panel at that height keeps the page below from jumping as the examples change.
- * Each example counts with the height its canvas settles at (a new canvas opens at a default
- * height before it fits its graph).
+ * The height the tallest example's graph has needed so far: every example's canvas is that tall,
+ * with its graph centred in it, so the page below does not jump as the examples change and the
+ * canvas's dot grid fills the panel. Each example counts with the greatest height its graph has
+ * needed (`onNatural`; a graph shrinks when a new file starts), not the canvas's own, which is at
+ * least the tallest already. The heights are for one page width: a new width starts them afresh,
+ * so a narrower window does not keep a wide one's height.
  */
 function useTallest(shown: string) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [heights, setHeights] = useState<Record<string, number>>({});
-  useEffect(() => {
-    const canvas = ref.current?.querySelector<HTMLElement>('.canvas');
-    if (!canvas || typeof ResizeObserver !== 'function') return;
-    const watch = new ResizeObserver(() =>
-      setHeights((h) =>
-        h[shown] === canvas.offsetHeight ? h : { ...h, [shown]: canvas.offsetHeight },
-      ),
-    );
-    watch.observe(canvas);
-    return () => watch.disconnect();
-  }, [shown]);
-  return { ref, tallest: Math.max(0, ...Object.values(heights)) };
+  const [seen, setSeen] = useState<{ width: number; heights: Record<string, number> }>({
+    width: 0,
+    heights: {},
+  });
+  const onNatural = useCallback(
+    (height: number) =>
+      setSeen((s) => {
+        const width = document.documentElement.clientWidth;
+        const heights = s.width === width ? s.heights : {};
+        if ((heights[shown] ?? 0) >= height && heights === s.heights) return s;
+        return { width, heights: { ...heights, [shown]: Math.max(heights[shown] ?? 0, height) } };
+      }),
+    [shown],
+  );
+  const heights = seen.heights;
+  return { onNatural, tallest: Math.max(0, ...Object.values(heights)) };
 }
 
 /**
@@ -161,28 +166,25 @@ export function LiveRun() {
             </div>
           </div>
         </div>
-        <div
-          ref={panel.ref}
-          className="site-panel"
-          style={panel.tallest > 0 ? { minHeight: panel.tallest } : undefined}
-          role="tabpanel"
-          id={PANEL}
-          aria-labelledby={tabId(example.id)}
-        >
-          <TraceCanvas
-            key={example.id}
-            graph={graph}
-            source={frame.source}
-            catalog={catalog}
-            selected={null}
-            onSelect={ignore}
-            expanded={NO_CHAIN}
-            onExpand={ignore}
-            subgraphs={NO_SUBGRAPHS}
-            activity={frame.activity}
-            progress={frame.progress}
-            interactive={false}
-          />
+        <div className="site-panel" role="tabpanel" id={PANEL} aria-labelledby={tabId(example.id)}>
+          <LibrariesProvided value={LIBRARIES}>
+            <TraceCanvas
+              key={example.id}
+              graph={graph}
+              source={frame.source}
+              catalog={catalog}
+              selected={null}
+              onSelect={ignore}
+              expanded={NO_CHAIN}
+              onExpand={ignore}
+              subgraphs={NO_SUBGRAPHS}
+              activity={frame.activity}
+              progress={frame.progress}
+              interactive={false}
+              fill={panel.tallest}
+              onNaturalHeight={panel.onNatural}
+            />
+          </LibrariesProvided>
         </div>
       </div>
     </section>

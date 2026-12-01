@@ -5,6 +5,7 @@
 import { execFile } from 'node:child_process';
 import { open, rm, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
+import type { ShownLibrary } from './library-input.ts';
 
 const run = promisify(execFile);
 
@@ -25,10 +26,16 @@ export interface Example {
     edges: unknown[];
     groups: unknown[];
   };
+  /** The library the site shows the example's Library input taking files from (library-input.ts). */
+  library: ShownLibrary;
   clips: Clip[];
   /** The state each clip's job must end in, in order; anything else keeps the last recording. */
   expected: string[];
 }
+
+const MEDIA: ShownLibrary = { id: 'library-media', name: 'Media' };
+const MOVIES: ShownLibrary = { id: 'library-movies', name: 'Movies' };
+const SHOWS: ShownLibrary = { id: 'library-shows', name: 'Shows' };
 
 const SECONDS = 6;
 const TESTSRC = ['-f', 'lavfi', '-i', `testsrc2=size=640x360:rate=24:duration=${SECONDS}`];
@@ -134,6 +141,7 @@ const tidyTracks: Example = {
       edge('render', 'replace', 'done'),
     ],
   },
+  library: MOVIES,
   clips: [
     {
       // A release with every dub: four languages go, the English copy goes, English becomes default.
@@ -205,6 +213,7 @@ const embedSubtitles: Example = {
     ],
     edges: [edge('input', 'embed'), edge('embed', 'render'), edge('render', 'replace', 'done')],
   },
+  library: MOVIES,
   clips: [
     {
       title: 'Plan 9 from Outer Space (1957)',
@@ -283,6 +292,7 @@ const checkForDamage = (hookUrl: string): Example => ({
     ],
     edges: [edge('input', 'check'), edge('check', 'notify', 'damaged')],
   },
+  library: SHOWS,
   clips: [
     { title: 'Flash Gordon (1954) S01E02', make: ac3Clip },
     {
@@ -301,6 +311,7 @@ const saveSpace = (graph: Example['graph']): Example => ({
   id: 'save-space',
   name: 'Save space',
   graph,
+  library: MEDIA,
   clips: [
     {
       // Oversized H.264: HEVC shrinks it well past the gate's 15 %, so the original is replaced.

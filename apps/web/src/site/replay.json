@@ -1,4 +1,18 @@
 {
+  "libraries": [
+    {
+      "id": "library-media",
+      "name": "Media"
+    },
+    {
+      "id": "library-movies",
+      "name": "Movies"
+    },
+    {
+      "id": "library-shows",
+      "name": "Shows"
+    }
+  ],
   "examples": [
     {
       "id": "save-space",
@@ -8,9 +22,11 @@
         "nodes": [
           {
             "id": "input",
-            "type": "core:input-manual",
+            "type": "core:input-library",
             "typeVersion": 1,
-            "settings": {},
+            "settings": {
+              "libraryId": "library-media"
+            },
             "position": {
               "x": 0,
               "y": 0
@@ -240,7 +256,7 @@
               "workflowPath": [],
               "phase": "pass",
               "port": "file",
-              "reason": "start: Manual input",
+              "reason": "start: Library input",
               "findings": {},
               "source": "core",
               "startedAt": "2026-11-30T16:51:31.107Z",
@@ -578,7 +594,7 @@
               "workflowPath": [],
               "phase": "pass",
               "port": "file",
-              "reason": "start: Manual input",
+              "reason": "start: Library input",
               "findings": {},
               "source": "core",
               "startedAt": "2026-11-30T16:51:34.708Z",
@@ -669,7 +685,7 @@
               "workflowPath": [],
               "phase": "pass",
               "port": "file",
-              "reason": "start: Manual input",
+              "reason": "start: Library input",
               "findings": {},
               "source": "core",
               "startedAt": "2026-11-30T16:51:35.272Z",
@@ -994,9 +1010,11 @@
         "nodes": [
           {
             "id": "input",
-            "type": "core:input-manual",
+            "type": "core:input-library",
             "typeVersion": 1,
-            "settings": {},
+            "settings": {
+              "libraryId": "library-movies"
+            },
             "position": {
               "x": 0,
               "y": 0
@@ -1163,7 +1181,7 @@
               "workflowPath": [],
               "phase": "pass",
               "port": "file",
-              "reason": "start: Manual input",
+              "reason": "start: Library input",
               "findings": {},
               "source": "core",
               "startedAt": "2026-11-30T16:51:38.879Z",
@@ -1645,7 +1663,7 @@
               "workflowPath": [],
               "phase": "pass",
               "port": "file",
-              "reason": "start: Manual input",
+              "reason": "start: Library input",
               "findings": {},
               "source": "core",
               "startedAt": "2026-11-30T16:51:41.462Z",
@@ -1996,7 +2014,7 @@
               "workflowPath": [],
               "phase": "pass",
               "port": "file",
-              "reason": "start: Manual input",
+              "reason": "start: Library input",
               "findings": {},
               "source": "core",
               "startedAt": "2026-11-30T16:51:44.064Z",
@@ -2268,9 +2286,11 @@
         "nodes": [
           {
             "id": "input",
-            "type": "core:input-manual",
+            "type": "core:input-library",
             "typeVersion": 1,
-            "settings": {},
+            "settings": {
+              "libraryId": "library-movies"
+            },
             "position": {
               "x": 0,
               "y": 0
@@ -2382,7 +2402,7 @@
               "workflowPath": [],
               "phase": "pass",
               "port": "file",
-              "reason": "start: Manual input",
+              "reason": "start: Library input",
               "findings": {},
               "source": "core",
               "startedAt": "2026-11-30T16:51:44.627Z",
@@ -2625,7 +2645,7 @@
               "workflowPath": [],
               "phase": "pass",
               "port": "file",
-              "reason": "start: Manual input",
+              "reason": "start: Library input",
               "findings": {},
               "source": "core",
               "startedAt": "2026-11-30T16:51:47.221Z",
@@ -2785,7 +2805,7 @@
               "workflowPath": [],
               "phase": "pass",
               "port": "file",
-              "reason": "start: Manual input",
+              "reason": "start: Library input",
               "findings": {},
               "source": "core",
               "startedAt": "2026-11-30T16:51:47.781Z",
@@ -3039,9 +3059,11 @@
         "nodes": [
           {
             "id": "input",
-            "type": "core:input-manual",
+            "type": "core:input-library",
             "typeVersion": 1,
-            "settings": {},
+            "settings": {
+              "libraryId": "library-shows"
+            },
             "position": {
               "x": 0,
               "y": 0
@@ -3123,7 +3145,7 @@
               "workflowPath": [],
               "phase": "pass",
               "port": "file",
-              "reason": "start: Manual input",
+              "reason": "start: Library input",
               "findings": {},
               "source": "core",
               "startedAt": "2026-11-30T16:51:50.375Z",
@@ -3197,7 +3219,7 @@
               "workflowPath": [],
               "phase": "pass",
               "port": "file",
-              "reason": "start: Manual input",
+              "reason": "start: Library input",
               "findings": {},
               "source": "core",
               "startedAt": "2026-11-30T16:51:50.921Z",
@@ -3304,7 +3326,7 @@
               "workflowPath": [],
               "phase": "pass",
               "port": "file",
-              "reason": "start: Manual input",
+              "reason": "start: Library input",
               "findings": {},
               "source": "core",
               "startedAt": "2026-11-30T16:51:52.007Z",

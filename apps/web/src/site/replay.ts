@@ -158,19 +158,18 @@ function activity(state: JobState, percent: number | null): string | undefined {
 /**
  * Every frame of one run: a still start, then each job step by step (Render and Check source
  * filling from 0 to 100 %), each ending on the finished job. The log starts empty and runs on from
- * file to file; the count starts at nothing. With `reduced`, the run is one frame: the finished
- * run, its whole log and its count (nothing moves).
+ * file to file; the count starts at nothing. Reduced motion plays the same frames: a frame is a
+ * change of state, as on the job page, and site.css draws the running node and the taken path
+ * without their loops.
  */
-export function buildFrames(data: Recorded, demos: readonly Demo[], reduced = false): Frame[] {
+export function buildFrames(data: Recorded, demos: readonly Demo[]): Frame[] {
   const frames = run(data, demos);
   const total = frames.reduce((sum, f) => sum + f.ms, 0);
   let elapsed = 0;
-  const timed = frames.map((f) => {
+  return frames.map((f) => {
     elapsed += f.ms;
     return { ...f, through: total === 0 ? 1 : elapsed / total };
   });
-  const last = timed.at(-1);
-  return reduced && last ? [{ ...last, through: 1 }] : timed;
 }
 
 function run(data: Recorded, demos: readonly Demo[]): Frame[] {
