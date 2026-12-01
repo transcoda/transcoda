@@ -20,7 +20,7 @@ import {
 } from '@transcoda/shared';
 import type { Catalog } from '../../hooks/use-catalog.ts';
 import type { TraceNodeData, TraceOverlay } from '../flow/types.ts';
-import { type SkippedBy, skippedByBranches, tookOf } from './branch-outputs.ts';
+import { runsIfOf, type SkippedBy, skippedByBranches, tookOf } from './branch-outputs.ts';
 
 export type { TraceOverlay };
 
@@ -396,6 +396,12 @@ export interface Decision {
    * that step's title and the output it took (null: none). Null otherwise.
    */
   skippedBy: SkippedBy | null;
+  /**
+   * A finish step behind a plugin finish step's outputs that has not picked yet (a dry run, or
+   * before it answers): which outputs must be taken for it to run ("Rescan library takes “Not
+   * listed”"). Absent otherwise.
+   */
+  runsIf?: string;
 }
 
 /**
@@ -424,7 +430,10 @@ export function decisions(
   const decidedEntries = new Set(decided.values());
   /** Attempts in which a gate was evaluated: only then is an off-walk finish step "not taken". */
   const evaluated = new Set([...decided.values()].map((e) => e.attempt));
-  const onWalk = new Set((steps ?? []).map((s) => `${pathKey(s.workflowPath)}#${s.nodeId}`));
+  const walkSteps = new Map(
+    (steps ?? []).map((s) => [`${pathKey(s.workflowPath)}#${s.nodeId}`, s]),
+  );
+  const onWalk = new Set(walkSteps.keys());
   const answered = superseded(trace);
   const behindWaiting = waitedSteps(steps ?? []);
   const skipped = settled
@@ -447,6 +456,8 @@ export function decisions(
     const key = `${pathKey(e.workflowPath)}#${e.nodeId}`;
     // Off the walk because a plugin's output was not taken (the walk is pruned): not a size gate.
     const skippedBy = e.phase === 'finish' ? (skipped.get(key) ?? null) : null;
+    const walkStep = e.phase === 'finish' && skippedBy === null ? walkSteps.get(key) : undefined;
+    const runsIf = walkStep ? runsIfOf(walkStep, graph, children, catalog, steps ?? []) : null;
     out.push({
       key: String(e.seq),
       attempt: e.attempt,
@@ -478,6 +489,7 @@ export function decisions(
       waited: behindWaiting.has(key),
       took: tookOf(e, node, catalog),
       skippedBy,
+      ...(runsIf === null ? {} : { runsIf }),
       within:
         e.workflowPath.length > 0
           ? runTitle(e.workflowPath, graph, children, catalog, names)

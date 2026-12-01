@@ -16,8 +16,8 @@ export interface PathStep {
   port: string | null;
   /**
    * A finish step behind a plugin finish step's outputs: the outputs that must be taken for it to
-   * run (`BranchGuard`). Absent: it runs whatever such a step picks. Engine-only: the API's walk
-   * steps leave it out.
+   * run (`BranchGuard`). Absent: it runs whatever such a step picks. The API's walk steps carry
+   * it too, for the job page.
    */
   when?: BranchGuard | undefined;
 }

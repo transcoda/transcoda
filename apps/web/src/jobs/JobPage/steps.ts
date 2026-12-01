@@ -26,7 +26,7 @@ import {
 import type { Decision } from '../../editor/trace/trace-overlay.ts';
 import { fmtKbps } from '../../lib/rate.ts';
 import { languageNameOf } from '../plan-text.ts';
-import { approvalSentence, coreFinishSentence } from './finish-step-words.ts';
+import { approvalSentence, coreFinishSentence, runsIfSentence } from './finish-step-words.ts';
 import { gateSentence } from './quality-gate-step.ts';
 import { withoutTitle, withoutVerdict } from './reason-text.ts';
 import { embedSubtitles, extractSubtitles, listAnd, sidecarsOnlyWrite } from './subtitle-steps.ts';
@@ -794,7 +794,7 @@ function step(d: Decision, ctx: StepContext, around: Around): Step {
     }
     // Only subtitle files to write: nothing is verified before the write steps.
     const side = ctx.sidecarsOnly === true && d.type !== null && WRITES.has(d.type);
-    const sentence = finishStep(d, ctx, past, around.problems);
+    const sentence = runsIfSentence(d, finishStep(d, ctx, past, around.problems));
     return { ...base, badge: side ? null : 'finish', quiet: false, sentence };
   }
   if (d.reason === 'no-op') {

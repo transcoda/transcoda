@@ -1,5 +1,6 @@
 import {
   ACTIVE_JOB_STATES,
+  type BranchGuard,
   type FailureCode,
   FINAL_JOB_STATES,
   type JobState,
@@ -48,6 +49,8 @@ export interface WalkStep {
   workflowPath: string[];
   nodeId: string;
   port: string | null;
+  /** Behind a plugin finish step's outputs: the outputs it needs (`PathStep.when`). */
+  when?: BranchGuard | undefined;
 }
 
 export interface JobRow {
