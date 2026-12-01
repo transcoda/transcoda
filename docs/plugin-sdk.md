@@ -1,6 +1,6 @@
 # Writing a Transcoda plugin
 
-For plugin authors. The SDK is `@transcoda/sdk` (version `1.8.0`; the surface is frozen for 1.x and the full reference is [`packages/sdk/README.md`](../packages/sdk/README.md)). To start a plugin, `npx @transcoda/sdk create <name>` (see [Starting a plugin](#starting-a-plugin-create-sdk-18)); to try it in Transcoda as you build it, [Developer mode](#developer-mode). A plugin is one self-contained JavaScript file, built from TypeScript, that Transcoda installs into `/config/plugins` and runs in its own sandboxed process. Official plugins live in the separate `transcoda-plugins` repository; its `plugins/example` is the smallest working one. Install the SDK from npm with `npm install --save-dev @transcoda/sdk zod` (plugins bundle it, so it is a dev dependency).
+For plugin authors. The SDK is `@transcoda/sdk` (version `1.10.0`; the surface is frozen for 1.x and the full reference is [`packages/sdk/README.md`](../packages/sdk/README.md)). To start a plugin, `npx @transcoda/sdk create <name>` (see [Starting a plugin](#starting-a-plugin-create-sdk-18)); to try it in Transcoda as you build it, [Developer mode](#developer-mode). A plugin is one self-contained JavaScript file, built from TypeScript (or, for a simple REST integration, a [declarative](#declarative-plugins-sdk-110) JSON document), that Transcoda installs into `/config/plugins` and runs in its own sandboxed process. Official plugins live in the separate `transcoda-plugins` repository; its `plugins/example` is the smallest working one. Install the SDK from npm with `npm install --save-dev @transcoda/sdk zod` (plugins bundle it, so it is a dev dependency).
 
 ## What a plugin is
 
@@ -263,11 +263,92 @@ writes a new plugin project into `./tidy-names` (or `--dir <folder>`; the folder
 
 Each project has `src/` with a test beside every node (`@transcoda/sdk/testing`), a `tsdown.config.ts` that builds one self-contained `dist/<name>-<version>.js`, a `tsconfig.json`, `npm run dev` (rebuild on every save), a `README.md`, an `AGENTS.md` with this guide's rules for coding agents, and `.github/workflows/release.yml`: on a `v<version>` tag it checks the tag against `package.json`, type-checks, tests, builds and attaches the bundle and its `.sha256` to a GitHub release. The tool versions are the ones this SDK is built with.
 
+## Declarative plugins (SDK 1.10)
+
+Most integrations are "call this endpoint with these settings": rescan a library, post a notice, call a webhook. Such a plugin can be a **manifest instead of code**: one JSON document that names the settings, a test request for **Check connection**, and each finish step's request and how its answer is read. Transcoda's host runs it with a generic runner built into the SDK, so the plugin runs no code of its own, and what it sends where can be read in the document. The worked example is [`examples/plugins/larchlight.plugin.json`](../examples/plugins/larchlight.plugin.json) (Larchlight is an invented library manager).
+
+```json
+{
+  "transcoda": "declarative/1",
+  "name": "larchlight",
+  "version": "1.0.0",
+  "sdk": "^1.10",
+  "integration": {
+    "title": "Larchlight",
+    "settings": {
+      "url": { "type": "url", "description": "Larchlight URL, for example http://larchlight:7070" },
+      "apiKey": { "type": "secret", "description": "API key" }
+    },
+    "test": {
+      "request": { "method": "GET", "url": "{settings.url}/api/v1/system/status", "headers": { "X-Api-Key": "{settings.apiKey}" } },
+      "message": "Connected to Larchlight {response.version}",
+      "version": "version"
+    }
+  },
+  "nodes": [
+    {
+      "id": "rescan", "title": "Rescan in Larchlight", "description": "Asks Larchlight to rescan the folder.",
+      "icon": "refresh", "phase": "library-manager",
+      "request": {
+        "method": "POST", "url": "{settings.url}/api/v1/rescan",
+        "headers": { "X-Api-Key": "{settings.apiKey}" },
+        "json": { "folder": "{file.remoteFolder}", "file": "{file.name}" }
+      },
+      "message": "Larchlight rescanned {file.name}",
+      "outputs": [{ "id": "listed", "label": "Listed" }, { "id": "missing", "label": "Not listed" }],
+      "output": { "field": "matched", "cases": { "true": "listed" }, "otherwise": "missing" }
+    }
+  ]
+}
+```
+
+**The document.** `transcoda` is `"declarative/1"`. `name`, `version` and `sdk` are those of any plugin (declarative plugins need a core with SDK 1.10 or later, so `sdk` is `"^1.10"`); `icon` is optional, as for code plugins. Every object is strict: a key the format does not know is an error, so a typo never passes silently.
+
+- **`integration`**: `title`, an optional `id` (default: the plugin's name), `settings`, `test` and an optional `discovery` (as in [Finding the service on the network](#finding-the-service-on-the-network-sdk-17)). A setting is `{ "type", "description", "optional"?, "advanced"?, "default"? }`; `description` is what `.describe()` is to a code plugin (the label, then a hint after the first comma). Types: `string` (`maxLength`), `number` (`min`, `max`, `integer`), `boolean`, `enum` (`values`), `url`, `secret` and `pathMappings`. Secrets are stored encrypted, shown and handled exactly like a code plugin's `secret()` fields (see [Secrets and `fetch`](#secrets-and-fetch)).
+- **`nodes`**: finish steps (at most 32). Each has an `id` (the node type is `<name>:<id>`), `version` (default 1), `title`, `description`, `icon`, `phase` (`library-manager`, `media-server` or `notify`), `required` (default false: a failure is a warning; true: a problem), its own `settings` (`string`, `number`, `boolean` and `enum` only: secrets, urls and mappings belong to the integration), `migrations`, `request`, an optional `message`, and optional `outputs` with `output`.
+- **`request`**: `method` (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`), `url`, `query` (name to template), `headers` (name to template), `auth` (`{ "bearer" }`, `{ "basic": { "username", "password" } }`, `{ "header": { "name", "value" } }` or `{ "query": { "name", "value" } }`, applied by the server like a code plugin's `auth`), a body as `json` (any JSON) or `text`, `timeoutMs` (1 to 60 s) and `success` (the statuses that count as success; default any 2xx).
+
+**Templates are placeholders only.** A placeholder is `{scope.name}`, and nothing else may stand between braces: no operators, filters, defaults, calls or nesting, and a `{` or `}` that is not part of a placeholder makes the document invalid. There is no expression language and there never will be; anything conditional or stateful stays a code plugin. Scopes:
+
+| Placeholder | Value |
+| --- | --- |
+| `{settings.<field>}` | an integration setting |
+| `{node.<field>}` | one of this step's own settings |
+| `{file.path}`, `{file.name}`, `{file.folder}` | the file after the write, its name and its folder |
+| `{file.remotePath}`, `{file.remoteFolder}` | the same through the integration's path mappings, as the service sees it |
+| `{file.originalPath}`, `{file.beforeBytes}`, `{file.afterBytes}` | the original path and the sizes |
+| `{job.id}`, `{job.url}`, `{job.workflow}`, `{job.outcome}`, `{job.problems}` | the job (`url` is empty without `TRANSCODA_PUBLIC_URL`; `problems` is a list) |
+| `{response.<field>}` | in a `message` only: a field of the JSON answer, as a dotted path (`data.items.0.title`) |
+
+The test request may name only `{settings.…}`, and its `message` `{response.…}` too. A placeholder that names a setting the document does not declare is an error when the plugin loads.
+
+**Values are always data.** Each value is put in once and never read as a template again, so a file called `{settings.apiKey}.mkv` is sent as exactly that name. Where it goes decides the encoding:
+
+- `url` must start with a `url` integration setting (`{settings.url}`), followed by `/` or `?`. That setting is put in as the address it is (without trailing slashes); every later placeholder is percent-encoded as one piece (`/`, `?`, `#` and `&` included), so a file name can never add a path segment or a query. A value that would make a `.` or `..` segment fails the step before anything is sent.
+- `query` values are form-encoded; a parameter whose value is empty is left out.
+- `json`: object keys are literal. A string that is exactly one placeholder takes the value with its type (`"{file.afterBytes}"` is a number, `"{job.problems}"` a list, a missing value `null`); any other string is text. The body is serialized as JSON, so a value can never end a string or add a field.
+- `text` is sent as it is rendered, with `content-type: text/plain; charset=utf-8` unless a header sets one.
+- A header whose value is empty is left out; one whose value would hold a line break fails the step. An `auth` that names a value that is not set (an optional secret left empty) is left out.
+
+**Secrets** (`{settings.<secret field>}`) may stand in `auth`, header values, query values and the body, and nowhere else: a document that puts one in the url or a message does not load. They reach the request the way a code plugin's do, as tokens the server's fetch proxy replaces after its origin check, and they are never logged.
+
+**The network.** The plugin may connect only to the url settings its requests start with: those are its `allowedOrigins`, and so its `network` list, shown before install. There are no fixed origins in a declarative plugin: every host comes from the settings.
+
+**The answer.** The answer is read only when a `message` names `{response.…}` or the step has `output` (otherwise nothing of it is kept). A JSON answer is read as JSON; anything else counts as an answer without fields. A status outside `success` fails the step with `<title> answered HTTP <status>`, retryable for 5xx and 429; a request that cannot be sent (refused, timed out, unreachable) fails with its reason and is retryable. Check connection reports 401 and 403 as unauthorized and a failed request as unreachable; `test.version` names the field that holds the service's version.
+
+**Outputs.** A step with `outputs` (2 to 8, each `{ "id", "label" }`) needs `output`: `field` is a dotted path into the answer, `cases` maps the field's value as text (`"true"`, `"done"`, `"3"`) to an output id, and `otherwise` (default: the first output) is taken when no case matches or the field is missing. A failed request takes no output, as for a code plugin's `ok: false`. See [Finish steps with outputs](#finish-steps-with-outputs-sdk-16).
+
+**Versions and migrations.** A step's `version` and `migrations` work as in [Node versions and migrations](#node-versions-and-migrations): each step is `{ "from", "to", "risk", "note" }` plus data operations applied in this order: `rename` (`{ "old": "new" }`), `remove` (a list of keys) and `set` (`{ "key": value }`).
+
+**Distribution and trust are unchanged.** A declarative plugin is released, signed, listed in a catalog, checksummed, blocklisted, attested and installed exactly like a bundle: the document is the bundle (its catalog entry's `url` points at the `.json`; Transcoda stores it under the bundle's usual name). The manifest beside it is `pluginManifest(declarativePlugin(document))`. It runs in its own sandboxed host with the same limits; the host recognizes it because its first character that is not white space is `{`, reads it as data and never imports it. It sends secrets to hosts, so trust in its source still matters.
+
+**Testing.** `declarativePlugin(document)` from `@transcoda/sdk` returns the plugin the host would run (or throws a `TypeError` naming what is wrong), so the [testing helpers](#testing-helpers-transcodasdktesting) work on it: `runTest(plugin.integration, fakePluginContext(…))`, `runFinishRun(plugin.nodes[0], ctx, settings)`. In [developer mode](#developer-mode) a `*.plugin.json` in the folder loads and reloads like a bundle.
+
 ## Developer mode
 
 Developer mode runs the bundles you build without a catalog, a checksum or a signature, and reloads one when it changes:
 
-1. Start Transcoda with `TRANSCODA_PLUGIN_DEV_DIR` set to an absolute folder. Transcoda loads every `*.js` in it, and every `*/dist/*.js` one folder down, so the folder can hold bundles or plugin projects (a `create` project builds into `dist/`). In Docker, mount the folder read-only and set the variable to its path inside the container.
+1. Start Transcoda with `TRANSCODA_PLUGIN_DEV_DIR` set to an absolute folder. Transcoda loads every `*.js` and `*.plugin.json` in it, and one folder down every `*/dist/*.js` and `*/*.plugin.json`, so the folder can hold bundles, [declarative plugins](#declarative-plugins-sdk-110) or plugin projects (a `create` project builds into `dist/`). In Docker, mount the folder read-only and set the variable to its path inside the container.
 2. Turn on **Developer mode** in Settings → Plugins. It is **off by default** and is changed only there, in a signed-in browser session: the API refuses every API token for a settings change, and no MCP tool reaches it. Without the variable the switch cannot be turned on.
 3. Run `npm run dev`. Transcoda looks at the folder every second; a bundle that changed and has stayed the same for one look is started again (its settings and its enabled or disabled state are kept), a new one is loaded, a deleted one is unloaded.
 

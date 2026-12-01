@@ -56,20 +56,33 @@ interface Seen {
   conflict: string | null;
 }
 
-/** The bundles of the folder: `*.js` in it and `*\/dist/*.js` one folder down, sorted. */
+/** A declarative plugin's document (plugin-sdk.md, "Declarative plugins"). */
+const DECLARATIVE_SUFFIX = '.plugin.json';
+
+function isBundle(name: string, js: boolean): boolean {
+  if (name.startsWith('.')) return false;
+  return (js && name.endsWith('.js')) || name.endsWith(DECLARATIVE_SUFFIX);
+}
+
+/**
+ * The bundles of the folder, sorted: `*.js` and `*.plugin.json` in it, and one folder down
+ * `*\/dist/*.js` and `*\/*.plugin.json`.
+ */
 async function bundleFiles(dir: string): Promise<string[]> {
   const out: string[] = [];
   const entries = await readdir(dir, { withFileTypes: true });
   for (const e of entries) {
     if (e.name.startsWith('.')) continue;
-    if (e.isFile() && e.name.endsWith('.js')) out.push(e.name);
+    if (e.isFile() && isBundle(e.name, true)) out.push(e.name);
     if (!e.isDirectory() || e.name === 'node_modules') continue;
+    const own = await readdir(join(dir, e.name), { withFileTypes: true }).catch(() => []);
+    for (const f of own) {
+      if (f.isFile() && isBundle(f.name, false)) out.push(join(e.name, f.name));
+    }
     const dist = join(dir, e.name, 'dist');
     const inner = await readdir(dist, { withFileTypes: true }).catch(() => []);
     for (const f of inner) {
-      if (f.isFile() && f.name.endsWith('.js') && !f.name.startsWith('.')) {
-        out.push(join(e.name, 'dist', f.name));
-      }
+      if (f.isFile() && isBundle(f.name, true)) out.push(join(e.name, 'dist', f.name));
     }
   }
   return out.sort();

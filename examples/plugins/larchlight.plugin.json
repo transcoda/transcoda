@@ -1,0 +1,89 @@
+{
+  "transcoda": "declarative/1",
+  "name": "larchlight",
+  "version": "1.0.0",
+  "sdk": "^1.10",
+  "integration": {
+    "title": "Larchlight",
+    "settings": {
+      "url": { "type": "url", "description": "Larchlight URL, for example http://larchlight:7070" },
+      "apiKey": {
+        "type": "secret",
+        "description": "API key, under Settings, General in Larchlight"
+      },
+      "mappings": {
+        "type": "pathMappings",
+        "description": "Path mappings, when Larchlight sees the library under other paths"
+      }
+    },
+    "test": {
+      "request": {
+        "method": "GET",
+        "url": "{settings.url}/api/v1/system/status",
+        "headers": { "X-Api-Key": "{settings.apiKey}" }
+      },
+      "message": "Connected to Larchlight {response.version}",
+      "version": "version"
+    }
+  },
+  "nodes": [
+    {
+      "id": "rescan",
+      "title": "Rescan in Larchlight",
+      "description": "Asks Larchlight to rescan the new file's folder, and goes on by whether it lists the file.",
+      "icon": "refresh",
+      "phase": "library-manager",
+      "request": {
+        "method": "POST",
+        "url": "{settings.url}/api/v1/rescan",
+        "headers": { "X-Api-Key": "{settings.apiKey}" },
+        "json": { "folder": "{file.remoteFolder}", "file": "{file.name}" }
+      },
+      "message": "Larchlight rescanned {file.name}: {response.title}",
+      "outputs": [
+        { "id": "listed", "label": "Listed" },
+        { "id": "missing", "label": "Not listed" }
+      ],
+      "output": { "field": "matched", "cases": { "true": "listed" }, "otherwise": "missing" }
+    },
+    {
+      "id": "notice",
+      "version": 2,
+      "title": "Larchlight notice",
+      "description": "Posts a notice to Larchlight's activity feed when a job is done.",
+      "icon": "bell",
+      "phase": "notify",
+      "settings": {
+        "priority": {
+          "type": "enum",
+          "values": ["low", "normal", "high"],
+          "default": "normal",
+          "description": "Priority"
+        }
+      },
+      "migrations": [
+        {
+          "from": 1,
+          "to": 2,
+          "risk": "safe",
+          "note": "The level setting is now called priority.",
+          "rename": { "level": "priority" }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{settings.url}/api/v1/notices",
+        "auth": { "header": { "name": "X-Api-Key", "value": "{settings.apiKey}" } },
+        "json": {
+          "priority": "{node.priority}",
+          "text": "{file.name} is done ({job.outcome}) in {job.workflow}",
+          "bytes": { "before": "{file.beforeBytes}", "after": "{file.afterBytes}" },
+          "problems": "{job.problems}",
+          "link": "{job.url}"
+        },
+        "success": [200, 201, 204]
+      },
+      "message": "Notice posted"
+    }
+  ]
+}

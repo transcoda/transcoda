@@ -2,11 +2,14 @@
 // model (no fs, child_process, worker, addon, wasi or inspector). argv: [bundlePath]; env: PATH and
 // NODE_ENV only. Every message the host sends is redacted of the integration's secrets first.
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   type AnyNodeDefinition,
   createCache,
+  declarativePlugin,
   integrationMetadata,
+  isDeclarativeText,
   type LogLevel,
   nodeMetadata,
   type PluginCache,
@@ -267,18 +270,38 @@ function hardenGlobals(): void {
   // TypeError and add nothing.
 }
 
+/**
+ * A declarative plugin (a JSON document, plugin-sdk.md "Declarative plugins") is read as data and
+ * run by the SDK's generic runner: the file is never imported, so none of it runs as code. Null
+ * for a JavaScript bundle. The same grants, drop, sandbox and fetch proxy apply either way.
+ */
+function loadDeclarative(): TranscodaPlugin | null {
+  const source = readFileSync(bundlePath, 'utf8');
+  if (!isDeclarativeText(source)) return null;
+  return declarativePlugin(JSON.parse(source));
+}
+
 async function init(msg: Extract<ServerMessage, { type: 'init' }>): Promise<void> {
   limits = msg.limits;
   // Before the plugin's own top-level code runs, so it cannot capture the real fetch.
   hardenGlobals();
-  let mod: { default?: unknown };
+  let loaded: TranscodaPlugin | null;
   try {
-    mod = (await import(pathToFileURL(bundlePath).href)) as { default?: unknown };
+    loaded = loadDeclarative();
   } catch (e) {
-    return fatal(`could not load the plugin bundle: ${text(e)}`);
+    return fatal(`could not load the declarative plugin: ${text(e)}`);
   }
-  if (!looksLikePlugin(mod.default)) return fatal('bundle has no plugin default export');
-  plugin = mod.default;
+  if (loaded === null) {
+    let mod: { default?: unknown };
+    try {
+      mod = (await import(pathToFileURL(bundlePath).href)) as { default?: unknown };
+    } catch (e) {
+      return fatal(`could not load the plugin bundle: ${text(e)}`);
+    }
+    if (!looksLikePlugin(mod.default)) return fatal('bundle has no plugin default export');
+    loaded = mod.default;
+  }
+  plugin = loaded;
   try {
     dropGrants();
   } catch (e) {

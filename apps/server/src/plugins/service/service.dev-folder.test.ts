@@ -59,6 +59,25 @@ describe('plugin developer mode', () => {
     expect(t.deps.nodes.get('example:note')).toBeUndefined();
   });
 
+  it('loads a declarative plugin document, in the folder or one folder down', async () => {
+    const example = new URL(
+      '../../../../../examples/plugins/larchlight.plugin.json',
+      import.meta.url,
+    );
+    await mkdir(join(dir, 'larchlight'));
+    await copyFile(example, join(dir, 'larchlight', 'larchlight.plugin.json'));
+    // Other JSON in the folder is not a plugin.
+    await writeFile(join(dir, 'larchlight', 'package.json'), '{}');
+    const t = setup({ devDir: dir });
+    switchOn(t);
+    await t.deps.plugins.start();
+    t.deps.plugins.applyDevMode(true);
+    await vi.waitFor(() => expect(t.deps.plugins.get('larchlight')?.state).toBe('running'));
+    expect(t.deps.plugins.get('larchlight')).toMatchObject({ development: true });
+    expect(t.deps.nodes.get('larchlight:rescan')?.unavailable?.()).toBeNull();
+    expect(t.deps.plugins.listing().development.refused).toEqual([]);
+  });
+
   it('the switch without TRANSCODA_PLUGIN_DEV_DIR does nothing', async () => {
     const t = setup();
     switchOn(t);
