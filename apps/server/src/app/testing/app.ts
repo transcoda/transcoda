@@ -97,6 +97,7 @@ export interface TestAppOptions {
     devPlugins?: string[];
     identityOf?: PluginServiceDeps['identityOf'];
     fetchAddresses?: PluginServiceDeps['fetchAddresses'];
+    devPollMs?: number;
     /** Auto-discover's network (default: none at all, so a test never probes the real network). */
     discovery?: DiscoveryDeps;
   };
@@ -163,6 +164,7 @@ export function createTestApp(opts: TestAppOptions = {}): TestApp {
     ...(opts.libraryRoots ? { libraryRoots: opts.libraryRoots } : {}),
     ...(opts.plugins?.identityOf ? { identityOf: opts.plugins.identityOf } : {}),
     ...(opts.plugins?.fetchAddresses ? { fetchAddresses: opts.plugins.fetchAddresses } : {}),
+    ...(opts.plugins?.devPollMs ? { devPollMs: opts.plugins.devPollMs } : {}),
     discoveryDeps: opts.plugins?.discovery ?? NO_NETWORK,
     ...(opts.thirdPartyFile !== undefined ? { thirdPartyFile: opts.thirdPartyFile } : {}),
   });

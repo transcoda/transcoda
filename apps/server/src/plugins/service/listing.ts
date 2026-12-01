@@ -38,6 +38,7 @@ export function summaryOf(
     nodes: rec.nodes.map((n) => n.type),
     hasIntegration: rec.integration !== null,
     updateAvailable: parts.updateOf(rec.name),
+    development: rec.dev,
     catalogUrl: rec.catalogUrl,
     installedAt: rec.installedAt,
     updatedAt: rec.updatedAt,
@@ -84,6 +85,7 @@ export function detailOf(rec: Installed, parts: RowParts): PluginDetail {
       attestation: known?.attestation ?? null,
       coreTested: known?.coreTested ?? [],
       signedBy: rec.signedBy,
+      attestedBy: rec.attestedBy ?? null,
     },
   };
 }

@@ -79,6 +79,20 @@ describe('PluginsPage installed plugins', () => {
     expect(within(r).queryByRole('button', { name: /^Update/ })).toBeNull();
   });
 
+  it('a development plugin is marked Development, and bundles that did not load are listed with the reason', async () => {
+    mocks.plugins.list.mockResolvedValue(
+      listOf([plugin({ development: true, catalogUrl: null })], [], {
+        on: true,
+        refused: [{ file: 'tidy-names.js', reason: 'sdk ^2 is not supported by this server' }],
+      }),
+    );
+    await open();
+    expect(within(row()).getByText('Development')).toBeTruthy();
+    expect(screen.getByText('A development bundle was not loaded:')).toBeTruthy();
+    expect(screen.getByText('tidy-names.js')).toBeTruthy();
+    expect(screen.getByText(/sdk \^2 is not supported by this server/)).toBeTruthy();
+  });
+
   it('a row lists the hosts the installed build connects to, as the install dialog does', async () => {
     mocks.plugins.list.mockResolvedValue(
       listOf([

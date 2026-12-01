@@ -212,8 +212,11 @@ export function setup(
       identityOf?: PluginServiceDeps['identityOf'];
       fetchAddresses?: PluginServiceDeps['fetchAddresses'];
       discovery?: DiscoveryDeps;
+      devPollMs?: number;
     };
     isolation?: PluginIsolation | null;
+    /** TRANSCODA_PLUGIN_DEV_DIR (plugin developer mode still needs its setting). */
+    devDir?: string;
     /** Keys the official catalog is verified with (default: unsigned). */
     catalogKeys?: SigningKey[] | null;
     /** Overrides the blocklist url (default: this app's own local file, empty, in `blocklistFile`). */
@@ -246,6 +249,7 @@ export function setup(
       pluginBlocklistUrl: over.blocklistUrl ?? pathToFileURL(blocklistFile).href,
       ...(over.isolation !== undefined ? { pluginIsolation: over.isolation } : {}),
       ...(over.pluginsDir ? { pluginsDir: over.pluginsDir } : {}),
+      ...(over.devDir ? { pluginDevDir: over.devDir } : {}),
     },
   });
   const events: Record<string, unknown>[] = [];

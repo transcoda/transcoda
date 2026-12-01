@@ -420,3 +420,19 @@ a.nav-item.is-active {
     border-left: 0;
   }
 }
+
+/* Plugin developer mode is on: a strip at the top of every page, never dismissed. */
+.dev-mode-banner {
+  flex-wrap: wrap;
+  margin: var(--sp-3) var(--sp-4) 0;
+}
+
+.dev-mode-banner > span {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.dev-mode-banner-link {
+  color: inherit;
+  font-weight: 600;
+}

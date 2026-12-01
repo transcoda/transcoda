@@ -63,6 +63,7 @@ export interface AppDepsInput {
   libraryRoots?: () => string[];
   /** Plugin host identity reader for the isolation check (tests; default `/proc`). */
   identityOf?: PluginServiceDeps['identityOf'];
+  devPollMs?: PluginServiceDeps['devPollMs'];
   /** Fetch-proxy resolver and address classifier (tests; default: the system resolver, real ranges). */
   fetchAddresses?: PluginServiceDeps['fetchAddresses'];
   /** Auto-discover's network access (tests; default the server's interfaces, DNS, HTTP and UDP). */
@@ -141,6 +142,7 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
     log: input.log,
     libraryRoots: input.libraryRoots ?? (() => listLibraries(db).map((l) => l.path)),
     ...(input.identityOf ? { identityOf: input.identityOf } : {}),
+    ...(input.devPollMs ? { devPollMs: input.devPollMs } : {}),
     ...(input.fetchAddresses ? { fetchAddresses: input.fetchAddresses } : {}),
   });
   restartGate.attachTarget(plugins.restartTarget());

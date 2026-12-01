@@ -23,6 +23,7 @@ import {
   CatalogDetails,
 } from './CatalogDetails.tsx';
 import { CatalogGroups, catalogCards, latestVersion, matchesQuery } from './CatalogSection.tsx';
+import { DevFolderNotice } from './DevFolderNotice.tsx';
 import { pluginFailure } from './errors.ts';
 import { type Entry, InstallDialog, type Target } from './InstallDialog.tsx';
 import { PluginRow } from './PluginRow.tsx';
@@ -470,6 +471,7 @@ export function PluginsPage() {
           </div>
         ))}
       <BlocklistNotice blocklist={blocklist} checking={state.checking} onRetry={retry} />
+      <DevFolderNotice refused={state.development?.refused ?? []} />
 
       {needed && missing ? (
         <NeedCard missing={missing} catalogs={catalogs} onInstall={install} />

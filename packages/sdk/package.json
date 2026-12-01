@@ -1,6 +1,6 @@
 {
   "name": "@transcoda/sdk",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Write plugins for Transcoda: nodes, integrations and triggers that run in a sandboxed process.",
   "license": "GPL-3.0-only",
   "type": "module",
@@ -20,6 +20,9 @@
   "engines": {
     "node": ">=26"
   },
+  "bin": {
+    "transcoda-plugin": "./src/cli.ts"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts"
@@ -31,6 +34,9 @@
   "publishConfig": {
     "access": "public",
     "provenance": true,
+    "bin": {
+      "transcoda-plugin": "./build/cli.js"
+    },
     "exports": {
       ".": {
         "types": "./build/index.d.ts",

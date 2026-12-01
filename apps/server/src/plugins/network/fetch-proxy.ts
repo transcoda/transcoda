@@ -20,6 +20,7 @@ import {
   classifyAddress,
   isPrivateHost,
 } from './address-policy.ts';
+import { FetchBudget, FetchBudgetError } from './fetch-budget.ts';
 
 export interface ResolvedAddress {
   address: string;
@@ -44,6 +45,8 @@ export interface FetchProxyDeps {
   resolve?: (hostname: string) => Promise<ResolvedAddress[]>;
   /** Address classification; tests stand a loopback server in for a LAN or public one. */
   classify?: (address: string) => AddressKind;
+  /** The server-wide budget for buffered response bytes, shared by every plugin's proxy (fetch-budget.ts). */
+  budget?: FetchBudget;
 }
 
 const defaultResolve = (hostname: string): Promise<ResolvedAddress[]> =>
@@ -271,6 +274,8 @@ interface RawResponse {
   status: number;
   headers: Record<string, string>;
   body: Buffer;
+  /** Bytes this response holds in the budget; given back once it has been used or dropped. */
+  held: number;
 }
 
 export class FetchProxy {
@@ -282,6 +287,7 @@ export class FetchProxy {
   private refilledAt: number;
   private readonly now: () => number;
   private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+  private readonly budget: FetchBudget;
 
   constructor(
     private readonly pluginName: string,
@@ -289,6 +295,7 @@ export class FetchProxy {
   ) {
     this.now = deps.now ?? Date.now;
     this.sleep = deps.sleep ?? defaultSleep;
+    this.budget = deps.budget ?? new FetchBudget(Number.POSITIVE_INFINITY);
     this.tokens = deps.limits.fetchPerSecond;
     this.refilledAt = this.now();
   }
@@ -455,17 +462,23 @@ export class FetchProxy {
     signal: AbortSignal,
   ): Promise<FetchResult> {
     let raw = await this.attempt(input, policy, signal);
-    if (raw.status === 429) {
-      const wait = retryAfterMs(raw.headers['retry-after'], this.now());
-      if (wait !== null) {
-        // The concurrency slot is free while we wait.
-        await Promise.race([this.sleep(wait, signal), untilAborted(signal)]);
-        raw = await this.attempt(input, policy, signal);
+    try {
+      if (raw.status === 429) {
+        const wait = retryAfterMs(raw.headers['retry-after'], this.now());
+        if (wait !== null) {
+          this.budget.release(raw.held);
+          raw.held = 0;
+          // The concurrency slot is free while we wait.
+          await Promise.race([this.sleep(wait, signal), untilAborted(signal)]);
+          raw = await this.attempt(input, policy, signal);
+        }
+        if (raw.status === 429)
+          return fail('rate-limited', 'the service answered 429 Too Many Requests');
       }
-      if (raw.status === 429)
-        return fail('rate-limited', 'the service answered 429 Too Many Requests');
+      return this.finish(raw, input.accept);
+    } finally {
+      this.budget.release(raw.held);
     }
-    return this.finish(raw, input.accept);
   }
 
   private finish(raw: RawResponse, accept: FetchInput['accept']): FetchResult {
@@ -503,6 +516,8 @@ export class FetchProxy {
       if (!REDIRECT_STATUSES.has(raw.status)) return raw;
       const location = raw.headers.location;
       if (!location) return raw;
+      // A redirect's body is dropped.
+      this.budget.release(raw.held);
       if (hop >= MAX_REDIRECTS) throw new Failure(fail('refused', 'too many redirects'));
       let next: URL;
       try {
@@ -629,6 +644,7 @@ export class FetchProxy {
       : (this.deps.requestHttp ?? httpRequest);
     const cap = this.deps.limits.fetchBodyBytes;
     const drainOnly = input.accept === 'none';
+    const budget = this.budget;
 
     return new Promise<RawResponse>((resolve, reject) => {
       if (signal.aborted) {
@@ -637,6 +653,8 @@ export class FetchProxy {
       }
       let settled = false;
       let req: ReturnType<typeof send> | undefined;
+      // Budget bytes this response holds; handed to the RawResponse on success, given back otherwise.
+      let held = 0;
       const onAbort = () => {
         req?.destroy();
         done(() => reject(new Aborted()));
@@ -646,6 +664,40 @@ export class FetchProxy {
         settled = true;
         signal.removeEventListener('abort', onAbort);
         fn();
+        // Every way out but a complete response gives the bytes back here.
+        budget.release(held);
+        held = 0;
+      };
+      const failWith = (err: unknown) => {
+        req?.destroy();
+        done(() =>
+          reject(
+            err instanceof FetchBudgetError
+              ? new Failure(fail('failed', err.message))
+              : err instanceof Aborted
+                ? err
+                : new Failure(fail('failed', 'response interrupted')),
+          ),
+        );
+      };
+      /** Takes `bytes` more from the budget; the response is paused meanwhile. */
+      const take = (bytes: number, res: IncomingMessage): Promise<void> | null => {
+        if (bytes <= 0) return null;
+        const pending = budget.acquire(bytes, held, signal, () => new Aborted());
+        res.pause();
+        return pending.then(
+          () => {
+            if (settled) budget.release(bytes);
+            else {
+              held += bytes;
+              res.resume();
+            }
+          },
+          (err: unknown) => {
+            failWith(err);
+            throw err;
+          },
+        );
       };
       signal.addEventListener('abort', onAbort, { once: true });
       try {
@@ -665,7 +717,10 @@ export class FetchProxy {
               done(() => reject(new Failure(fail('failed', 'response larger than 16 MB'))));
               return;
             }
-            if (!drainOnly) chunks.push(chunk);
+            if (drainOnly) return;
+            chunks.push(chunk);
+            // A body without a declared length takes its bytes as they arrive.
+            take(size - held, res)?.catch(() => {});
           });
           res.on('end', () => {
             const headers: Record<string, string> = {};
@@ -673,13 +728,24 @@ export class FetchProxy {
               if (value !== undefined)
                 headers[name.toLowerCase()] = Array.isArray(value) ? value.join(', ') : value;
             }
-            done(() =>
-              resolve({ status: res.statusCode ?? 0, headers, body: Buffer.concat(chunks) }),
-            );
+            // A declared length that was more than arrived gives the rest back.
+            const body = Buffer.concat(chunks);
+            if (held > body.length) {
+              budget.release(held - body.length);
+              held = body.length;
+            }
+            done(() => {
+              resolve({ status: res.statusCode ?? 0, headers, body, held });
+              held = 0;
+            });
           });
           res.on('error', () =>
             done(() => reject(new Failure(fail('failed', 'response interrupted')))),
           );
+          // A declared length is taken whole before the body is read.
+          if (!drainOnly && Number.isFinite(declared) && declared > 0) {
+            take(declared, res)?.catch(() => {});
+          }
         });
       } catch {
         done(() => reject(new Failure(fail('failed', 'request failed'))));
@@ -693,4 +759,21 @@ export class FetchProxy {
       req.end(payload);
     });
   }
+}
+
+/**
+ * Makes each plugin's proxy. Every proxy one factory makes shares one budget for buffered response
+ * bytes, so `PluginService` (one per server) gets the server-wide budget (fetch-budget.ts).
+ */
+export function fetchProxies(
+  limits: FetchProxyDeps['limits'],
+  budgetBytes: number | undefined,
+  addresses: Pick<FetchProxyDeps, 'resolve' | 'classify'> = {},
+): (name: string, policy: FetchPolicy) => FetchProxy {
+  const budget = new FetchBudget(budgetBytes);
+  return (name, policy) => {
+    const proxy = new FetchProxy(name, { limits, budget, ...addresses });
+    proxy.setPolicy(policy);
+    return proxy;
+  };
 }

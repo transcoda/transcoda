@@ -45,7 +45,11 @@ export interface SettingsDeps {
   /** Names of TRANSCODA_* variables present in the environment at start (names only, never values). */
   envSet: ReadonlySet<string>;
   version: string;
-  plugins: { applyLimits(p: { callTimeoutMs: number }): void };
+  plugins: {
+    applyLimits(p: { callTimeoutMs: number }): void;
+    /** Plugin developer mode was switched: load or unload the development folder. */
+    applyDevMode(on: boolean): void;
+  };
   /** The startup probe (with the detected GPUs), for the encoding-device choices. */
   capabilities(): Capabilities;
   now(): Date;
@@ -62,6 +66,7 @@ const ROW_SCHEMAS = {
   testEncodeKeepHours: z.number().int().min(0).max(TEST_ENCODE_KEEP_HOURS_MAX),
   encodeDevice: EncodeDeviceSchema,
   gpuOrder: z.array(GpuIdSchema).max(16),
+  pluginDevMode: z.boolean(),
 } satisfies Partial<Record<keyof typeof SETTING_KEYS, ZodType>>;
 
 const FINISH_RUN_KEY = 'plugins.limits.finishRunTimeoutMs';
@@ -287,6 +292,8 @@ export function readSettings(deps: SettingsDeps): Settings {
         ? { value: finishRun.value, source: { kind: 'database' } }
         : { value: DEFAULT_LIMITS.finishRunTimeoutMs, source: { kind: 'default' } },
       isolation: { mode: isolationMode(config), variable: 'TRANSCODA_PLUGIN_ISOLATION' },
+      devMode: editable(deps, 'pluginDevMode'),
+      devDir: fromEnv(deps, 'TRANSCODA_PLUGIN_DEV_DIR', config.pluginDevDir),
     },
     about: { version: deps.version, node: process.versions.node },
   };
@@ -302,11 +309,12 @@ const FIELD_KEYS = {
   testEncodeKeepHours: SETTING_KEYS.testEncodeKeepHours,
   encodeDevice: SETTING_KEYS.encodeDevice,
   gpuOrder: SETTING_KEYS.gpuOrder,
+  pluginDevMode: SETTING_KEYS.pluginDevMode,
 } as const satisfies Record<keyof SettingsUpdateInput, SettingKey>;
 
 /**
  * Writes the validated input (the contract schema) in one transaction, then applies the live
- * effects (the plugin call timeout) and logs the changed field names (never the values).
+ * effects (the plugin call timeout, plugin developer mode) and logs the changed field names (never the values).
  */
 export function updateSettings(deps: SettingsDeps, input: SettingsUpdateInput): Settings {
   const { db } = deps;
@@ -325,6 +333,7 @@ export function updateSettings(deps: SettingsDeps, input: SettingsUpdateInput): 
   if (input.pluginCallTimeoutMs !== undefined) {
     deps.plugins.applyLimits({ callTimeoutMs: input.pluginCallTimeoutMs });
   }
+  if (input.pluginDevMode !== undefined) deps.plugins.applyDevMode(input.pluginDevMode);
   deps.log.info({ msg: 'settings changed', fields });
   return readSettings(deps);
 }
