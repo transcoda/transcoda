@@ -27,6 +27,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Example, examples, HOOK_PATH } from './examples.ts';
+import { asLibraryInput, type ShownLibrary } from './library-input.ts';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const PORT = Number(process.env.SITE_REPLAY_PORT ?? 4184);
@@ -175,11 +176,20 @@ async function record(example: Example, workflowId: string) {
     const states = wrong.map((j) => `${j.title}: ${j.state}`).join('; ');
     throw new Error(`not written, unexpected states in ${example.name}: ${states}`);
   }
-  return {
-    id: example.id,
-    graph: jobs[0]?.graph,
-    jobs: jobs.map(({ title, state, path, trace }) => ({ title, state, path, trace })),
-  };
+  // Shown starting from the example's library (library-input.ts).
+  return asLibraryInput(
+    {
+      id: example.id,
+      graph: jobs[0]?.graph as { nodes: { id: string; type: string }[] },
+      jobs: jobs.map(({ title, state, path, trace }) => ({
+        title,
+        state,
+        path,
+        trace: trace as { nodeId: string; reason: string }[],
+      })),
+    },
+    example.library,
+  );
 }
 
 // Notify webhook's listener: it answers every request, so the job gets no warning. Only the
@@ -249,7 +259,11 @@ try {
   // good replay in place. In the repo's JSON style, so `pnpm check` passes on it as written.
   const draft = `${OUT}.draft.json`;
   try {
-    await writeFile(draft, `${shown({ examples: recorded }, media)}\n`);
+    const libraries = new Map<string, ShownLibrary>(EXAMPLES.map((e) => [e.library.id, e.library]));
+    await writeFile(
+      draft,
+      `${shown({ libraries: [...libraries.values()], examples: recorded }, media)}\n`,
+    );
     execFileSync('pnpm', ['exec', 'biome', 'format', '--write', draft], {
       cwd: ROOT,
       stdio: 'ignore',

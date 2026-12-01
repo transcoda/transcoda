@@ -3,7 +3,7 @@ import { TraceEntrySchema, WorkflowGraphSchema } from '@transcoda/shared';
 import { describe, expect, it } from 'vitest';
 import saveSpace from '../../../../examples/workflows/save-space.json';
 import { buildTraceOverlay } from '../editor/trace/trace-overlay.ts';
-import { EXAMPLES, type Example, SAVE_SPACE } from './examples.ts';
+import { EXAMPLES, type Example, LIBRARIES, SAVE_SPACE } from './examples.ts';
 import { buildFrames, type Frame, illustrate, siteGraph, stillFrame } from './replay.ts';
 
 const example = (id: string): Example => {
@@ -11,7 +11,7 @@ const example = (id: string): Example => {
   if (!found) throw new Error(`no example ${id}`);
   return found;
 };
-const framesOf = (e: Example, reduced = false) => buildFrames(e.run, e.demos, reduced);
+const framesOf = (e: Example) => buildFrames(e.run, e.demos);
 /** The frames that end a job: the finished job, nothing current. */
 const settledOf = (frames: Frame[]) =>
   frames.filter((f) => f.source.currentNode === null && f.source.trace.length > 0);
@@ -46,9 +46,10 @@ describe('the recorded runs (replay.json)', () => {
     }
   });
 
-  it('runs Save space as the example ships, and only core nodes', () => {
+  it('runs Save space as the example ships (from a Library input), and only core nodes', () => {
+    const asShown = (type: string) => (type === 'core:input-manual' ? 'core:input-library' : type);
     expect(SAVE.run.graph.nodes.map((n) => [n.id, n.type])).toEqual(
-      saveSpace.nodes.map((n) => [n.id, n.type]),
+      saveSpace.nodes.map((n) => [n.id, asShown(n.type)]),
     );
     for (const e of EXAMPLES) {
       for (const n of e.run.graph.nodes) expect(n.type).toMatch(/^core:/);
@@ -276,13 +277,18 @@ describe('buildFrames', () => {
     }
   });
 
-  it('with reduced motion, an example is its finished run: one frame, nothing filling', () => {
+  it('starts every example from a Library input naming its library', () => {
     for (const e of EXAMPLES) {
-      const reduced = framesOf(e, true);
-      expect(reduced).toHaveLength(1);
-      expect(reduced[0]).toMatchObject({ progress: null, through: 1 });
-      expect(reduced[0]?.source.currentNode).toBeNull();
-      expect(reduced[0]?.count).toBe(e.demos.reduce((sum, d) => sum + d.counts, 0));
+      const triggers = e.run.graph.nodes.filter((n) => n.type.startsWith('core:input-'));
+      expect(triggers.map((n) => n.type)).toEqual(['core:input-library']);
+      const [trigger] = triggers;
+      if (!trigger) throw new Error('no trigger');
+      expect(trigger.settings).toEqual({ libraryId: expect.any(String) });
+      expect(LIBRARIES.map((l) => l.id)).toContain(
+        (trigger.settings as { libraryId: string }).libraryId,
+      );
+      const starts = e.run.jobs.map((j) => j.trace.find((t) => t.nodeId === trigger.id));
+      expect(starts.map((t) => t?.reason)).toEqual(e.run.jobs.map(() => 'start: Library input'));
     }
   });
 

@@ -23,10 +23,15 @@ export interface Example {
 }
 
 interface RecordedFile {
+  /** The libraries the examples' Library inputs name (scripts/site-replay/library-input.ts). */
+  libraries: { id: string; name: string }[];
   examples: ({ id: string } & Recorded)[];
 }
 
 const RUNS = (recorded as unknown as RecordedFile).examples;
+
+/** The libraries the examples start from, for their Library input cards (the site has no server). */
+export const LIBRARIES = (recorded as unknown as RecordedFile).libraries;
 
 function runOf(id: string): Recorded {
   const run = RUNS.find((r) => r.id === id);

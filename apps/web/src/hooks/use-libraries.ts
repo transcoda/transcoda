@@ -1,5 +1,5 @@
 import type { Library } from '@transcoda/contract';
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { api } from '../api/client.ts';
 
 /** What the editor needs of a library: the id a workflow stores and the name people read. */
@@ -35,9 +35,17 @@ export function resetLibrariesCache(): void {
   started = false;
 }
 
+/**
+ * A fixed list in place of `libraries.list`, for a page that talks to no server (the website's
+ * Library input cards). null, the default: the list is loaded.
+ */
+export const LibrariesProvided = createContext<LibraryChoice[] | null>(null);
+
 export function useLibraries(): State {
+  const provided = useContext(LibrariesProvided);
   const [, setTick] = useState(0);
   useEffect(() => {
+    if (provided) return;
     const listener = () => setTick((t) => t + 1);
     listeners.add(listener);
     consumers++;
@@ -46,6 +54,6 @@ export function useLibraries(): State {
       listeners.delete(listener);
       if (--consumers === 0) resetLibrariesCache();
     };
-  }, []);
-  return state;
+  }, [provided]);
+  return provided ? { libraries: provided, error: false } : state;
 }

@@ -18,8 +18,10 @@ Folder tabs on the canvas's top edge switch between the examples (an ARIA tablis
 - The examples play one after the other, each to its finished run.
 - Picking a tab plays that example from its start, and the rotation stops: the example stays on its finished run ("· finished").
 - Render and Check source fill from 0 to 100 % over about four seconds (5 % a frame, the fill eased between frames in `site.css`).
-- With reduced motion each example is its finished run, with its whole count: nothing moves on its own, and a tab shows its example finished.
-- The panel keeps the height of the tallest canvas it has shown, so the page below does not jump.
+- The run moves the way the job page shows a running job: the current node has the moving accent border, Render and Check source fill, and the taken path is the moving dash.
+- Reduced motion plays the same steps, since each step is a change of state, as on the job page: the running node gets a still accent border and the taken path a still dash (the job page's own still replacements), fills jump between steps, and the count jumps instead of counting up.
+- Every example's canvas is as tall as the tallest graph shown so far, with its graph centred top to bottom: the page below does not jump between tabs, and the dot grid fills the panel (`fill` and `onNaturalHeight` on `TraceCanvas`, used only by the site).
+- Each example starts from a Library input, as on a real install. Its card names the example's library (Media, Movies or Shows) before the first file reaches it; the site has no server, so `LibrariesProvided` hands the names to the card.
 
 ## What it is made of
 
@@ -36,7 +38,7 @@ After a change to Save space (`examples/workflows/save-space.json`), to the othe
 pnpm site:replay
 ```
 
-It runs `scripts/site-replay/record.ts` in the e2e container (`scripts/e2e-docker.sh --site-replay`): a throwaway server on its own port and folder, never a running one. For each example in `scripts/site-replay/examples.ts` it makes three few-second clips with ffmpeg, named after the public-domain titles the site shows, runs the example's workflow (core nodes only) on each, and writes each job's walk, trace and state from `jobs.get` to `apps/web/src/site/replay.json`. The clips are made to take each path: extra languages and a duplicate English track (Tidy tracks), subtitle files next to the video (Embed subtitles), AC-3 audio damaged past its first seconds (Check for damage). Check for damage's Notify webhook posts to a listener the script runs on the next port; the replay names it `https://chat.example`. A job that ends in another state than the example expects writes nothing. Then run `pnpm test` (`src/site/replay.test.ts` checks the outcomes and counts), look at the page, and update the screenshot baselines (`pnpm e2e:update`).
+It runs `scripts/site-replay/record.ts` in the e2e container (`scripts/e2e-docker.sh --site-replay`): a throwaway server on its own port and folder, never a running one. For each example in `scripts/site-replay/examples.ts` it makes three few-second clips with ffmpeg, named after the public-domain titles the site shows, runs the example's workflow (core nodes only) on each, and writes each job's walk, trace and state from `jobs.get` to `apps/web/src/site/replay.json`. The clips are queued by hand, so the workflows start from a Manual input; before writing, `scripts/site-replay/library-input.ts` swaps that trigger for a Library input naming the example's library (`library` in `scripts/site-replay/examples.ts`) and renames its trace entry to match. The walk past the trigger is the same either way. The clips are made to take each path: extra languages and a duplicate English track (Tidy tracks), subtitle files next to the video (Embed subtitles), AC-3 audio damaged past its first seconds (Check for damage). Check for damage's Notify webhook posts to a listener the script runs on the next port; the replay names it `https://chat.example`. A job that ends in another state than the example expects writes nothing. Then run `pnpm test` (`src/site/replay.test.ts` checks the outcomes and counts), look at the page, and update the screenshot baselines (`pnpm e2e:update`).
 
 ## Screenshots
 

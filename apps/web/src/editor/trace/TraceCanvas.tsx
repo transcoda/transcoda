@@ -55,20 +55,32 @@ const FIT_MIN_ZOOM = READABLE_ZOOM;
  * not the graph squeezed into a fixed box. The zoom is taken from `widest`, the widest layout the
  * graph has been fitted with (by default this one; see `refitTrace`). A graph narrower than the
  * pane is centred; one wider than the floor allows starts `FIT_PAD` in from the left.
+ *
+ * `fill` is for a picture (`interactive={false}`, no zoom controls, so no room kept for them): the
+ * canvas is at least that tall (0: as tall as the graph needs), and the graph sits in the middle of
+ * it, top to bottom. `natural` is the height the graph alone needs. null (the job page): the graph
+ * starts `FIT_PAD` from the top, with room for the controls below it, and `height` is `natural`.
  */
 export function fitTrace(
   bounds: { x: number; y: number; width: number; height: number },
   paneWidth: number,
   minZoom = FIT_MIN_ZOOM,
   widest = bounds.width,
-): { viewport: Viewport; height: number; widest: number } {
+  fill: number | null = null,
+): { viewport: Viewport; height: number; natural: number; widest: number } {
   const room = paneWidth - 2 * FIT_PAD;
   const zoom = Math.min(1, Math.max(minZoom, room / Math.max(widest, bounds.width, 1)));
   const contentWidth = bounds.width * zoom;
+  const contentHeight = bounds.height * zoom;
   const left = contentWidth <= room ? (paneWidth - contentWidth) / 2 : FIT_PAD;
+  const below = fill === null ? CONTROLS_ROOM : FIT_PAD;
+  const natural = Math.max(FIT_MIN_HEIGHT, Math.ceil(contentHeight + FIT_PAD + below));
+  const height = fill === null ? natural : Math.max(natural, Math.ceil(fill));
+  const top = fill === null ? FIT_PAD : (height - contentHeight) / 2;
   return {
-    viewport: { x: left - bounds.x * zoom, y: FIT_PAD - bounds.y * zoom, zoom },
-    height: Math.max(FIT_MIN_HEIGHT, Math.ceil(bounds.height * zoom + FIT_PAD + CONTROLS_ROOM)),
+    viewport: { x: left - bounds.x * zoom, y: top - bounds.y * zoom, zoom },
+    height,
+    natural,
     widest: Math.max(widest, bounds.width),
   };
 }
@@ -96,9 +108,10 @@ export function refitTrace(
   bounds: { x: number; y: number; width: number; height: number },
   paneWidth: number,
   minZoom = FIT_MIN_ZOOM,
+  fill: number | null = null,
 ): Fit | null {
   if (!sameViewport(current, fitted.viewport)) return null;
-  const next = fitTrace(bounds, paneWidth, minZoom, fitted.widest);
+  const next = fitTrace(bounds, paneWidth, minZoom, fitted.widest, fill);
   // A wider layout at the floor zoom moves nothing, but is kept for the next fit.
   return sameViewport(next.viewport, fitted.viewport) &&
     next.height === fitted.height &&
@@ -114,18 +127,23 @@ const paneWidth = (s: ViewportStore) => s.width;
  * page opened in a background tab has none yet): the whole graph across the pane's width
  * (`fitTrace`), and the canvas height that goes with it, reported through `onHeight`. When the
  * fit's zoom re-lays the cards (the icon tiles), or the pane changes width, it fits again
- * (`refitTrace`) until the viewer pans or zooms.
+ * (`refitTrace`) until the viewer pans or zooms. With `fill` (a picture) it also fits again when
+ * that height changes, and reports the height the graph alone needs through `onNatural`.
  */
 function FitOnce({
   nodes,
   laidOut,
   onHeight,
   minZoom,
+  fill,
+  onNatural,
 }: {
   nodes: FlowNode[];
   laidOut: boolean;
   onHeight(height: number): void;
   minZoom: number;
+  fill: number | null;
+  onNatural: ((height: number) => void) | undefined;
 }) {
   const flow = useReactFlow();
   const ready = useNodesInitialized();
@@ -139,13 +157,14 @@ function FitOnce({
     if (shown.length === 0) return;
     const bounds = getNodesBounds(shown);
     const fit = fitted.current
-      ? refitTrace(fitted.current, flow.getViewport(), bounds, width, minZoom)
-      : fitTrace(bounds, width, minZoom);
+      ? refitTrace(fitted.current, flow.getViewport(), bounds, width, minZoom, fill)
+      : fitTrace(bounds, width, minZoom, undefined, fill);
     if (!fit) return;
     fitted.current = fit;
     onHeight(fit.height);
+    onNatural?.(fit.natural);
     void flow.setViewport(fit.viewport);
-  }, [ready, laidOut, width, flow, nodes, onHeight, minZoom]);
+  }, [ready, laidOut, width, flow, nodes, onHeight, minZoom, fill, onNatural]);
   return null;
 }
 
@@ -211,6 +230,8 @@ export function TraceCanvas({
   progress = null,
   paused = false,
   interactive = true,
+  fill = null,
+  onNaturalHeight,
 }: {
   graph: WorkflowGraph;
   source: TraceSource;
@@ -236,6 +257,13 @@ export function TraceCanvas({
    * node, and the graph fitted whole at any width, as on a phone. The job page keeps the default.
    */
   interactive?: boolean;
+  /**
+   * A picture only (`interactive={false}`): the canvas is at least this tall from the start, and
+   * the graph is centred in it top to bottom (`fitTrace`). null: as tall as the graph needs.
+   */
+  fill?: number | null;
+  /** The height the graph alone needs at its fit (without `fill`), each time it is fitted. */
+  onNaturalHeight?(height: number): void;
 }) {
   const phone = usePhone();
   // Stable across renders while the level is the same (ids never contain "/").
@@ -339,13 +367,18 @@ export function TraceCanvas({
     openRun ??
     '';
   const child = childPath ? subgraphs.get(pathKey(childPath)) : undefined;
+  // Until the first fit, a picture's canvas opens at the height it is to fill.
+  const shownHeight = height ?? (interactive || !fill ? null : fill);
 
   return (
     <div className="trace-level">
       <EditorActionsContext.Provider value={actions}>
         <TraceActionsContext.Provider value={traceActions}>
           <ReactFlowProvider>
-            <div className="canvas trace-canvas" {...(height !== null && { style: { height } })}>
+            <div
+              className="canvas trace-canvas"
+              {...(shownHeight !== null && { style: { height: shownHeight } })}
+            >
               <ReactFlow<FlowNode, TcFlowEdge>
                 nodes={nodes}
                 edges={derived.edges}
@@ -405,6 +438,8 @@ export function TraceCanvas({
                   laidOut={laidOut}
                   onHeight={setHeight}
                   minZoom={phone || !interactive ? MIN_ZOOM : FIT_MIN_ZOOM}
+                  fill={interactive ? null : (fill ?? 0)}
+                  onNatural={onNaturalHeight}
                 />
               </ReactFlow>
             </div>
