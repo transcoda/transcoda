@@ -26,7 +26,7 @@ How it differs from the plugin host, and why:
 - No bundle and no `init`: the host loads nothing but itself, and says `ready` once QuickJS is warm.
 - No fetch proxy, no settings, no secrets: a script gets data, never a capability.
 - One process, runs one at a time (`ScriptHost.run` queues). A run takes milliseconds; a pool would only add processes.
-- Replaced after `RECYCLE_AFTER_RUNS` (200) runs, after a run that needed a host-level recovery (`recycle: true`, such as a stack overflow inside the WebAssembly engine), after a bad frame or message, after a crash, and after the watchdog (CPU limit plus 2 s) fired. A plugin host lives as long as its plugin is enabled.
+- Replaced after `RECYCLE_AFTER_RUNS` (50) runs, when its resident memory passes `MAX_RSS_MB` (256 MiB; checked after every run, and every 500 ms during one, which it then stops with a memory error: QuickJS's WebAssembly memory is outside the 96 MB V8 heap), after a run that needed a host-level recovery (`recycle: true`, such as a stack overflow inside the WebAssembly engine), after a bad frame or message, after a crash, and after the watchdog (CPU limit plus 2 s) fired. A plugin host lives as long as its plugin is enabled.
 
 `TRANSCODA_SCRIPTS=false` creates no `ScriptHost` and makes `nodeAvailability` report the node unavailable, so validation refuses it (`NODE_UNAVAILABLE`) and activation fails.
 

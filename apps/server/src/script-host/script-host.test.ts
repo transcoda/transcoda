@@ -92,6 +92,35 @@ function decide() {
     expect(tracked.children).toHaveLength(3);
   });
 
+  it('replaces the process when its resident memory passes the cap, after a run or during one', async () => {
+    const tracked = trackedFork();
+    let rss = 10 * 1024 * 1024;
+    host = new ScriptHost({
+      hostPath: scriptHostPath(),
+      users: null,
+      log,
+      fork: tracked.fork,
+      maxRssMb: 100,
+      rssOf: async () => rss,
+    });
+    expect(await host.run({ script: BIG, facts: FACTS, params: {} })).toMatchObject({ ok: true });
+    expect(await host.run({ script: BIG, facts: FACTS, params: {} })).toMatchObject({ ok: true });
+    expect(tracked.children).toHaveLength(1);
+    rss = 200 * 1024 * 1024;
+    expect(await host.run({ script: BIG, facts: FACTS, params: {} })).toMatchObject({ ok: true });
+    expect(await host.run({ script: BIG, facts: FACTS, params: {} })).toMatchObject({ ok: true });
+    // Over the cap after each of those two runs: each was the last of its process.
+    expect(tracked.children).toHaveLength(2);
+    // A run that is still going when the cap is passed is stopped.
+    const loop = await host.run({
+      script: '// @output a A\nfunction decide() { for (;;) {} }',
+      facts: FACTS,
+      params: {},
+    });
+    expect(loop).toMatchObject({ ok: false, kind: 'memory' });
+    expect(loop.ok === false && loop.error).toMatch(/ran out of memory \(rss 210 MB\)/);
+  });
+
   it('a stopped host runs nothing', async () => {
     host = new ScriptHost({ hostPath: scriptHostPath(), users: null, log });
     await host.stop();

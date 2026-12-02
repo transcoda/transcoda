@@ -130,7 +130,9 @@ function readAnswer(json: string): { output: string; reason?: unknown } | null {
   }
   if (parsed === null || typeof parsed !== 'object') return null;
   const answer = parsed as { output?: unknown; reason?: unknown };
-  return typeof answer.output === 'string' ? { output: answer.output, reason: answer.reason } : null;
+  return typeof answer.output === 'string'
+    ? { output: answer.output, reason: answer.reason }
+    : null;
 }
 
 /** A string handle's text when it is a string of at most `max` characters, else null. */

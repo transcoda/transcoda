@@ -3,7 +3,8 @@
 // to a plugin user of its own, no capabilities, niced, first in line for the OOM killer, a framed
 // fd 3 channel, only PATH and NODE_ENV), checks its identity, queues runs one at a time, and
 // replaces the process after `recycleAfter` runs, after a run that overran its watchdog, after a
-// crash and whenever the host asks to be replaced. Nothing carries over from one run to the next.
+// crash, when its resident memory passes `maxRssMb` (QuickJS's WebAssembly memory lives outside the
+// V8 heap cap) and whenever the host asks to be replaced. Nothing carries over from one run to the next.
 import { HOST_ENV_KEYS, SCRIPT_LIMITS, type ScriptRunResult } from '@transcoda/shared';
 import type { ScriptRunInput } from '../nodes/core-tools.ts';
 import type { PluginIsolation } from '../platform/config.ts';
@@ -13,7 +14,12 @@ import {
   type ProcessIdentity,
   processIdentity,
 } from '../plugins/runtime/isolation.ts';
-import { type ChildLike, type ForkOptions, forkHost } from '../plugins/runtime/process.ts';
+import {
+  type ChildLike,
+  defaultRssOf,
+  type ForkOptions,
+  forkHost,
+} from '../plugins/runtime/process.ts';
 import {
   SCRIPT_PROTOCOL_VERSION,
   ScriptHostMessageSchema,
@@ -33,7 +39,14 @@ export const RUN_LIMITS: ScriptRunLimits = {
 };
 
 /** Runs before the process is replaced (a fresh one costs about 50 ms). */
-export const RECYCLE_AFTER_RUNS = 200;
+export const RECYCLE_AFTER_RUNS = 50;
+/**
+ * The resident memory past which the host is replaced: checked after every run, and every
+ * `RSS_POLL_MS` while one runs (killing it). The V8 heap (96 MB) plus one run's QuickJS memory
+ * (32 MB) and Node itself stay well below it.
+ */
+export const MAX_RSS_MB = 256;
+const RSS_POLL_MS = 500;
 /** The V8 heap of the host; QuickJS's memory is its own WebAssembly memory, capped per run. */
 const HOST_HEAP_MB = 96;
 const START_TIMEOUT_MS = 15_000;
@@ -57,6 +70,9 @@ export interface ScriptHostDeps {
   /** Reads a running host's identity (tests; default `/proc`). */
   identityOf?: (pid: number | undefined) => Promise<ProcessIdentity | null>;
   recycleAfter?: number;
+  /** Reads a process's resident memory in bytes (tests; default `defaultRssOf`). */
+  rssOf?: (pid: number) => Promise<number | null>;
+  maxRssMb?: number;
   limits?: ScriptRunLimits;
   startTimeoutMs?: number;
 }
@@ -84,6 +100,8 @@ interface Running {
   /** The answer the host owes, by run id. */
   waiting: Map<string, (result: ScriptRunResult, recycle: boolean) => void>;
   dead: boolean;
+  /** Set when the RSS watchdog killed it: the resident memory it had, in MB. */
+  rssKilledMb?: number;
 }
 
 export class ScriptHost {
@@ -138,33 +156,43 @@ export class ScriptHost {
     const started = Date.now();
     r.child.stdout?.resume();
     const answer = await new Promise<{ result: ScriptRunResult; recycle: boolean }>((resolve) => {
+      // The RSS watchdog: a host past maxRssMb is killed mid-run; its exit settles the run.
+      const poll = setInterval(() => {
+        void this.overRss(r).then((mb) => {
+          if (mb === null || r.dead) return;
+          r.rssKilledMb = mb;
+          void this.kill(r);
+        });
+      }, RSS_POLL_MS);
+      poll.unref();
+      const settle = (result: ScriptRunResult, recycle: boolean) => {
+        clearTimeout(timer);
+        clearInterval(poll);
+        resolve({ result, recycle });
+      };
       const timer = setTimeout(() => {
         r.waiting.delete(id);
-        resolve({
-          result: {
-            ok: false,
-            kind: 'timeout',
-            error: `the script ran out of time (${limits.cpuMs} ms)`,
-            log: [],
-            ms: Date.now() - started,
-          },
-          recycle: true,
-        });
+        const error = `the script ran out of time (${limits.cpuMs} ms)`;
+        settle({ ok: false, kind: 'timeout', error, log: [], ms: Date.now() - started }, true);
       }, limits.cpuMs + WATCHDOG_GRACE_MS);
-      r.waiting.set(id, (result, recycle) => {
-        clearTimeout(timer);
-        resolve({ result, recycle });
-      });
+      r.waiting.set(id, settle);
       try {
         r.child.send(message);
       } catch {
         r.waiting.delete(id);
-        clearTimeout(timer);
-        resolve({ result: failure('the script sandbox stopped'), recycle: true });
+        settle(failure('the script sandbox stopped'), true);
       }
     });
     r.runs += 1;
-    if (answer.recycle || r.dead || r.runs >= (this.deps.recycleAfter ?? RECYCLE_AFTER_RUNS)) {
+    const rssMb = r.dead ? null : await this.overRss(r);
+    if (rssMb !== null)
+      this.deps.log.warn({ msg: 'script host over its memory cap; replacing it', rssMb });
+    if (
+      rssMb !== null ||
+      answer.recycle ||
+      r.dead ||
+      r.runs >= (this.deps.recycleAfter ?? RECYCLE_AFTER_RUNS)
+    ) {
       if (this.running === r) this.running = null;
       await this.kill(r);
     }
@@ -230,12 +258,14 @@ export class ScriptHost {
         clearTimeout(timer);
         r.dead = true;
         if (this.running === r) this.running = null;
-        for (const settle of r.waiting.values()) {
-          settle(
-            failure(`the script sandbox stopped (${signal ?? `exit code ${code ?? 'unknown'}`})`),
-            true,
-          );
-        }
+        const stopped =
+          r.rssKilledMb === undefined
+            ? failure(`the script sandbox stopped (${signal ?? `exit code ${code ?? 'unknown'}`})`)
+            : ({
+                ...failure(`the script sandbox ran out of memory (rss ${r.rssKilledMb} MB)`),
+                kind: 'memory',
+              } as const);
+        for (const settle of r.waiting.values()) settle(stopped, true);
         r.waiting.clear();
         if (isolation !== null) void users?.release(isolation.uid);
         markExited();
@@ -258,6 +288,15 @@ export class ScriptHost {
     }
     this.running = r;
     return r;
+  }
+
+  /** The host's resident memory in MB when it is past maxRssMb, else null. */
+  private async overRss(r: Running): Promise<number | null> {
+    const pid = r.child.pid;
+    if (pid === undefined) return null;
+    const bytes = await (this.deps.rssOf ?? defaultRssOf)(pid).catch(() => null);
+    const max = (this.deps.maxRssMb ?? MAX_RSS_MB) * 1024 * 1024;
+    return bytes !== null && bytes > max ? Math.round(bytes / 1_000_000) : null;
   }
 
   private async kill(r: Running): Promise<void> {
