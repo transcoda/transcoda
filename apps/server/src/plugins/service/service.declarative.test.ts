@@ -123,6 +123,24 @@ describe('a declarative plugin with a secret webhook url', () => {
         tested,
       ];
       expect(JSON.stringify(shown)).not.toMatch(/s3cr3t|c4ndid4te|4417/);
+
+      // Stopped, the plugin's zod cannot check a save: the server refuses a bad url itself.
+      await t.deps.plugins.disable('chirpline');
+      for (const [bad, why] of [
+        [`http://user:pw@${origin.slice('http://'.length)}/api/hooks/s3cr3t`, /user name/],
+        [`ftp://${origin.slice('http://'.length)}/api/hooks/s3cr3t`, /https:\/\/ or http:\/\//],
+        [`${origin}/api/hooks/s3cr3t#frag`, /fragment/],
+      ] as const) {
+        const refused = t.deps.plugins.saveSettings('chirpline', { webhook: bad });
+        await expect(refused, bad).rejects.toMatchObject({
+          code: 'settings-invalid',
+          issues: [{ path: 'webhook', message: expect.stringMatching(why) }],
+        });
+        await refused.catch((e: unknown) => {
+          expect(JSON.stringify(e)).not.toMatch(/s3cr3t|user:pw/);
+        });
+      }
+      await t.deps.plugins.saveSettings('chirpline', { webhook: hook });
     } finally {
       target.close();
     }

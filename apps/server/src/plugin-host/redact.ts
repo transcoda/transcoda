@@ -38,10 +38,25 @@ function base64Fragments(secret: string): string[] {
   return out;
 }
 
+const decoded = (text: string): string => {
+  try {
+    return decodeURIComponent(text.replaceAll('+', ' '));
+  } catch {
+    return text;
+  }
+};
+
 /**
- * For a secret that is an http(s) url (a `secretUrl()` setting): its normalized form, and the
- * part after the origin (path and query, the path alone, the query alone), as written and
- * normalized, so a plugin that takes the url apart cannot print the secret part either. The
+ * For a secret that is an http(s) url (a `secretUrl()` setting), the pieces that may hold its
+ * credential, so neither a plugin that takes the url apart nor a service that echoes the token
+ * back can show the secret part. Each as written in the value and as the URL parser normalizes
+ * it, and the path segments and query parts also percent-decoded:
+ * - the whole url, the part after the origin (path and query), the path, the query;
+ * - every path suffix that ends at the last segment (`4417/<token>`, `<token>`);
+ * - every path segment on its own;
+ * - every query `name=value` pair and every query value on its own.
+ * `clearForms` drops forms shorter than `MIN_SECRET_CHARS`, so short segments such as `api` stay
+ * readable; a longer generic one (`webhooks`) is redacted too, which only over-redacts. The
  * origin alone is not a secret: the install dialog and the fetch errors name it.
  */
 export function secretUrlForms(secret: string): string[] {
@@ -55,8 +70,28 @@ export function secretUrlForms(secret: string): string[] {
   const out = [u.href, `${u.pathname}${u.search}`, u.pathname, u.search];
   const authority = secret.indexOf('//');
   const tail = authority < 0 ? -1 : secret.indexOf('/', authority + 2);
-  if (tail >= 0) out.push(secret.slice(tail));
-  return out.filter((form) => form !== '/' && form !== '' && form !== '?');
+  const written = tail < 0 ? '' : (secret.slice(tail).split('#')[0] ?? '');
+  if (written !== '') out.push(written);
+  const at = written.indexOf('?');
+  const writtenPath = at < 0 ? written : written.slice(0, at);
+  const writtenQuery = at < 0 ? '' : written.slice(at + 1);
+  for (const path of new Set([writtenPath, u.pathname])) {
+    const segments = path.split('/').filter((x) => x !== '');
+    for (let i = 0; i < segments.length; i++) {
+      const suffix = segments.slice(i).join('/');
+      const one = segments[i] ?? '';
+      out.push(suffix, decoded(suffix), one, decoded(one));
+    }
+  }
+  for (const query of new Set([writtenQuery, u.search.slice(1)])) {
+    for (const pair of query.split('&')) {
+      if (pair === '') continue;
+      out.push(pair, decoded(pair));
+      const eq = pair.indexOf('=');
+      if (eq >= 0) out.push(pair.slice(eq + 1), decoded(pair.slice(eq + 1)));
+    }
+  }
+  return [...new Set(out)].filter((form) => form !== '/' && form !== '' && form !== '?');
 }
 
 function clearForms(secret: string): string[] {
@@ -173,12 +208,18 @@ export function createTokenizer(
   if (byForm.size === 0) return fallback;
   const forms = [...byForm.keys()].sort((a, b) => b.length - a.length);
   const pattern = new RegExp(forms.map(escapeRegExp).join('|'), 'g');
+  // What `fallback` never touches: the tokens, and a secret url's whole replacement with its
+  // origin (a path segment of the secret may also be a word of its host name).
+  const surls = [...byForm.values()]
+    .filter((v) => !v.startsWith(TOKEN_PREFIX))
+    .sort((a, b) => b.length - a.length);
+  const kept = new RegExp([...surls.map(escapeRegExp), TOKEN_PATTERN.source].join('|'), 'g');
   return (text) => {
     // One pass, so a token that was just written is never scanned again.
     const replaced = text.replace(pattern, (hit) => byForm.get(hit) ?? hit);
     let out = '';
     let last = 0;
-    for (const m of replaced.matchAll(TOKEN_PATTERN)) {
+    for (const m of replaced.matchAll(kept)) {
       out += fallback(replaced.slice(last, m.index)) + m[0];
       last = m.index + m[0].length;
     }

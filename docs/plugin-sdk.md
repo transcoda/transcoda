@@ -351,7 +351,7 @@ Some services put the credential in the url itself: a chat webhook such as `http
 }
 ```
 
-- It is a secret: stored encrypted, shown only as set (never its last characters), redacted from everything the plugin reports (by its whole value, and by the part after its address: the path and the query, together and apart), and sent to the fetch proxy only as a token.
+- It is a secret: stored encrypted, shown only as set (never its last characters), redacted from everything the plugin reports (by its whole value and by every piece after its address that could hold the credential: the path, the query, each path segment, the last segments together, each query pair and value, from 4 characters on; a shorter piece such as `api` stays readable), and sent to the fetch proxy only as a token.
 - It is a network entry by its **origin** only: `{settings.webhook}` starting a request url puts it in `allowedOrigins`, the install dialog lists it as "The Webhook URL you enter in its settings", and the proxy allows that url's scheme, host and port.
 - It may only **start** a request url, and only a query may follow it (`{settings.webhook}`, `{settings.webhook}?wait=true`, plus `query`): no path, so nothing can climb out of the secret path. The query is joined to the url's own query with `&`. It may not stand anywhere else: not in a header, the body, `auth`, a query value, a message, or later in a url.
 - The value must be an `http://` or `https://` url with a path or a query, without a user name, password or `#fragment`.
