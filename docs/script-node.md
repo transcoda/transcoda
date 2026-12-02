@@ -6,7 +6,11 @@ The code runs in a sandbox with read-only facts about the file. It can't read or
 
 ## Writing one
 
-Select the node and click **Start from the example**, or write your own. The code field colours the JavaScript and suggests as you type: the header lines and their types, `facts.` and its fields, `params.` and the parameters your header declares, and the outputs `decide` can return. **Ctrl+Space** asks for suggestions where you are. A header line that is wrong is underlined, with the reason on hover. **Tab** indents; press **Escape**, then **Tab**, to move on to the next field. Nothing runs in your browser: the code runs only on the server, in the sandbox.
+Select the node and click **Start from the example**, or write your own. The inspector shows the first lines of the code; **Edit code** opens it in an editor the size of the window, with the outputs, parameters and values your header declares beside it and a **Facts reference** that lists every field of `facts`. On a phone the editor fills the screen and that panel opens under the code.
+
+The editor colours the JavaScript, numbers the lines, matches brackets, folds blocks and suggests as you type: the header lines and their types, `facts.` and its fields, `params.` and the parameters your header declares, and the outputs `decide` can return. **Ctrl+Space** asks for suggestions where you are, and **Ctrl+F** (**Cmd+F** on a Mac) searches the code. A header line that is wrong is underlined, with the reason on hover. **Tab** indents; **Ctrl+M** (**Shift+Alt+M** on a Mac) makes Tab move focus instead.
+
+Your changes reach the node when you click **Apply**, which also closes the editor, or press **Ctrl+S** (**Cmd+S**), which keeps it open; undo inside the editor keeps working until you close it. Save the workflow as usual afterwards. **Close** or **Escape** with changes you have not applied asks before it throws them away. Nothing runs in your browser: the code runs only on the server, in the sandbox.
 
 ```js
 // @output large Large
@@ -56,7 +60,7 @@ Connect **Original language** to the **Original language** input of Keep languag
 
 ## Facts
 
-`facts` is a frozen copy, version 1. The inspector lists the same fields under **Facts the script gets**.
+`facts` is a frozen copy, version 1. The code editor lists the same fields under **Facts reference**.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -96,7 +100,7 @@ A run that goes over a limit leaves by Error ("the script ran out of time (1000 
 Script code runs on every file the workflow sees, so writing it is its own permission, **`workflows:scripts`**, separate from `workflows:write`. Admins have it; no other role does ([users](users.md)).
 
 - A Script node's code can't follow a shared value; a save that links it is refused.
-- A save that adds or changes script code without the permission is refused: "Adding or changing Script node code needs an admin". Code that stays byte for byte the same passes, so an Editor can still rename, move and rewire a workflow that has scripts, set a Script node's parameters, or remove a Script node. For an Editor, the inspector shows the code read-only.
+- A save that adds or changes script code without the permission is refused: "Adding or changing Script node code needs an admin". Code that stays byte for byte the same passes, so an Editor can still rename, move and rewire a workflow that has scripts, set a Script node's parameters, or remove a Script node. For an Editor, the inspector offers **View code** instead of **Edit code**: the same editor, read-only.
 - An API token needs the `workflows:scripts` scope to add or change code, through the REST API or MCP alike. Only an admin can give a token that scope, and **Settings → API tokens** warns when you pick it.
 - Each version that changes script code says so in the version history ("script changed"), and the [audit log](audit-log.md) records **Changed script code** with who did it, through which token, and which nodes.
 

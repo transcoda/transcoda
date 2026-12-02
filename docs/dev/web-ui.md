@@ -92,7 +92,7 @@ The rules in force today for `apps/web/**`. Where this page and the code disagre
 - Nothing is hover-only: anything a hover reveals, focus reveals too, and hover styles are gated on `(hover: hover)`.
 - Targets are 44px (24px at least for text links outside a sentence, with `.text-target`).
 - Accessible names start with the visible label. Colour never carries meaning alone: a state has a word or an icon.
-- Dialogs: `Dialog` handles focus. A danger dialog focuses Cancel; pass `returnFocusTo` when the opener (a menu item) unmounts.
+- Dialogs: `Dialog` handles focus. A danger dialog focuses Cancel; pass `returnFocusTo` when the opener (a menu item) unmounts. `full` makes it nearly window-sized, the whole screen on a phone, for a work surface (the Script code overlay). An Escape the content already used (its default prevented, as CodeMirror does when it closes its suggestions) does not close a dialog.
 - Forms use real labels, `aria-invalid` and `role="alert"` for errors.
 
 ## Web tests

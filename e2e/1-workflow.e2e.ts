@@ -135,8 +135,8 @@ test('on a phone the inspector sheet shows a node in full above the issues', asy
   expect(covered).toEqual([]);
 });
 
-// The Script code field sits at the window's right edge; its completion list stays inside the
-// window with a margin, and no suggestion is cut short. The draft is never saved.
+// The Script code overlay's completion list stays inside the window with a margin, and no
+// suggestion is cut short. The draft is never saved.
 test('the Script code completion list stays inside a 1440 px window', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
@@ -145,7 +145,11 @@ test('the Script code completion list stays inside a 1440 px window', async ({ p
     .getByRole('complementary', { name: 'Node palette' })
     .getByRole('button', { name: 'Script', exact: true })
     .click();
-  const code = page.locator('.script-code .cm-content');
+  await page
+    .getByRole('complementary', { name: 'Inspector' })
+    .getByRole('button', { name: 'Edit code' })
+    .click();
+  const code = page.getByRole('dialog', { name: 'Script code' }).locator('.cm-content');
   await code.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Delete');
@@ -162,4 +166,81 @@ test('the Script code completion list stays inside a 1440 px window', async ({ p
   expect(placed.left).toBeGreaterThanOrEqual(8);
   expect(placed.right).toBeLessThanOrEqual(placed.window - 8);
   expect(placed.cut).toBe(0);
+});
+
+/** The code editor's chunk: built as its own file, named after its module. */
+const EDITOR_CHUNK = /\/assets\/ScriptCodeEditor-[^/]*\.js$/;
+
+// A Script node's code is written in a window-sized overlay (#524): the editor's chunk loads only
+// when the overlay opens, an applied edit is in the node and in the saved workflow, and closing
+// with an edit not applied asks first. The workflow is deleted again, so later specs never see it.
+test('the Script code overlay edits the code, applies it and the workflow saves it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const chunks: string[] = [];
+  page.on('response', (r) => {
+    if (EDITOR_CHUNK.test(r.url()) && r.ok()) chunks.push(r.url());
+  });
+  await page.goto('/workflows/new?kind=workflow');
+  await page.getByLabel('Name').fill('Script check');
+  await page.getByRole('button', { name: 'Create and open' }).click();
+  await page
+    .getByRole('complementary', { name: 'Node palette' })
+    .getByRole('button', { name: 'Script', exact: true })
+    .click();
+  const inspector = page.getByRole('complementary', { name: 'Inspector' });
+  await inspector.getByRole('button', { name: 'Start from the example' }).click();
+  await expect(inspector.locator('.script-preview')).toContainText('@output large Large');
+  expect(chunks).toEqual([]);
+
+  const edit = inspector.getByRole('button', { name: 'Edit code' });
+  await edit.click();
+  const overlay = page.getByRole('dialog', { name: 'Script code' });
+  // CodeMirror, not the plain field it falls back to: the chunk loads in the built app.
+  await expect(overlay.locator('.cm-lineNumbers')).toBeVisible();
+  await expect(overlay.getByRole('textbox', { name: 'Code' })).toBeFocused();
+  expect(chunks).toHaveLength(1);
+  await expect(
+    overlay.getByRole('complementary', { name: 'Outputs, params and facts' }),
+  ).toContainText('Large');
+
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.insertText('// checked in the overlay');
+  await expect(overlay.getByRole('status')).toHaveText('Not applied yet');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(overlay.getByRole('status')).toHaveText('Applied to the node');
+  await overlay.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(overlay).toBeHidden();
+  await expect(edit).toBeFocused();
+
+  await expect(page.getByRole('button', { name: /· unsaved changes/ })).toBeVisible();
+  await page.getByRole('button', { name: /^Save v\d/ }).click();
+  await expect(page.getByRole('button', { name: /^v\d · Not active · saved/ })).toBeVisible();
+  await page.reload();
+  await canvasNode(page, 'Script').click();
+  await inspector.getByRole('button', { name: 'Edit code' }).click();
+  await expect(overlay.locator('.cm-content')).toContainText('// checked in the overlay');
+
+  // An edit not applied: Escape asks, and Discard leaves the node as it was. Escape first closes
+  // the suggestions CodeMirror may still be fetching for what was just typed, so it is pressed
+  // until the question shows.
+  await page.keyboard.insertText('// thrown away');
+  const ask = page.getByRole('dialog', { name: 'Discard your changes?' });
+  await expect(async () => {
+    await page.keyboard.press('Escape');
+    await expect(ask).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await ask.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(overlay).toBeHidden();
+  await expect(page.getByRole('button', { name: /^v\d · Not active · saved/ })).toBeVisible();
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Actions for Script check' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page
+    .getByRole('dialog', { name: 'Delete Script check?' })
+    .getByRole('button', { name: 'Delete' })
+    .click();
+  await expect(page.getByRole('link', { name: 'Script check' })).toHaveCount(0);
 });

@@ -10,11 +10,14 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { javascript, javascriptLanguage } from '@codemirror/lang-javascript';
 import {
   bracketMatching,
+  foldGutter,
+  foldKeymap,
   indentOnInput,
   syntaxHighlighting,
   syntaxTree,
 } from '@codemirror/language';
 import { linter, lintKeymap } from '@codemirror/lint';
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import {
   Annotation,
   Compartment,
@@ -26,6 +29,8 @@ import {
   Decoration,
   drawSelection,
   EditorView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
   keymap,
   lineNumbers,
   MatchDecorator,
@@ -40,12 +45,16 @@ import { useEffect, useRef } from 'react';
 import { type ScriptCompletionWhere, scriptCompletions } from '../model/script-completions.ts';
 import { scriptHeaderDiagnostics } from '../model/script-diagnostics.ts';
 
+// The overlay's facts reference rides in this chunk (ScriptCodeOverlay loads both from here).
+export { ScriptFactsReference } from './ScriptFactsReference.tsx';
+
 // The Script node's code field (docs/script-node.md): CodeMirror 6 with JavaScript highlighting,
 // suggestions for the header, `facts.`, `params.` and decide's or compute's answer
 // (model/script-completions.ts), and the header's problems on their lines
-// (model/script-diagnostics.ts). ScriptInspector loads this module only when a Script node is
-// selected (React.lazy), so nobody else downloads the editor. It only edits text: nothing here
-// evaluates the code, and the browser never runs it.
+// (model/script-diagnostics.ts), with line numbers, folding, search and the active line marked.
+// ScriptCodeOverlay loads this module only when its overlay opens (React.lazy), so nobody else
+// downloads the editor. It only edits text: nothing here evaluates the code, and the browser never
+// runs it.
 
 /** A change that came from the settings (undo, an example), not from typing here. */
 const fromSettings = Annotation.define<boolean>();
@@ -158,11 +167,16 @@ function extensions(
 ) {
   return [
     lineNumbers(),
+    foldGutter(),
+    highlightActiveLineGutter(),
+    highlightActiveLine(),
     history(),
     drawSelection(),
     indentOnInput(),
     bracketMatching(),
     closeBrackets(),
+    highlightSelectionMatches(),
+    search({ top: true }),
     javascript(),
     javascriptLanguage.data.of({ autocomplete: scriptCompletionSource }),
     autocompletion({ icons: false }),
@@ -176,11 +190,13 @@ function extensions(
     EditorState.changeFilter.of(
       (tr) => tr.annotation(fromSettings) === true || tr.newDoc.length <= props.maxLength,
     ),
-    // Tab indents; Escape then Tab (or Ctrl+M, Shift+Alt+M on a Mac) moves focus on instead.
+    // Tab indents; Ctrl+M (Shift+Alt+M on a Mac) makes Tab move focus on instead.
     keymap.of([
       ...closeBracketsKeymap,
       ...defaultKeymap,
       ...historyKeymap,
+      ...searchKeymap,
+      ...foldKeymap,
       ...completionKeymap,
       ...lintKeymap,
       indentWithTab,

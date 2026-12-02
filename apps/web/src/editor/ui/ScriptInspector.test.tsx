@@ -1,5 +1,5 @@
 import { EditorView } from '@codemirror/view';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
   type JsonValue,
   type NodeInstance,
@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { listboxButton, pickListboxOption } from '../../testing/listbox.ts';
 import { nodeStateFor } from '../model/issues.ts';
 import type { ApplyOptions, GraphOp } from './Canvas.tsx';
-import { ScriptInspector } from './ScriptInspector.tsx';
+import { PREVIEW_LINES, ScriptInspector } from './ScriptInspector.tsx';
 
 afterEach(cleanup);
 
@@ -58,7 +58,7 @@ function renderNode(settings: JsonValue, opts: { mayWrite?: boolean; readOnly?: 
   return { dispatch, lastSettings };
 }
 
-/** The code editor, once its chunk is in (until then the code is a plain text field). */
+/** The overlay's code editor, once its chunk is in (until then the code is a plain text field). */
 async function code() {
   await waitFor(() => expect(document.querySelector('.cm-content')).not.toBeNull());
   const content = screen.getByRole('textbox', { name: 'Code' });
@@ -95,9 +95,8 @@ describe('ScriptInspector', () => {
     expect(screen.getByText(/compute\(facts, params\) returns an object/)).toBeTruthy();
   });
 
-  it('shows the outputs and the parameters the header declares, and writes their values', async () => {
+  it('shows the outputs and the parameters the header declares, and writes their values', () => {
     const { lastSettings } = renderNode({ script: CODE, params: {} });
-    expect((await code()).view.state.doc.toString()).toBe(CODE);
     const outputs = screen.getByText('Big file').closest('ul');
     expect(outputs?.textContent).toContain('Small file');
     expect(outputs?.textContent).toContain('Error');
@@ -107,37 +106,100 @@ describe('ScriptInspector', () => {
     expect(lastSettings()).toEqual({ script: CODE, params: { strict: true } });
   });
 
-  it('edits the code in a code editor that says how to leave it', async () => {
-    const { lastSettings } = renderNode({ script: CODE, params: { minGb: 2 } });
-    const { content, view } = await code();
+  it('previews the first lines of the code, and the editor waits for the overlay', () => {
+    const long = `${CODE}${Array.from({ length: 6 }, (_, i) => `// line ${i}`).join('\n')}\n`;
+    renderNode({ script: long, params: {} });
+    const preview = document.querySelector('.script-preview pre');
+    expect(preview?.textContent?.split('\n').filter(Boolean)).toHaveLength(PREVIEW_LINES);
+    expect(preview?.textContent).toContain('// @output big Big file');
+    expect(screen.getByText('3 more lines')).toBeTruthy();
+    // The header's words stand out from the rest of the comment.
+    expect(document.querySelector('.script-preview-directive')?.textContent).toBe('@output');
+    expect(screen.getByRole('button', { name: 'Edit code' })).toBeTruthy();
+    expect(document.querySelector('.cm-editor')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('an empty node says it has no code yet', () => {
+    renderNode({ script: '', params: {} });
+    expect(screen.getByText('No code yet')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Edit code' })).toBeTruthy();
+  });
+
+  it('Edit code opens the overlay; Apply writes the code into the node and returns focus', async () => {
+    const { lastSettings, dispatch } = renderNode({ script: CODE, params: { minGb: 2 } });
+    const button = screen.getByRole('button', { name: 'Edit code' });
+    button.focus();
+    fireEvent.click(button);
+    const dialog = screen.getByRole('dialog', { name: 'Script code' });
+    const { view } = await code();
+    expect(view.state.doc.toString()).toBe(CODE);
     act(() =>
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: '// @output a A' },
         userEvent: 'input.type',
       }),
     );
+    // A draft until applied.
+    expect(dispatch).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
     expect(lastSettings()).toEqual({ script: '// @output a A', params: { minGb: 2 } });
-    const hint = document.getElementById(content.getAttribute('aria-describedby') ?? '');
-    expect(hint?.textContent).toContain('Escape, then Tab, leaves the code');
+    expect(dispatch.mock.calls.at(-1)?.[1]).toEqual({ coalesce: 'settings', key: 's:script' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(button);
   });
 
-  it('without workflows:scripts the code is read-only and says who can change it', async () => {
+  it('without workflows:scripts the code is view-only and says who can change it', async () => {
     renderNode({ script: CODE, params: {} }, { mayWrite: false });
-    const { content, view } = await code();
-    expect(view.state.readOnly).toBe(true);
-    expect(content.getAttribute('aria-readonly')).toBe('true');
-    expect(
-      screen.getByText('Only an admin can change the code (the workflows:scripts permission)'),
-    ).toBeTruthy();
+    const hint = 'Only an admin can change the code (the workflows:scripts permission)';
+    expect(screen.getByText(hint)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit code' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Start from the example' })).toBeNull();
     // Parameter values are settings, not code: anyone who edits the workflow may set them.
     expect((screen.getByLabelText('Minimum size (GB)') as HTMLInputElement).readOnly).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'View code' }));
+    const dialog = screen.getByRole('dialog', { name: 'Script code (read only)' });
+    const { content, view } = await code();
+    expect(view.state.readOnly).toBe(true);
+    expect(content.getAttribute('aria-readonly')).toBe('true');
+    expect(within(dialog).getByText(hint)).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Apply' })).toBeNull();
   });
 
-  it('lists the facts a script gets', () => {
-    renderNode({ script: CODE, params: {} });
-    fireEvent.click(screen.getByRole('button', { name: /Facts the script gets/ }));
-    expect(screen.getByText('facts.file.sizeBytes')).toBeTruthy();
-    expect(screen.getByText('facts.steps')).toBeTruthy();
+  it('a read-only editor (a past version, a narrow window) only views the code', () => {
+    renderNode({ script: CODE, params: {} }, { readOnly: true });
+    expect(screen.getByRole('button', { name: 'View code' })).toBeTruthy();
+    expect(screen.queryByText(/Only an admin/)).toBeNull();
+  });
+
+  it('an issue with the code is shown under the preview, and its field focus lands on the button', () => {
+    const instance: NodeInstance = {
+      id: 's',
+      type: SCRIPT_TYPE,
+      typeVersion: 1,
+      settings: { script: CODE, params: {} },
+      position: { x: 0, y: 0 },
+    };
+    render(
+      <ScriptInspector
+        instance={instance}
+        state={nodeStateFor('s', [
+          {
+            severity: 'error',
+            code: 'INVALID_SETTINGS',
+            message: 'The code has a syntax error',
+            nodeId: 's',
+            settingPath: 'script',
+          },
+        ])}
+        readOnly={false}
+        mayWrite
+        dispatch={vi.fn(() => true)}
+        focusField="script"
+      />,
+    );
+    expect(screen.getByText('The code has a syntax error')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit code' }));
   });
 });

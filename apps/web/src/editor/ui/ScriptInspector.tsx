@@ -2,8 +2,6 @@ import {
   type JsonValue,
   type NodeInstance,
   parseScriptHeader,
-  SCRIPT_FACT_FIELDS,
-  SCRIPT_LIMITS,
   SCRIPT_TEMPLATE,
   SCRIPT_VALUE_TEMPLATE,
   type ScriptParam,
@@ -11,24 +9,16 @@ import {
   scriptFileOutputs,
   scriptValueTypeText,
 } from '@transcoda/shared';
-import { lazy, Suspense, useEffect, useId, useRef } from 'react';
-import { Disclosure } from '../../components/Disclosure.tsx';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon.tsx';
 import { ListboxSelect } from '../../components/ListboxSelect.tsx';
 import { setSettings } from '../model/graph-ops.ts';
 import type { NodeState } from '../model/issues.ts';
 import type { InspectorDispatch } from './Inspector.tsx';
-// Type only: erased, so the editor's chunk stays out of this one.
-import type { ScriptCodeEditorProps } from './ScriptCodeEditor.tsx';
+import { ScriptCodeOverlay } from './ScriptCodeOverlay.tsx';
 
-// The code editor (CodeMirror) is its own chunk, fetched the first time a Script node is selected.
-// Until it is in, and if it fails to load, the code is a plain text field that works the same.
-const ScriptCodeEditor = lazy(() =>
-  import('./ScriptCodeEditor.tsx').then(
-    (m) => ({ default: m.ScriptCodeEditor }),
-    () => ({ default: ScriptCodeText }),
-  ),
-);
+/** Lines of code the inspector's preview shows; the overlay has the rest. */
+export const PREVIEW_LINES = 8;
 
 /** Script's settings, read leniently (no zod on settings in the browser). */
 export interface ScriptSettings {
@@ -50,10 +40,12 @@ export function readScriptSettings(settings: JsonValue): ScriptSettings {
 }
 
 /**
- * Script's settings (docs/script-node.md): the code, the outputs, values and parameters its header
- * declares, the parameters' values and the facts it gets. Each value is a port on the node that a
- * later step's data input takes, so it is listed with its type. Without `workflows:scripts`
- * (`mayWrite` false) the code is shown read-only: the server refuses a save that changes it.
+ * Script's settings (docs/script-node.md): a preview of the code, the outputs, values and
+ * parameters its header declares and the parameters' values. Each value is a port on the node that
+ * a later step's data input takes, so it is listed with its type. The code is written in a
+ * window-sized overlay ("Edit code", ScriptCodeOverlay), never in the narrow column. Without
+ * `workflows:scripts` (`mayWrite` false) the overlay is read-only ("View code"): the server refuses
+ * a save that changes the code.
  */
 export function ScriptInspector({
   instance,
@@ -90,26 +82,20 @@ export function ScriptInspector({
     write({ ...settings, params }, `params.${p.id}`);
   };
   const scriptIssue = state.fieldIssues.get('script')?.[0] ?? null;
-  const codeProps: ScriptCodeEditorProps = {
-    id: `${fieldId}-code`,
-    value: settings.script,
-    readOnly: codeLocked,
-    maxLength: SCRIPT_LIMITS.maxScriptChars,
-    labelledBy: `${fieldId}-label`,
-    describedBy: `${fieldId}-hint`,
-    invalid: scriptIssue !== null,
-    placeholderText: '// @output large Large\nfunction decide(facts, params) { … }',
-    focus: focusField === 'script',
-    onChange: (script) => write({ ...settings, script }, 'script'),
-  };
+  const [editing, setEditing] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusField === 'script') opener.current?.focus();
+  }, [focusField]);
+  const lockedNote = !mayWrite && !readOnly ? ONLY_ADMIN : null;
 
   return (
     <div className="node-form script-inspector">
       <div className={scriptIssue ? 'tc-field has-issue' : 'tc-field'} data-field="script">
         <div className="tc-field-head">
-          <label id={`${fieldId}-label`} htmlFor={`${fieldId}-code`} className="tc-field-label">
+          <span id={`${fieldId}-label`} className="tc-field-label">
             Code
-          </label>
+          </span>
           {settings.script === '' && !codeLocked && (
             <span className="script-examples">
               <button
@@ -129,23 +115,39 @@ export function ScriptInspector({
             </span>
           )}
         </div>
-        <Suspense fallback={<ScriptCodeText {...codeProps} />}>
-          <ScriptCodeEditor {...codeProps} />
-        </Suspense>
+        <ScriptPreview code={settings.script} labelledBy={`${fieldId}-label`} />
+        <button
+          ref={opener}
+          type="button"
+          className="btn btn-secondary btn-sm script-edit-code"
+          aria-describedby={`${fieldId}-hint`}
+          aria-invalid={scriptIssue ? true : undefined}
+          onClick={() => setEditing(true)}
+        >
+          <Icon name="code" size={16} />
+          {codeLocked ? 'View code' : 'Edit code'}
+        </button>
         <span id={`${fieldId}-hint`} className="tc-field-hint">
-          {!mayWrite && !readOnly
-            ? 'Only an admin can change the code (the workflows:scripts permission)'
-            : computes
+          {lockedNote ??
+            (computes
               ? 'compute(facts, params) returns an object with a key per value. “Try this node” on the canvas runs it on a file in a dry run.'
-              : 'decide(facts, params) returns the id of an output. “Try this node” on the canvas runs it on a file in a dry run.'}
-          {!codeLocked &&
-            ' Ctrl+Space suggests facts, params and outputs. Tab indents; Escape, then Tab, leaves the code.'}
+              : 'decide(facts, params) returns the id of an output. “Try this node” on the canvas runs it on a file in a dry run.')}
         </span>
         {scriptIssue && (
           <p className="tc-field-issue">
             <Icon name="alert" size={14} round />
             {scriptIssue.message}
           </p>
+        )}
+        {editing && (
+          <ScriptCodeOverlay
+            value={settings.script}
+            readOnly={codeLocked}
+            lockedNote={lockedNote}
+            onApply={(script) => write({ ...settings, script }, 'script')}
+            onClose={() => setEditing(false)}
+            returnFocusTo={opener}
+          />
         )}
       </div>
 
@@ -196,51 +198,56 @@ export function ScriptInspector({
           onChange={(v) => setParam(p, v)}
         />
       ))}
-
-      <Disclosure title="Facts the script gets" className="inspector-section">
-        <dl className="script-facts">
-          {SCRIPT_FACT_FIELDS.map((f) => (
-            <div key={f.path}>
-              <dt>
-                <code>{f.path}</code> <span className="tc-field-notset">{f.type}</span>
-              </dt>
-              <dd>{f.about}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="tc-field-hint">
-          Read only. Limits per run: {SCRIPT_LIMITS.cpuMs} ms, {SCRIPT_LIMITS.memoryMb} MB,{' '}
-          {SCRIPT_LIMITS.maxLogLines} console lines.
-        </p>
-      </Disclosure>
     </div>
   );
 }
 
-/** The code as a plain text field: while the editor loads, or when it could not be loaded. */
-function ScriptCodeText(p: ScriptCodeEditorProps) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (p.focus) ref.current?.focus();
-  }, [p.focus]);
+const ONLY_ADMIN = 'Only an admin can change the code (the workflows:scripts permission)';
+
+const DIRECTIVE = /^(\s*\/\/\s*)(@(?:output|param|value))\b(.*)$/;
+
+/**
+ * The first lines of the code, read-only, with comments and the header's words drawn apart (a few
+ * classes, no parser: the editor's chunk loads only with the overlay).
+ */
+function ScriptPreview({ code, labelledBy }: { code: string; labelledBy: string }) {
+  if (code === '') {
+    return <p className="script-preview script-preview-empty">No code yet</p>;
+  }
+  const all = code.replace(/\n$/, '').split('\n');
+  const more = all.length - PREVIEW_LINES;
+  // Keyed by line number: equal lines repeat.
+  const lines = all.slice(0, PREVIEW_LINES).map((text, at) => ({ number: at + 1, text }));
   return (
-    <textarea
-      ref={ref}
-      id={p.id}
-      className="input tc-input script-code"
-      value={p.value}
-      readOnly={p.readOnly}
-      spellCheck={false}
-      autoCapitalize="off"
-      autoCorrect="off"
-      rows={14}
-      maxLength={p.maxLength}
-      aria-describedby={p.describedBy}
-      aria-invalid={p.invalid ? true : undefined}
-      placeholder={p.placeholderText}
-      onChange={(e) => p.onChange(e.target.value)}
-    />
+    <figure className="script-preview" aria-labelledby={labelledBy}>
+      <pre>
+        {lines.map((l) => (
+          <PreviewLine key={l.number} line={l.text} />
+        ))}
+      </pre>
+      {more > 0 && (
+        <p className="script-preview-more">{more === 1 ? '1 more line' : `${more} more lines`}</p>
+      )}
+    </figure>
   );
+}
+
+function PreviewLine({ line }: { line: string }) {
+  const directive = DIRECTIVE.exec(line);
+  if (directive) {
+    return (
+      <span className="tok-comment">
+        {directive[1]}
+        <span className="script-preview-directive">{directive[2]}</span>
+        {directive[3]}
+        {'\n'}
+      </span>
+    );
+  }
+  if (line.trimStart().startsWith('//')) {
+    return <span className="tok-comment">{`${line}\n`}</span>;
+  }
+  return <span>{`${line}\n`}</span>;
 }
 
 function ParamField({

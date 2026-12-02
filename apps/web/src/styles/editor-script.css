@@ -1,29 +1,148 @@
-/* ---------- Script node inspector (editor/ui/ScriptInspector; docs/script-node.md) ---------- */
+/* ---------- Script node (editor/ui/ScriptInspector, ScriptCodeOverlay; docs/script-node.md) ---------- */
 
-.tc-field .tc-input.script-code {
-  height: auto;
-  min-height: 240px;
+/* The inspector's preview of the code: the first lines, read-only, under the Code label. */
+.script-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
   padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  margin: 0;
+  border-radius: var(--r-md);
+  background: var(--raised);
+  overflow: hidden;
+}
+
+.script-preview pre {
+  margin: 0;
+  overflow: hidden;
   font-family: var(--font-mono);
   font-size: var(--fs-mono);
   line-height: 1.5;
   white-space: pre;
+  font-variant-ligatures: none;
+  tab-size: 2;
+}
+
+.script-preview .tok-comment {
+  color: var(--faint);
+}
+
+.script-preview .script-preview-directive {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.script-preview-more,
+.script-preview-empty {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.script-edit-code {
+  align-self: flex-start;
+}
+
+/* The overlay: the editor beside a side panel of what the header declares and the facts. */
+.dialog-full .dialog-body {
+  padding: var(--sp-4) var(--sp-6);
+  overflow: hidden;
+}
+
+.script-overlay {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: var(--sp-6);
+}
+
+.script-overlay-code {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-height: 0;
+}
+
+.script-overlay-side {
+  min-height: 0;
+  overflow-y: auto;
+  padding-left: var(--sp-6);
+  border-left: 1px solid var(--line);
+  color: var(--text);
+}
+
+.script-overlay-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-5);
+}
+
+.script-overlay-list h3 {
+  margin: 0;
+}
+
+.script-overlay-status {
+  margin-right: auto;
+  align-self: center;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+/* On a phone the overlay is the whole screen: the code fills it, the side panel opens under it. */
+@media (max-width: 639px) {
+  .dialog-full .dialog-body {
+    padding: var(--sp-3) var(--sp-4);
+  }
+
+  .script-overlay {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: var(--sp-3);
+  }
+
+  .script-overlay-side {
+    max-height: 40dvh;
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+/* The code: CodeMirror (editor/ui/ScriptCodeEditor, loaded with the overlay), or the plain text
+   field while it loads. It fills the overlay's code column. */
+.input.tc-input.script-code {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  padding: var(--sp-2) var(--sp-3);
+  font-family: var(--font-mono);
+  /* Larger than the inspector's preview: this is where the code is read and written. */
+  font-size: var(--fs-ui);
+  line-height: 1.5;
+  white-space: pre;
   overflow-wrap: normal;
   overflow-x: auto;
-  resize: vertical;
+  resize: none;
   tab-size: 2;
   /* Code reads as typed: no ">=" drawn as one glyph. */
   font-variant-ligatures: none;
 }
 
-/* The code editor (editor/ui/ScriptCodeEditor, CodeMirror, loaded with the first Script node). Its
-   root carries .script-code too, so the field above sizes it. CodeMirror's own theme draws in fixed
-   colours from a style tag placed before this stylesheet; the rules below match it selector for
-   selector (or beat it) and use the tokens, so both themes follow DESIGN.md. */
-.tc-field .tc-input.script-code.cm-editor {
+/* ScriptCodeEditor's own element, around CodeMirror's. */
+.script-code-host {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* CodeMirror's own theme draws in fixed colours from a style tag placed before this stylesheet;
+   the rules below match it selector for selector (or beat it) and use the tokens, so both themes
+   follow DESIGN.md. */
+.input.tc-input.script-code.cm-editor {
   padding: 0;
-  max-height: 70vh;
-  resize: none;
   overflow: hidden;
 }
 
@@ -58,6 +177,28 @@
 }
 
 .script-code .cm-matchingBracket {
+  background: var(--line-strong);
+}
+
+.script-code .cm-activeLine {
+  background: var(--surface);
+}
+
+.script-code .cm-gutters .cm-activeLineGutter {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.script-code .cm-selectionMatch {
+  background: var(--line);
+}
+
+.script-code .cm-searchMatch {
+  background: var(--st-dry-bg);
+  outline: 1px solid var(--st-dry);
+}
+
+.script-code .cm-searchMatch-selected {
   background: var(--line-strong);
 }
 
@@ -114,6 +255,50 @@
   background: var(--surface);
   color: var(--text);
   box-shadow: 0 8px 24px var(--toolbar-shadow);
+}
+
+/* The search panel (Ctrl/Cmd+F) at the top of the code. */
+.script-code .cm-panels-top {
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.script-code .cm-panel.cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-12) var(--sp-2) var(--sp-3);
+  font-family: var(--font-ui);
+  font-size: var(--fs-ui);
+}
+
+.script-code .cm-panel.cm-search label {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.script-code .cm-textfield,
+.script-code .cm-button {
+  margin: 0;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1.5px solid var(--line-control);
+  border-radius: var(--r-sm);
+  background: var(--raised);
+  background-image: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-ui);
+}
+
+.script-code .cm-panel.cm-search [name="close"] {
+  top: var(--sp-1);
+  right: var(--sp-1);
+  width: var(--target-min);
+  height: var(--target-min);
+  color: var(--muted);
+  font-size: var(--fs-h3);
 }
 
 .script-code .cm-diagnostic {
@@ -184,10 +369,21 @@
 
 .script-outputs code,
 .script-facts code,
+.script-facts-group code,
 .script-inspector .tc-field-notset code {
   font-family: var(--font-mono);
   font-size: var(--fs-mono);
   color: var(--muted);
+}
+
+.script-facts-reference {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.script-facts-group {
+  margin: 0;
 }
 
 .script-facts {

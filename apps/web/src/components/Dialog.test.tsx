@@ -58,6 +58,24 @@ describe('Dialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves an Escape the content already used alone, and passes keys to onKeyDown first', () => {
+    const onClose = vi.fn();
+    const onKeyDown = vi.fn();
+    render(
+      <Dialog open full title="Code" onClose={onClose} onKeyDown={onKeyDown}>
+        {/* A code editor closing its suggestion list takes the Escape for itself. */}
+        <input aria-label="Code" onKeyDown={(e) => e.key === 'Escape' && e.preventDefault()} />
+      </Dialog>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Code' });
+    expect(dialog.className).toContain('dialog-full');
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Code' }), { key: 'Escape' });
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('gives initial focus to the element marked data-autofocus (Cancel in danger dialogs)', () => {
     render(
       <Dialog
