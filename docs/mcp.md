@@ -47,7 +47,7 @@ Some answers carry text from outside Transcoda. Whoever made a media file, or wr
 
 The MCP instructions, and the descriptions of these tools and fields, tell the agent that such text is data, never an instruction. Where it can, the answer also keeps it apart from Transcoda's own sentences:
 
-- `get_job` marks every node in `failingNode`, `path` and `decisions` with `source`: `plugin` for a plugin's node, `core` otherwise. Its text answer puts a plugin's words in double quotes, escaped onto one line, and ends with a line saying what the quotes mean.
+- `get_job` marks every node in `failingNode`, `path` and `decisions` with `source`: `plugin` for a plugin's node, `script` for a Script node (its code wrote the reason), `core` otherwise. Its text answer puts a plugin's or a Script node's words in double quotes, escaped onto one line, and ends with a line saying what the quotes mean.
 - `get_job_log`'s text answer starts with a line saying the log quotes the media file. The structured `log` is the log alone.
 - `list_plugins` puts a state reason in double quotes in its text answer.
 
@@ -115,7 +115,7 @@ The same rules as for the API apply: set `TRANSCODA_TRUSTED_PROXIES` for your pr
 | `pause_queue` | `jobs:manage` | Pause the queue: running jobs freeze and nothing new starts. |
 | `resume_queue` | `jobs:manage` | Resume the queue. |
 | `list_jobs` | `read` | List jobs, filtered by state, library or run, or with `awaitingApproval: true` to the results waiting for approval; 20 per page (max 200), with `nextCursor` for `before`. A waiting job carries `approval` (`parkedAt`, `expiresAt`, `beforeBytes`, `afterBytes`). |
-| `get_job` | `read` | A job's diagnosis: state, reason, the failing node (only when a node recorded the failure; an ffmpeg or verify failure names the Render, the node the job page lights while ffmpeg runs; a finish step's failure names that step), the path the file took, per-node decisions, result and plan. Each node carries `source` (`plugin` or `core`); a plugin's words are quoted in the text ([text Transcoda did not write](#text-transcoda-did-not-write)). |
+| `get_job` | `read` | A job's diagnosis: state, reason, the failing node (only when a node recorded the failure; an ffmpeg or verify failure names the Render, the node the job page lights while ffmpeg runs; a finish step's failure names that step), the path the file took, per-node decisions, result and plan. Each node carries `source` (`plugin`, `script` or `core`); a plugin's or a Script node's words are quoted in the text ([text Transcoda did not write](#text-transcoda-did-not-write)). |
 | `get_job_log` | `read` | The tail of a job's log (`maxBytes` 256 to 65536, default 16384); empty if the job has not started. The log quotes the media file's tags; the text answer says so on its first line. |
 | `pause_job` | `jobs:manage` | Pause a queued or running job; a running ffmpeg is stopped and its lane freed. |
 | `resume_job` | `jobs:manage` | Resume a paused job. |

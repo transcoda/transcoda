@@ -36,7 +36,7 @@ function decide(facts, params) {
 const traceOf = (id: string) =>
   listTrace(t.db, id)
     .filter((e) => e.nodeId === 's')
-    .map((e) => ({ port: e.port, reason: e.reason, findings: e.findings }));
+    .map((e) => ({ port: e.port, reason: e.reason, findings: e.findings, src: e.source }));
 
 describe('pipeline: Script node', () => {
   it('a dry run takes the output the script returns and keeps its console lines', async () => {
@@ -49,6 +49,8 @@ describe('pipeline: Script node', () => {
       port: 'big',
       reason: 'checked the size → Big',
       findings: { output: 'big', log: ['a.mkv 1000 hevc'] },
+      // Its code wrote the reason and the log: MCP marks such text as data (job-report.ts).
+      src: 'script',
     });
   });
 

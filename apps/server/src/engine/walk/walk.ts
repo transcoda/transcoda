@@ -40,7 +40,7 @@ import { type AutoPick, modelChanges, modelFromProbe } from '../model/model.ts';
 import { branchOutputs, type FinishOrderDeps, fileOutputs, finishOrder } from './finish-order.ts';
 import { picksOf, pluginGuard } from './model-diff.ts';
 import { nodeSettings } from './node-settings.ts';
-import { scriptContext, title } from './script-steps.ts';
+import { scriptContext, title, traceSource } from './script-steps.ts';
 import { traceInput } from './trace-input.ts';
 import type {
   DamagedBranch,
@@ -225,7 +225,7 @@ class Walker {
   def(n: NodeInstance, path: string[], phase: Phase = 'pass'): AnyNodeDefinition {
     const entry = this.deps.registry.get(n.type);
     if (!entry) return this.fail(n.id, path, 'pass', `unknown node type ${n.type}`);
-    this.sources.set(dataKey(path, n.id), entry.source.kind);
+    this.sources.set(dataKey(path, n.id), traceSource(n, entry.source.kind));
     const down = entry.unavailable?.() ?? null;
     if (down !== null && n.bypassed !== true) {
       return this.fail(n.id, path, phase, `${title(n, entry.def)} can't run: ${down}`);

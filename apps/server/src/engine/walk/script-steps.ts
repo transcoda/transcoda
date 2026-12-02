@@ -25,6 +25,14 @@ export function stepsBefore(
   });
 }
 
+/** Who writes a node's trace text: a Script node's code, else the node's own source. */
+export function traceSource(
+  n: NodeInstance,
+  kind: 'core' | 'plugin',
+): 'core' | 'plugin' | 'script' {
+  return n.type === SCRIPT_TYPE ? 'script' : kind;
+}
+
 /** What a Script node's hook context adds (`scriptSteps`, nodes/core/script.ts); {} for others. */
 export function scriptContext(
   n: NodeInstance,
