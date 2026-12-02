@@ -7,6 +7,8 @@ const at = '2026-10-17T09:00:00.000Z';
 
 type Network =
   PluginCatalogOutput['catalogs'][number]['plugins'][number]['versions'][number]['network'];
+type TestedWith =
+  PluginCatalogOutput['catalogs'][number]['plugins'][number]['versions'][number]['testedWith'];
 
 export function plugin(over: Partial<PluginSummary> = {}): PluginSummary {
   return {
@@ -27,6 +29,7 @@ export function plugin(over: Partial<PluginSummary> = {}): PluginSummary {
     icon: null,
     network: [],
     declarative: false,
+    testedWith: null,
     usedBy: [],
     lastTest: null,
     ...over,
@@ -134,6 +137,7 @@ export function catalogOutput(over: Partial<PluginCatalogOutput['catalogs'][numb
                 blocked: null,
                 network: [{ setting: 'url', label: 'Example URL' }] as Network,
                 declarative: false,
+                testedWith: null as TestedWith,
                 notes: [],
                 releaseUrl: null,
               },
@@ -150,6 +154,7 @@ export function catalogOutput(over: Partial<PluginCatalogOutput['catalogs'][numb
                 blocked: null,
                 network: null as Network,
                 declarative: false,
+                testedWith: null as TestedWith,
                 notes: [],
                 releaseUrl: null,
               },

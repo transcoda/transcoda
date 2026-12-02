@@ -190,12 +190,16 @@ describe('plugin schemas', () => {
       blocked: null,
       network: null,
       declarative: false,
+      testedWith: null,
       notes: [],
       releaseUrl: null,
     };
     const version = PluginCatalogVersionSchema;
     expect(version.safeParse({ ...v, declarative: true }).success).toBe(true);
     expect(version.safeParse({ ...v, declarative: undefined }).success).toBe(false);
+    expect(version.safeParse({ ...v, testedWith: { sonarr: ['4.0.20.3014'] } }).success).toBe(true);
+    expect(version.safeParse({ ...v, testedWith: { sonarr: ['4.x'] } }).success).toBe(false);
+    expect(version.safeParse({ ...v, testedWith: undefined }).success).toBe(false);
     expect(
       version.safeParse({ ...v, notes: [{ type: 'breaking', text: 'Set the URL again.' }] })
         .success,
@@ -262,6 +266,7 @@ describe('plugin schemas', () => {
       icon: null,
       network: [{ origin: 'https://discord.com' }],
       declarative: false,
+      testedWith: { sonarr: ['4.0.20.3014', '5.0.0.3041'] },
       usedBy: [{ id: 'w1', name: 'TV cleanup', active: true }],
       lastTest: { at: '2026-10-17T12:00:00.000Z', ok: false, kind: 'unreachable' },
       development: false,

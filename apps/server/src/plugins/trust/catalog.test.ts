@@ -232,6 +232,22 @@ describe('CatalogClient', () => {
     expect((await client().list([url])).entries).toEqual([]);
   });
 
+  it("carries a version's tested service builds through find(); a malformed list makes the index invalid", async () => {
+    const withTested = structuredClone(index);
+    const [first] = (withTested.plugins[0]?.versions ?? []) as Record<string, unknown>[];
+    if (!first) throw new Error('fixture has a version');
+    const testedWith = { sonarr: ['4.0.20.3014', '5.0.0.3041'], emby: ['4.10.2.0'] };
+    first.testedWith = testedWith;
+    const file = join(dir, 'tested.json');
+    writeFileSync(file, JSON.stringify(withTested));
+    const url = pathToFileURL(file).href;
+    expect((await client().find([url], 'example', '1.0.0'))?.testedWith).toEqual(testedWith);
+    expect(await client().find([url], 'example', '2.0.0')).not.toHaveProperty('testedWith');
+    first.testedWith = { sonarr: ['develop'] };
+    writeFileSync(file, JSON.stringify(withTested));
+    expect((await client().list([url])).entries).toEqual([]);
+  });
+
   it("carries a version's notes through list(); bad notes are dropped, not the index", async () => {
     const withNotes = structuredClone(index);
     const notes = [

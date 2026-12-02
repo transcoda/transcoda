@@ -21,6 +21,8 @@ import {
   SERVER_LOG_DOCS,
   webLink,
 } from './plugin-text.ts';
+import { TestedBuildList } from './TestedWith.tsx';
+import { TESTED_WITH_TIP } from './tested-text.ts';
 
 export type Entry = CatalogView['plugins'][number];
 export type Version = Entry['versions'][number];
@@ -156,6 +158,17 @@ export function InstallDialog({
             <dt>Checksum (SHA-256)</dt>
             <Checksum sha256={target.version.sha256} />
           </div>
+          {target.version.testedWith ? (
+            <div>
+              <dt>
+                Tested with
+                <InfoTip label="What does tested with mean?" text={TESTED_WITH_TIP} />
+              </dt>
+              <dd>
+                <TestedBuildList testedWith={target.version.testedWith} />
+              </dd>
+            </div>
+          ) : null}
           {attestation ? (
             <div>
               <dt>
