@@ -38,12 +38,12 @@ type Meta = Pick<NodeMetadata, 'type' | 'kind' | 'finishPhase' | 'inputs' | 'out
 const emptySettings = z.toJSONSchema(z.object({}).loose(), { io: 'input' }) as JsonValue;
 
 /** A plugin node whose host answers like the real plugin would, without a network. */
-function fake(plugin: string, m: Meta, answer: () => JsonValue): RegisteredNode {
+function fake(plugin: string, m: Meta, answer: () => JsonValue, version = 1): RegisteredNode {
   const source = { kind: 'plugin', name: plugin, version: '1.0.0' } as const;
   const def = remoteNodeDefinition(
     {
       ...m,
-      version: 1,
+      version,
       title: m.type,
       description: 'A fake of a plugin node.',
       icon: 'plug',
@@ -59,7 +59,19 @@ function fake(plugin: string, m: Meta, answer: () => JsonValue): RegisteredNode 
   return { def, source };
 }
 
-const finishFake = (plugin: string, type: string, phase: NonNullable<Meta['finishPhase']>) =>
+/** Sonarr's Rescan from plugin 1.4: node version 2, with Listed and Not listed outputs. */
+const rescanOutputs: Meta['outputs'] = [
+  { id: 'listed', label: 'Listed', type: 'file' },
+  { id: 'missing', label: 'Not listed', type: 'file' },
+];
+
+const finishFake = (
+  plugin: string,
+  type: string,
+  phase: NonNullable<Meta['finishPhase']>,
+  outputs: Meta['outputs'] = [],
+  version = 1,
+) =>
   fake(
     plugin,
     {
@@ -67,10 +79,11 @@ const finishFake = (plugin: string, type: string, phase: NonNullable<Meta['finis
       kind: 'finish',
       finishPhase: phase,
       inputs: [filePort],
-      outputs: [],
+      outputs,
       hooks: ['finish'],
     },
     () => ({ actions: [{ kind: 'plugin', description: type, required: false }], reason: type }),
+    version,
   );
 
 function registry(): NodeRegistry {
@@ -95,7 +108,7 @@ function registry(): NodeRegistry {
         reason: 'original language Japanese (jpn)',
       }),
     ),
-    finishFake('sonarr', 'sonarr:rescan', 'library-manager'),
+    finishFake('sonarr', 'sonarr:rescan', 'library-manager', rescanOutputs, 2),
     finishFake('jellyfin', 'jellyfin:refresh', 'media-server'),
     finishFake('ntfy', 'ntfy:notify', 'notify'),
   ]);
