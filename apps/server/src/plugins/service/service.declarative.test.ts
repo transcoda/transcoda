@@ -161,6 +161,17 @@ const CHIRPLINE = readFileSync(
   'utf8',
 );
 
+// Long, distinctive parts of the secret urls, so a leak check cannot match unrelated log text (a
+// port, a timing, an id) by chance. Each is longer than the redactor's minimum, so each segment is
+// also redacted on its own.
+const HOOK_ID = 'HookId-5e8a2c71f04b';
+const HOOK_TOKEN = 'S3cr3tHookToken-a8c41e5b97f0';
+const CANDIDATE_TOKEN = 'C4ndid4teHookToken-93b07d6e2a15';
+const BAD_TOKEN = 'RefusedHookToken-6f2d8b04c1e7';
+const BAD_PASSWORD = 'HookPassw0rd-0d47e9a3b2c6';
+const LEAK = new RegExp([HOOK_ID, HOOK_TOKEN, CANDIDATE_TOKEN].join('|'));
+const BAD_LEAK = new RegExp([BAD_TOKEN, BAD_PASSWORD].join('|'));
+
 describe('a declarative plugin with a secret webhook url', () => {
   it('stores it sealed, shows it only as set, and sends its path only to its own origin', async () => {
     const seen: Array<{ method: string; url: string }> = [];
@@ -170,8 +181,8 @@ describe('a declarative plugin with a secret webhook url', () => {
     });
     await new Promise<void>((resolve) => target.listen(0, '127.0.0.1', resolve));
     const origin = `http://127.0.0.1:${(target.address() as AddressInfo).port}`;
-    const hook = `${origin}/api/hooks/4417/s3cr3t-Token-0123456789`;
-    const candidate = `${origin}/api/hooks/4417/c4ndid4te-Token-0123456789`;
+    const hook = `${origin}/api/hooks/${HOOK_ID}/${HOOK_TOKEN}`;
+    const candidate = `${origin}/api/hooks/${HOOK_ID}/${CANDIDATE_TOKEN}`;
     try {
       served.set(key('chirpline', '1.0.0'), {
         name: 'chirpline',
@@ -196,15 +207,15 @@ describe('a declarative plugin with a secret webhook url', () => {
       const saved = await t.deps.plugins.saveSettings('chirpline', { webhook: hook });
       // Never a hint of its last characters: a url is not token-like.
       expect(saved.settings).toEqual({ webhook: { set: true } });
-      expect(JSON.stringify(findPluginSettings(t.db, 'chirpline'))).not.toMatch(/s3cr3t|4417/);
+      expect(JSON.stringify(findPluginSettings(t.db, 'chirpline'))).not.toMatch(LEAK);
 
       const stored = await t.deps.plugins.testSettings('chirpline', { webhook: { set: true } });
       expect(stored).toEqual({ ok: true, message: 'Connected to the Chirpline channel general' });
       const tested = await t.deps.plugins.testSettings('chirpline', { webhook: candidate });
       expect(tested).toMatchObject({ ok: true });
       expect(seen).toEqual([
-        { method: 'GET', url: '/api/hooks/4417/s3cr3t-Token-0123456789' },
-        { method: 'GET', url: '/api/hooks/4417/c4ndid4te-Token-0123456789' },
+        { method: 'GET', url: `/api/hooks/${HOOK_ID}/${HOOK_TOKEN}` },
+        { method: 'GET', url: `/api/hooks/${HOOK_ID}/${CANDIDATE_TOKEN}` },
       ]);
 
       const shown = [
@@ -215,14 +226,20 @@ describe('a declarative plugin with a secret webhook url', () => {
         stored,
         tested,
       ];
-      expect(JSON.stringify(shown)).not.toMatch(/s3cr3t|c4ndid4te|4417/);
+      expect(JSON.stringify(shown)).not.toMatch(LEAK);
 
       // Stopped, the plugin's zod cannot check a save: the server refuses a bad url itself.
       await t.deps.plugins.disable('chirpline');
       for (const [bad, why] of [
-        [`http://user:pw@${origin.slice('http://'.length)}/api/hooks/s3cr3t`, /user name/],
-        [`ftp://${origin.slice('http://'.length)}/api/hooks/s3cr3t`, /https:\/\/ or http:\/\//],
-        [`${origin}/api/hooks/s3cr3t#frag`, /fragment/],
+        [
+          `http://hookuser:${BAD_PASSWORD}@${origin.slice('http://'.length)}/api/hooks/${BAD_TOKEN}`,
+          /user name/,
+        ],
+        [
+          `ftp://${origin.slice('http://'.length)}/api/hooks/${BAD_TOKEN}`,
+          /https:\/\/ or http:\/\//,
+        ],
+        [`${origin}/api/hooks/${BAD_TOKEN}#frag`, /fragment/],
       ] as const) {
         const refused = t.deps.plugins.saveSettings('chirpline', { webhook: bad });
         await expect(refused, bad).rejects.toMatchObject({
@@ -230,7 +247,7 @@ describe('a declarative plugin with a secret webhook url', () => {
           issues: [{ path: 'webhook', message: expect.stringMatching(why) }],
         });
         await refused.catch((e: unknown) => {
-          expect(JSON.stringify(e)).not.toMatch(/s3cr3t|user:pw/);
+          expect(JSON.stringify(e)).not.toMatch(BAD_LEAK);
         });
       }
       await t.deps.plugins.saveSettings('chirpline', { webhook: hook });

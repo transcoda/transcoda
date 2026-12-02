@@ -18,6 +18,12 @@ const CHIRPLINE = fileURLToPath(
 );
 const SETTINGS = { url: 'http://larchlight:7070', apiKey: 'K-SECRET-42', mappings: [] };
 
+// Long, distinctive parts of the secret webhook url, so a leak check cannot match other message
+// text by chance; each is longer than the redactor's minimum, so each is redacted on its own too.
+const HOOK_ID = 'HookId-2b6e0f9d71a4';
+const HOOK_TOKEN = 'S3cr3tHookToken-c5a17e3f08d2';
+const LEAK = new RegExp(`${HOOK_ID}|${HOOK_TOKEN}`);
+
 const started: HostHandle[] = [];
 afterEach(async () => {
   await Promise.all(started.splice(0).map((h) => h.stop()));
@@ -108,7 +114,7 @@ describe('plugin host, declarative plugin', () => {
   });
 
   it('sends a secret webhook url only as its origin and a token', async () => {
-    const hook = 'https://chirpline.example.test/api/hooks/4417/s3cr3t-Token';
+    const hook = `https://chirpline.example.test/api/hooks/${HOOK_ID}/${HOOK_TOKEN}`;
     const h = await spawnHost({
       hostPath: hostPath(),
       bundlePath: CHIRPLINE,
@@ -141,7 +147,7 @@ describe('plugin host, declarative plugin', () => {
       settings: { thread: '42' },
     });
     const fetch = await h.next('fetch');
-    expect(JSON.stringify(fetch)).not.toMatch(/s3cr3t|4417/);
+    expect(JSON.stringify(fetch)).not.toMatch(LEAK);
     expect(fetch.input).toMatchObject({
       url: 'https://chirpline.example.test/__TRANSCODA_SECRET__webhook__surl__?wait=true&thread_id=42',
       method: 'POST',
@@ -154,7 +160,7 @@ describe('plugin host, declarative plugin', () => {
       error: { kind: 'refused', message: `echoed ${hook}` },
     });
     const result = (await h.next('result')) as Result;
-    expect(JSON.stringify(result)).not.toMatch(/s3cr3t|4417/);
+    expect(JSON.stringify(result)).not.toMatch(LEAK);
     expect(result).toMatchObject({ id: 'run-1', ok: true, result: { ok: false } });
   });
 
@@ -165,10 +171,12 @@ describe('plugin host, declarative plugin', () => {
       v: PROTOCOL_VERSION,
       id: 'test-1',
       type: 'test',
-      settings: { webhook: 'https://Chirpline.example.test:443/api/hooks/4417/s3cr3t-Token' },
+      settings: {
+        webhook: `https://Chirpline.example.test:443/api/hooks/${HOOK_ID}/${HOOK_TOKEN}`,
+      },
     });
     const fetch = await h.next('fetch');
-    expect(JSON.stringify(fetch)).not.toMatch(/s3cr3t|4417/);
+    expect(JSON.stringify(fetch)).not.toMatch(LEAK);
     expect(fetch.input).toMatchObject({
       url: 'https://chirpline.example.test/__TRANSCODA_SECRET__webhook__surl__',
     });
