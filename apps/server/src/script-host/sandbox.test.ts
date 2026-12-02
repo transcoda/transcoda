@@ -14,10 +14,10 @@ const limits: ScriptRunLimits = {
   maxReasonChars: SCRIPT_LIMITS.maxReasonChars,
   maxResultBytes: SCRIPT_LIMITS.maxResultBytes,
 };
-/** The memories the runs were given, newest last. */
-const memories: WasmMemory[] = [];
+/** The memory the latest run was given (only that one, so earlier ones can be collected). */
+let lastMemory: WasmMemory | null = null;
 const newModule: ModuleFactory = (wasmMemory) => {
-  memories.push(wasmMemory);
+  lastMemory = wasmMemory;
   return newQuickJSWASMModuleFromVariant(newVariant(variant, { wasmMemory }));
 };
 const facts = { version: 1, file: { name: 'Lantern Bay.mkv', sizeBytes: 5e9 } };
@@ -213,9 +213,7 @@ describe('runInSandbox', () => {
     expect(result).toMatchObject({ ok: false, kind: 'memory' });
     // Its WebAssembly memory stopped at the initial 16 MiB plus the limit, and quickly: QuickJS's own
     // limit alone let it grow to 2 GiB first (#510).
-    expect(memories.at(-1)?.buffer.byteLength).toBeLessThanOrEqual(
-      (16 + limits.memoryMb) * 2 ** 20,
-    );
+    expect(lastMemory?.buffer.byteLength).toBeLessThanOrEqual((16 + limits.memoryMb) * 2 ** 20);
     expect(result.ms).toBeLessThan(limits.cpuMs);
     const string = await run(`function decide() { let s = 'x'; for (;;) s += s; }`);
     expect(string.result.ok).toBe(false);
