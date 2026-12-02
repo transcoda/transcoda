@@ -391,6 +391,31 @@
     background: var(--raised);
     box-shadow: 0 -8px 24px var(--toolbar-shadow);
   }
+
+  /* The sheet has no fixed height (max-height only), so it scrolls as one: the inspector keeps its
+     full height above the issues instead of shrinking to fit (the desktop column's
+     flex: 1 1 auto and min-height: 0 squeezed it to a sliver, and its header drew over the issues
+     list, #517). One scroller on a phone, so the body and the issues list do not scroll apart. */
+  .inspector-col.is-sheet > .inspector {
+    flex: none;
+  }
+
+  .inspector-col.is-sheet .inspector-body {
+    overflow-y: visible;
+  }
+
+  .inspector-col.is-sheet .issues-list {
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  /* Close stays in reach while the sheet scrolls. */
+  .inspector-col.is-sheet > .sheet-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--raised);
+  }
 }
 
 /* The bottom sheet's own header (only rendered below 1024 px): its Close button. */

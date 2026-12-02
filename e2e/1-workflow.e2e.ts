@@ -64,3 +64,44 @@ test('a library and a workflow built from an example, then activated', async ({ 
   await expect(row.getByRole('link', { name: 'Save space' })).toBeVisible();
   await expect(row.getByText('Active')).toBeVisible();
 });
+
+// At phone width the inspector is a bottom sheet that scrolls as one (#517): a selected node's
+// header and settings keep their full height above the issues list, never squeezed under it.
+test('on a phone the inspector sheet shows a node in full above the issues', async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Save space' }).click();
+  await expect(page.getByText(/needs a wider window/)).toBeVisible();
+  const sheet = page.getByRole('complementary', { name: 'Inspector' });
+
+  // A card's title, and the node type the inspector's heading names.
+  for (const [title, type] of [
+    ['Already HEVC?', 'Video is'],
+    ['Encode video', 'Encode video'],
+  ] as const) {
+    const close = page.getByRole('button', { name: 'Close inspector' });
+    if (await close.isVisible()) await close.click();
+    // The node may sit outside the small viewport, under the sheet: a click event selects it.
+    await canvasNode(page, title).dispatchEvent('click');
+    await expect(sheet.getByRole('heading', { name: type, level: 2 })).toBeVisible();
+
+    const layout = await sheet.evaluate((col) => {
+      const box = (selector: string) => {
+        const el = col.querySelector<HTMLElement>(selector);
+        if (!el) throw new Error(`no ${selector} in the inspector sheet`);
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, clipped: el.scrollHeight - el.clientHeight };
+      };
+      return {
+        inspector: box('.inspector'),
+        body: box('.inspector-body'),
+        issues: box('.inspector-issues-region'),
+      };
+    });
+    // Nothing of the inspector is squeezed out of its box...
+    expect(layout.inspector.clipped).toBeLessThanOrEqual(1);
+    expect(layout.body.clipped).toBeLessThanOrEqual(1);
+    // ...and the issues list starts below it, not on top of it.
+    expect(layout.inspector.bottom).toBeLessThanOrEqual(layout.issues.top + 1);
+  }
+});
