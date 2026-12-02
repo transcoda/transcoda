@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import type { Job, JobDetail, JobsQueueOutput } from '@transcoda/contract';
 import type { Issue } from '@transcoda/shared';
 import { ACTIVE_JOB_STATES } from '@transcoda/shared';
@@ -8,6 +9,7 @@ import { findLibrary } from '../../db/repos/libraries.ts';
 import { filePathsOf, resolveShowSelection } from '../../db/repos/library-files.ts';
 import type { LibraryUnreachable, QueueResult } from '../../engine/queue/queue-service.ts';
 import type { RunHoursHold } from '../../engine/queue/run-hours.ts';
+import { recordAudit } from '../audit.ts';
 import type { AuthContext } from '../context.ts';
 import { os, requireAnyScope, requireHumanSessionWith, requireScope } from '../middleware.ts';
 import { redactGraph } from '../redact.ts';
@@ -395,24 +397,35 @@ export const deleteTestOutput = os.jobs.deleteTestOutput
     return { ok: true as const };
   });
 
+const jobTarget = (job: { id: string; path: string }) => ({
+  kind: 'job',
+  id: job.id,
+  name: basename(job.path),
+});
+
 // A session, or a token with `jobs:approve` (approve_job and reject_job over MCP). The answer is
 // recorded as the token's user. JOB_NOT_ACTIVE when nothing waits (answered already, or never parked).
 export const approve = os.jobs.approve
   .use(requireScope('jobs:approve'))
   .handler(({ context, input, errors }) => {
-    if (!findJob(context.deps.db, input.id)) throw errors.NOT_FOUND();
+    const job = findJob(context.deps.db, input.id);
+    if (!job) throw errors.NOT_FOUND();
     if (context.deps.engine.approve(input.id, context.auth.user.username) !== 'ok') {
       throw errors.JOB_NOT_ACTIVE({ message: 'The job is not waiting for approval' });
     }
+    // About one file: its name is the target (approving lets the result replace the original).
+    recordAudit(context, 'job.approved', { target: jobTarget(job) });
     return { ok: true as const };
   });
 
 export const reject = os.jobs.reject
   .use(requireScope('jobs:approve'))
   .handler(({ context, input, errors }) => {
-    if (!findJob(context.deps.db, input.id)) throw errors.NOT_FOUND();
+    const job = findJob(context.deps.db, input.id);
+    if (!job) throw errors.NOT_FOUND();
     if (context.deps.engine.reject(input.id, context.auth.user.username) !== 'ok') {
       throw errors.JOB_NOT_ACTIVE({ message: 'The job is not waiting for approval' });
     }
+    recordAudit(context, 'job.rejected', { target: jobTarget(job) });
     return { ok: true as const };
   });

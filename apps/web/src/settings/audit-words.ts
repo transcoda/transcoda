@@ -1,0 +1,150 @@
+import type { AuditActor, AuditDetailValue, AuditEntry, AuditVia } from '@transcoda/contract';
+import type { AuditAction, AuditArea } from '@transcoda/shared';
+import { fmtBytes } from '../lib/bytes.ts';
+
+/**
+ * How the audit log page words each action. Keyed by `AUDIT_ACTIONS`, so a new action (a future
+ * `workflow.script_changed`, say) does not type-check until it has its words here.
+ */
+export const AUDIT_ACTION_WORDS: Record<AuditAction, string> = {
+  'auth.setup': 'Created the first account',
+  'auth.signed_in': 'Signed in',
+  'auth.sign_in_failed': 'Sign-in failed',
+  'auth.signed_out': 'Signed out',
+  'auth.password_changed': 'Changed the password',
+  'token.created': 'Created an API token',
+  'token.revoked': 'Revoked an API token',
+  'token.first_used': 'Used an API token for the first time',
+  'workflow.created': 'Created a workflow',
+  'workflow.saved': 'Saved a workflow',
+  'workflow.duplicated': 'Duplicated a workflow',
+  'workflow.renamed': 'Renamed a workflow',
+  'workflow.activated': 'Activated a workflow',
+  'workflow.deactivated': 'Deactivated a workflow',
+  'workflow.deleted': 'Deleted a workflow',
+  'plugin.installed': 'Installed a plugin',
+  'plugin.updated': 'Updated a plugin',
+  'plugin.removed': 'Removed a plugin',
+  'plugin.enabled': 'Enabled a plugin',
+  'plugin.disabled': 'Disabled a plugin',
+  'plugin.settings_changed': 'Changed plugin settings',
+  'plugin.catalog_added': 'Added a plugin catalog',
+  'plugin.catalog_removed': 'Removed a plugin catalog',
+  'settings.changed': 'Changed settings',
+  'library.created': 'Added a library',
+  'library.changed': 'Changed a library',
+  'library.deleted': 'Deleted a library',
+  'job.approved': 'Approved a result',
+  'job.rejected': 'Rejected a result',
+  'recycle.restored': 'Restored from the recycle folder',
+  'recycle.deleted': 'Deleted from the recycle folder',
+  'recycle.emptied': 'Emptied the recycle folder',
+};
+
+/** The action filter's groups. */
+export const AUDIT_AREA_WORDS: Record<AuditArea, string> = {
+  auth: 'Sign-in',
+  token: 'API tokens',
+  workflow: 'Workflows',
+  plugin: 'Plugins',
+  settings: 'Settings',
+  library: 'Libraries',
+  job: 'Approvals',
+  recycle: 'Recycle folder',
+};
+
+export const VIA_WORDS: Record<AuditVia, string> = {
+  session: 'Web UI',
+  api: 'API',
+  mcp: 'MCP',
+};
+
+/** Who did it: the main line and, for a token or a named failed sign-in, the line under it. */
+export function whoText(actor: AuditActor): { name: string; sub: string | null } {
+  switch (actor.kind) {
+    case 'user':
+      return { name: actor.name ?? 'Unknown user', sub: null };
+    case 'token':
+      return {
+        name: actor.tokenName ?? 'A deleted token',
+        sub: actor.name === null ? 'API token' : `API token of ${actor.name}`,
+      };
+    case 'anonymous':
+      return { name: 'Not signed in', sub: actor.name === null ? null : `as ${actor.name}` };
+    case 'system':
+      return { name: 'Transcoda', sub: null };
+  }
+}
+
+const TARGET_WORDS: Record<string, string> = {
+  workflow: 'Workflow',
+  plugin: 'Plugin',
+  catalog: 'Catalog',
+  library: 'Library',
+  token: 'Token',
+  job: 'File',
+  file: 'File',
+  user: 'Account',
+};
+
+/** What it was done to: "Workflow", "Shrink movies"; null when the entry has no target. */
+export function targetText(entry: AuditEntry): { kind: string; name: string } | null {
+  const { target } = entry;
+  if (target === null) return null;
+  return {
+    kind: TARGET_WORDS[target.kind] ?? target.kind,
+    name: target.name ?? target.id ?? '—',
+  };
+}
+
+const list = (v: AuditDetailValue | undefined): string =>
+  Array.isArray(v) ? v.join(', ') : v === undefined || v === null ? '' : String(v);
+
+const num = (v: AuditDetailValue | undefined): number | null => (typeof v === 'number' ? v : null);
+
+/** The details line under the action: "v4", "Scopes: read, plan", "Fields: apiKey". */
+export function detailText(entry: AuditEntry): string | null {
+  const d = entry.details;
+  switch (entry.action) {
+    case 'workflow.created':
+    case 'workflow.saved':
+    case 'workflow.activated':
+    case 'workflow.deactivated':
+      return num(d.version) === null ? null : `v${d.version}`;
+    case 'workflow.duplicated':
+      return num(d.fromVersion) === null ? null : `From v${d.fromVersion}`;
+    case 'workflow.renamed':
+      return typeof d.from === 'string' ? `Was ${d.from}` : null;
+    case 'token.created':
+    case 'token.first_used':
+      return Array.isArray(d.scopes) ? `Scopes: ${list(d.scopes)}` : null;
+    case 'plugin.installed':
+      return typeof d.version === 'string' ? `Version ${d.version}` : null;
+    case 'plugin.updated':
+      return typeof d.version === 'string'
+        ? `${typeof d.from === 'string' ? `${d.from} → ` : ''}${d.version}`
+        : null;
+    case 'plugin.settings_changed':
+    case 'library.changed':
+      return Array.isArray(d.fields) ? `Changed: ${list(d.fields)}` : null;
+    case 'library.created':
+    case 'library.deleted':
+      return typeof d.path === 'string' ? d.path : null;
+    case 'recycle.deleted':
+      return num(d.bytes) === null ? null : fmtBytes(num(d.bytes) ?? 0);
+    case 'recycle.emptied': {
+      const removed = num(d.removed);
+      if (removed === null) return null;
+      const files = removed === 1 ? '1 file' : `${removed} files`;
+      return `${files}, ${fmtBytes(num(d.bytes) ?? 0)}`;
+    }
+    case 'settings.changed': {
+      const keys = Object.keys(d);
+      return keys.length === 0
+        ? null
+        : keys.map((k) => `${k}: ${list(d[k]) || 'none'}`).join(' · ');
+    }
+    default:
+      return null;
+  }
+}

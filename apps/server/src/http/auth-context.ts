@@ -1,4 +1,5 @@
 import { readCookie, SESSION_COOKIE } from '../auth/cookies.ts';
+import { clientIp } from '../auth/request-info.ts';
 import { findUserById } from '../db/repos/users.ts';
 import type { AppDeps, AuthContext } from '../rpc/context.ts';
 
@@ -15,11 +16,20 @@ export interface ResolvedAuth {
  * Resolve the caller. A bearer header is authoritative: an invalid one yields `none` and never
  * falls back to the cookie. A cookie that is present but invalid asks the caller to clear it.
  */
-export async function resolveAuth(req: Request, deps: AppDeps): Promise<ResolvedAuth> {
+export async function resolveAuth(
+  req: Request,
+  deps: AppDeps,
+  remoteAddr = '',
+): Promise<ResolvedAuth> {
   const authorization = req.headers.get('authorization');
   if (authorization !== null && /^\s*bearer(\s|$)/i.test(authorization)) {
     const m = /^\s*bearer\s+(\S+)\s*$/i.exec(authorization);
-    const found = m?.[1] ? deps.tokens.authenticate(m[1]) : null;
+    const found = m?.[1]
+      ? deps.tokens.authenticate(m[1], {
+          ip: clientIp(req, remoteAddr, deps.trustedProxies) || null,
+          via: 'api',
+        })
+      : null;
     if (!found) return { auth: NONE, clearCookie: false };
     return {
       auth: { kind: 'token', user: found.user, tokenId: found.tokenId, scopes: found.scopes },

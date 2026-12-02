@@ -1,4 +1,4 @@
-import { DEFAULT_LIMITS, type JsonValue } from '@transcoda/shared';
+import { AUDIT_RETENTION_DAYS_DEFAULT, DEFAULT_LIMITS, type JsonValue } from '@transcoda/shared';
 import type { ZodType } from 'zod';
 import type { Database } from '../open.ts';
 
@@ -28,6 +28,7 @@ export const SETTING_KEYS = {
   encodeDevice: 'engine.encodeDevice',
   gpuOrder: 'engine.gpuOrder',
   pluginDevMode: 'plugins.devMode',
+  auditRetentionDays: 'audit.retentionDays',
 } as const;
 export type SettingKey = (typeof SETTING_KEYS)[keyof typeof SETTING_KEYS];
 
@@ -47,6 +48,8 @@ export const SETTING_DEFAULTS = {
   gpuOrder: [],
   /** Plugin developer mode; it also needs TRANSCODA_PLUGIN_DEV_DIR. */
   pluginDevMode: false,
+  /** Days an audit log entry is kept. */
+  auditRetentionDays: AUDIT_RETENTION_DAYS_DEFAULT,
 } as const satisfies Record<keyof typeof SETTING_KEYS, JsonValue>;
 
 /** A typed setting, or `fallback` when the row is missing. */

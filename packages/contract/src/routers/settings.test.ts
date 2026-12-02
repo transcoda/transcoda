@@ -35,6 +35,9 @@ describe('settings router', () => {
       { serverName: 'a\nb' },
       { serverName: 'x'.repeat(65) },
       { theme: 'sepia' },
+      { auditRetentionDays: 0 },
+      { auditRetentionDays: 3651 },
+      { auditRetentionDays: 1.5 },
     ];
     for (const input of refused) {
       expect(SettingsUpdateInputSchema.safeParse(input).success, JSON.stringify(input)).toBe(false);
@@ -48,6 +51,8 @@ describe('settings router', () => {
       { pluginCallTimeoutMs: 3_600_000 },
       { testEncodeKeepHours: 0 },
       { testEncodeKeepHours: 72 },
+      { auditRetentionDays: 1 },
+      { auditRetentionDays: 3650 },
     ];
     for (const input of accepted) {
       expect(SettingsUpdateInputSchema.safeParse(input).success, JSON.stringify(input)).toBe(true);

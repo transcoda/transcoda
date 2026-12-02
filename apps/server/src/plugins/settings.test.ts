@@ -1,6 +1,6 @@
 import type { PluginManifest } from '@transcoda/shared';
 import { describe, expect, it } from 'vitest';
-import { policyOf } from './settings.ts';
+import { changedFields, policyOf } from './settings.ts';
 import { TEST_MANIFEST } from './testing/fake-child.ts';
 
 const integration = (allowedOrigins: string[]) => ({ settingsSchema: {}, allowedOrigins });
@@ -86,5 +86,19 @@ describe('policyOf', () => {
       allowedOrigins: [],
       allowInsecureTls: false,
     });
+  });
+});
+
+describe('changedFields', () => {
+  it('names the fields added, removed or changed, sorted; a kept ciphertext is no change', () => {
+    const sealed = { $enc: 'v1:abc' };
+    expect(
+      changedFields(
+        { url: 'http://a.test', apiKey: sealed, port: 1, gone: true },
+        { url: 'http://b.test', apiKey: sealed, port: 1, added: 'x' },
+      ),
+    ).toEqual(['added', 'gone', 'url']);
+    expect(changedFields({ apiKey: sealed }, { apiKey: { $enc: 'v1:def' } })).toEqual(['apiKey']);
+    expect(changedFields({}, {})).toEqual([]);
   });
 });

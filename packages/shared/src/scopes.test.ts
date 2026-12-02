@@ -11,7 +11,7 @@ describe('token scopes', () => {
     expect(isTokenScope(undefined)).toBe(false);
   });
 
-  it('has exactly seven scopes, metrics last', () => {
+  it('has exactly eight scopes, metrics last', () => {
     expect(TOKEN_SCOPES).toEqual([
       'read',
       'plan',
@@ -19,6 +19,7 @@ describe('token scopes', () => {
       'jobs:manage',
       'jobs:approve',
       'workflows:write',
+      'audit:read',
       'metrics',
     ]);
   });

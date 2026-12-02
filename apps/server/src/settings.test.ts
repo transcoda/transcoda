@@ -449,6 +449,23 @@ describe('updateSettings', () => {
     expect(readSettings(deps).recycle.retentionDays.value).toBe(14);
   });
 
+  it('writes the audit log retention, 180 days by default', () => {
+    expect(readSettings(deps).audit.retentionDays).toEqual({
+      value: 180,
+      default: 180,
+      source: { kind: 'default' },
+    });
+    const s = updateSettings(deps, { auditRetentionDays: 30 });
+    expect(s.audit.retentionDays).toEqual({
+      value: 30,
+      default: 180,
+      source: { kind: 'database' },
+    });
+    expect(
+      db.prepare("SELECT value FROM settings WHERE key = 'audit.retentionDays'").get(),
+    ).toEqual({ value: '30' });
+  });
+
   it('writes the test-encode retention and logs the field name', () => {
     const lines: unknown[] = [];
     const d = { ...deps, log: { info: (e: unknown) => void lines.push(e), warn() {}, error() {} } };

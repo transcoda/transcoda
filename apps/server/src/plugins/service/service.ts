@@ -772,8 +772,9 @@ export class PluginService {
     return this.settings.get(this.need(name));
   }
 
-  saveSettings(name: string, input: JsonValue): Promise<PluginSettingsGetOutput> {
-    return this.serial(() => this.settings.save(this.need(name), input));
+  /** `changed` hears the names of the fields the save changed (never their values). */
+  saveSettings(name: string, input: JsonValue, changed?: (fields: string[]) => void) {
+    return this.serial(() => this.settings.save(this.need(name), input, changed));
   }
 
   testSettings(name: string, input: JsonValue): Promise<PluginTestOutput> {

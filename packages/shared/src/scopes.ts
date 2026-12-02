@@ -5,6 +5,7 @@ export const TOKEN_SCOPES = [
   'jobs:manage',
   'jobs:approve',
   'workflows:write',
+  'audit:read',
   'metrics',
 ] as const;
 
