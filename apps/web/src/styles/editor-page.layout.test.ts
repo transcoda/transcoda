@@ -41,6 +41,18 @@ describe('editor layout CSS', () => {
     expect(sheet).toMatch(/bottom:\s*0/);
   });
 
+  it('the bottom sheet scrolls as one: the inspector keeps its full height above the issues (#517)', () => {
+    // The sheet is a capped flex column; a shrinkable inspector (flex: 1 1 auto, min-height: 0)
+    // was squeezed to a sliver and its header drew over the issues list.
+    expect(inMedia('max-width: 1023px', '.inspector-col.is-sheet')).toMatch(/overflow-y:\s*auto/);
+    expect(inMedia('max-width: 1023px', '.inspector-col.is-sheet > .inspector')).toMatch(
+      /flex:\s*none/,
+    );
+    expect(inMedia('max-width: 1023px', '.inspector-col.is-sheet .inspector-body')).toMatch(
+      /overflow-y:\s*visible/,
+    );
+  });
+
   it('the Versions panel stays inside a phone-width screen', () => {
     expect(css.match(/\.versions-panel\s*\{([^}]*)\}/)?.[1] ?? '').toMatch(/max-width:/);
   });
