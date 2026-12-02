@@ -202,6 +202,29 @@ describe('secret urls (secretUrl(), SDK 1.12)', () => {
     }
   });
 
+  it('redacts a log line holding only one part, as written or percent-decoded', () => {
+    // Each part alone, never the whole url, so only the url-part forms can catch it.
+    const id = 'HookId-7e1c4a9b03f6';
+    const token = 'S3cr3tHook%3AToken-d29f6b1e8a47';
+    const value = 'Q%2Bs3cr3tKey-4c8e0a7d19b5';
+    const redact = createRedactor([
+      `https://hooks.example.test/api/hooks/${id}/${token}?key=${value}&x=1`,
+    ]);
+    const decode = (text: string) => decodeURIComponent(text);
+    for (const text of [
+      token,
+      decode(token),
+      `${id}/${token}`,
+      `${id}/${decode(token)}`,
+      value,
+      decode(value),
+      `key=${value}`,
+      `key=${decode(value)}`,
+    ]) {
+      expect(redact(`posted: ${text} (200)`), text).toBe('posted: [redacted] (200)');
+    }
+  });
+
   it('never lets those parts through the fetch channel in the clear', () => {
     const tok = 'Zx9-s3cr3tTokenValue_0123';
     const value = `https://hooks.example.test/api/hooks/4417/${tok}?key=Q-s3cr3t`;
