@@ -41,17 +41,28 @@ const SETUP_MS = 1_000;
 const PRELUDE = `(() => {
   'use strict';
   const parse = JSON.parse, stringify = JSON.stringify, freeze = Object.freeze;
-  const isArray = Array.isArray, keys = Object.keys, toStr = String;
+  const isArray = Array.isArray, keys = Object.keys, toStr = String, create = Object.create;
+  const Err = Error;
   const slice = Function.prototype.call.bind(String.prototype.slice);
   const push = Function.prototype.call.bind(Array.prototype.push);
   const MAX_LINES = __MAX_LINES__, MAX_CHARS = __MAX_CHARS__, MAX_REASON = __MAX_REASON__;
   const lines = [];
+  // Index loops, not for-of: a script may have replaced Array.prototype[Symbol.iterator].
   const deepFreeze = (v) => {
     if (v !== null && typeof v === 'object') {
-      for (const k of keys(v)) deepFreeze(v[k]);
+      const ks = keys(v);
+      for (let i = 0; i < ks.length; i++) deepFreeze(v[ks[i]]);
       freeze(v);
     }
     return v;
+  };
+  // The answer as JSON from a null-prototype object, so a toJSON the script put on
+  // Object.prototype or Array.prototype can't change it.
+  const answerJson = (output, reason) => {
+    const o = create(null);
+    o.output = output;
+    o.reason = reason;
+    return stringify(o);
   };
   const text = (v) => {
     try {
@@ -77,24 +88,28 @@ const PRELUDE = `(() => {
     const facts = deepFreeze(parse(factsJson));
     const params = deepFreeze(parse(paramsJson));
     if (typeof decide !== 'function') {
-      throw new Error('the script defines no decide(facts, params) function');
+      throw new Err('the script defines no decide(facts, params) function');
     }
     const answer = decide(facts, params);
     if (answer !== null && typeof answer === 'object' && typeof answer.then === 'function') {
-      throw new Error('decide returned a promise: it must return an output id');
+      throw new Err('decide returned a promise: it must return an output id');
     }
-    if (typeof answer === 'string') return stringify({ output: answer, reason: null });
+    if (typeof answer === 'string') return answerJson(answer, null);
     if (answer !== null && typeof answer === 'object' && !isArray(answer)) {
       const output = answer.output, reason = answer.reason;
-      if (typeof output !== 'string') throw new Error('decide returned an object without output');
+      if (typeof output !== 'string') throw new Err('decide returned an object without output');
       if (reason !== undefined && reason !== null && typeof reason !== 'string') {
-        throw new Error('decide returned a reason that is not text');
+        throw new Err('decide returned a reason that is not text');
       }
-      return stringify({ output, reason: reason == null ? null : slice(reason, 0, MAX_REASON) });
+      return answerJson(output, reason == null ? null : slice(reason, 0, MAX_REASON));
     }
-    throw new Error('decide must return an output id, got ' + (answer === null ? 'null' : typeof answer));
+    throw new Err('decide must return an output id, got ' + (answer === null ? 'null' : typeof answer));
   };
-  const takeLog = () => stringify(lines);
+  const takeLog = () => {
+    let out = '[';
+    for (let i = 0; i < lines.length; i++) out += (i > 0 ? ',' : '') + stringify(lines[i]);
+    return out + ']';
+  };
   const describe = (e) => slice(text(e), 0, MAX_REASON);
   return { run, takeLog, describe };
 })()`;
@@ -103,6 +118,19 @@ function prelude(limits: ScriptRunLimits): string {
   return PRELUDE.replace('__MAX_LINES__', String(limits.maxLogLines))
     .replace('__MAX_CHARS__', String(limits.maxLogLineChars))
     .replace('__MAX_REASON__', String(limits.maxReasonChars));
+}
+
+/** The prelude's answer JSON, or null when it is not `{ output: string, reason?: unknown }`. */
+function readAnswer(json: string): { output: string; reason?: unknown } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== 'object') return null;
+  const answer = parsed as { output?: unknown; reason?: unknown };
+  return typeof answer.output === 'string' ? { output: answer.output, reason: answer.reason } : null;
 }
 
 /** A string handle's text when it is a string of at most `max` characters, else null. */
@@ -212,8 +240,12 @@ export async function runInSandbox(
         recycle: false,
       };
     }
-    const parsed = JSON.parse(json) as { output?: unknown; reason?: unknown };
-    if (typeof parsed.output !== 'string') throw new Error('the answer has no output');
+    const parsed = readAnswer(json);
+    if (parsed === null) {
+      // The script spoiled its own answer: its error, not the engine's.
+      const error = 'decide returned an answer that could not be read';
+      return { result: { ok: false, kind: 'error', error, log, ms: ms() }, recycle: false };
+    }
     const reason =
       typeof parsed.reason === 'string' ? parsed.reason.slice(0, limits.maxReasonChars) : null;
     return { result: { ok: true, output: parsed.output, reason, log, ms: ms() }, recycle: false };

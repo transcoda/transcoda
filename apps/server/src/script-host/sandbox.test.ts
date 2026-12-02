@@ -153,6 +153,26 @@ describe('runInSandbox', () => {
     expect(result).toMatchObject({ ok: true, output: 'a', log: ['one'] });
   });
 
+  it('a toJSON on Object or Array prototypes does not spoil the answer or the log', async () => {
+    const { result, recycle } = await run(
+      `Object.prototype.toJSON = () => 7; Array.prototype.toJSON = () => 8;
+       function decide() { console.log('kept'); return { output: 'a', reason: 'why' }; }`,
+    );
+    expect(result).toMatchObject({ ok: true, output: 'a', reason: 'why', log: ['kept'] });
+    expect(recycle).toBe(false);
+  });
+
+  it('freezes the facts even when the script replaced the array iterator', async () => {
+    const { result } = await run(
+      `Array.prototype[Symbol.iterator] = function* () {};
+       function decide(facts) {
+         facts.file.name = 'changed';
+         return { output: 'a', reason: Object.isFrozen(facts.file) + ' ' + facts.file.name };
+       }`,
+    );
+    expect(result).toMatchObject({ ok: true, reason: 'true Lantern Bay.mkv' });
+  });
+
   it('stops an endless loop at the CPU limit', async () => {
     const started = Date.now();
     const { result, recycle } = await run(`function decide() { while (true) {} }`);
