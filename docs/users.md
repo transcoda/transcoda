@@ -7,7 +7,7 @@ Every account has a role, and the role decides what the account may do. The acco
 | Role | What it may do |
 | --- | --- |
 | **Admin** | Everything: settings, plugins, libraries, activating workflows, backups, the recycle folder, the audit log, and all the roles below |
-| **Editor** | Everything an Operator may, plus create, edit, rename, duplicate and delete workflows. Activating a workflow stays with admins |
+| **Editor** | Everything an Operator may, plus create, edit, rename, duplicate and delete workflows. Activating a workflow stays with admins, and so does deleting an active one: it stops the workflow, as deactivating does |
 | **Operator** | Everything a Viewer may, plus start runs and dry runs, approve or reject results, and pause, resume, cancel and retry jobs and the queue |
 | **Viewer** | Read only: jobs, runs, workflows, libraries and metrics |
 
@@ -33,7 +33,9 @@ These are for a signed-in person only, never for an API token: `workflows:activa
 
 ## API tokens
 
-Anyone signed in can make API tokens under **Settings → API tokens**, but never with a scope beyond their own role: the page offers only the scopes the role has, and the server refuses the rest. The check is repeated on every request, so a token never does more than its owner's role allows today: if an account's role is lowered, its tokens lose the scopes the new role lacks at once (and get them back if the role is raised again).
+Anyone signed in can make API tokens under **Settings → API tokens**, but never with a scope beyond their own role: the page offers only the scopes the role has, and the server refuses the rest. The check is repeated on every request, so a token never does more than its owner's role allows today: if an account's role is lowered, its tokens lose the scopes the new role lacks at once (and get them back if the role is raised again). The token list shows such a scope struck through, as not in effect.
+
+An open live-update connection (the event stream) is checked again every 30 seconds: it ends once its token is revoked or expires, or once the account's session ends or the account is disabled.
 
 `libraries:write` is new in this release. A token that had `jobs:manage` before the update gets it too, so it keeps working as it did.
 

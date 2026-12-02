@@ -210,8 +210,17 @@ export const rename = os.workflows.rename
 export const remove = os.workflows.delete
   .use(requirePermission('workflows:write'))
   .handler(({ context, input, errors }) => {
-    const result = context.deps.workflows.delete(input.id);
+    // Deleting an active workflow stops it like deactivating does: an admin's session only.
+    const auth = context.auth;
+    const mayDeactivate =
+      auth.kind === 'session' && auth.permissions.includes('workflows:activate');
+    const result = context.deps.workflows.delete(input.id, { mayDeactivate });
     if (result.kind === 'not-found') throw errors.NOT_FOUND();
+    if (result.kind === 'active') {
+      throw errors.FORBIDDEN({
+        message: 'This workflow is active. Deactivate it first, or ask an admin',
+      });
+    }
     if (result.kind === 'in-use') throw errors.IN_USE({ data: { usedBy: result.usedBy } });
     // Its held jobs no longer wait for room: prepared again, they fail (the workflow is gone).
     context.deps.engine.scheduler.releaseRoomHolds();

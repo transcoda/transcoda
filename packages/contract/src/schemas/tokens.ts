@@ -7,6 +7,11 @@ export const ApiTokenSchema = z.object({
   id: z.string(),
   name: z.string(),
   scopes: z.array(TokenScopeSchema),
+  /**
+   * The scopes in effect now: `scopes` that the owner's role still grants. A lowered role narrows
+   * its tokens at once; the stored scopes stay, so raising the role again restores them.
+   */
+  effectiveScopes: z.array(TokenScopeSchema),
   createdAt: z.iso.datetime(),
   expiresAt: z.iso.datetime().nullable(),
   lastUsedAt: z.iso.datetime().nullable(),

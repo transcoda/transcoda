@@ -143,6 +143,17 @@ describe('TokenService', () => {
     expect(svc.list(user.id)[0]?.scopes).toEqual(['read']);
   });
 
+  it("list gives each token the scopes in effect under the owner's role now", () => {
+    const { db, svc, user } = setup();
+    const out = svc.create(user.id, { name: 'ci', scopes: ['read', 'jobs:manage'] });
+    expect(out.effectiveScopes).toEqual(['read', 'jobs:manage']);
+    db.prepare('UPDATE users SET role = ? WHERE id = ?').run('viewer', user.id);
+    expect(svc.list(user.id)[0]).toMatchObject({
+      scopes: ['read', 'jobs:manage'],
+      effectiveScopes: ['read'],
+    });
+  });
+
   it('list hides token values and includes revoked ones with revokedAt set', () => {
     const { svc, user, clock } = setup();
     const a = svc.create(user.id, { name: 'a', scopes: ['read'] });

@@ -81,6 +81,44 @@ describe('roles: a session may do what its role grants', () => {
     expect(await json(activate)).toMatchObject({ message: 'Needs an admin' });
   });
 
+  it('deleting an active workflow stops it like deactivating: an admin session only', async () => {
+    const editor = await secondUser(t, 'editor', 'finch');
+    const create = async (active: boolean) => {
+      const res = await send(t, 'POST', '/workflows', {
+        body: { name: `Shrink ${Math.random()}`, kind: 'workflow' },
+        headers: asSession(admin, true),
+      });
+      const { id } = (await res.json()) as { id: string };
+      if (active) {
+        t.db
+          .prepare(
+            `UPDATE workflows SET active_version = 1, activated_at = '2026-01-01',
+               activated_by = (SELECT id FROM users WHERE username = 'admin') WHERE id = ?`,
+          )
+          .run(id);
+      }
+      return id;
+    };
+    const remove = (id: string, headers: Record<string, string>) =>
+      send(t, 'DELETE', `/workflows/${id}`, { headers });
+    const id = await create(true);
+    const refused = await remove(id, asSession(editor, true));
+    expect(refused.status).toBe(403);
+    expect(await json(refused)).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'This workflow is active. Deactivate it first, or ask an admin',
+    });
+    const scopes = ['read', 'workflows:write'] as const;
+    const { token: editorToken } = await createToken(t, editor, { name: 'e', scopes: [...scopes] });
+    expect((await remove(id, bearer(editorToken))).status).toBe(403);
+    const { token: adminToken } = await createToken(t, admin, { name: 'a', scopes: [...scopes] });
+    expect((await remove(id, bearer(adminToken))).status).toBe(403);
+    expect((await remove(id, asSession(admin, true))).status).toBe(200);
+    // An inactive workflow is the editor's to delete.
+    const inactive = await create(false);
+    expect((await remove(inactive, asSession(editor, true))).status).toBe(200);
+  });
+
   it('a role the registry no longer knows reads as the least role', async () => {
     const odd = await secondUser(t, 'operator', 'ada');
     setRole(t, 'ada', 'owner');

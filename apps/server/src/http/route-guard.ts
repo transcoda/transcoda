@@ -21,7 +21,7 @@ export interface RouteRule {
 
 /** The refusal of a token without the scope a route or procedure needs. */
 export function tokenNeeds(permission: Permission): string {
-  return `The token needs the ${permission} scope`;
+  return `The token needs the "${permission}" scope`;
 }
 
 /**

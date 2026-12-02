@@ -24,6 +24,7 @@ const row = {
   id: 't1',
   name: 'ci-bot',
   scopes: ['read', 'plan'],
+  effectiveScopes: ['read', 'plan'],
   createdAt: '2026-10-01T10:00:00.000Z',
   expiresAt: null,
   lastUsedAt: null,
@@ -44,6 +45,17 @@ describe('TokensSection', () => {
     const tr = name.closest('tr') as HTMLElement;
     expect(within(tr).getByText('read')).toBeTruthy();
     expect(within(tr).getByText('plan')).toBeTruthy();
+  });
+
+  it('shows a stored scope the role no longer grants as not in effect', async () => {
+    mocks.list.mockResolvedValue([{ ...row, effectiveScopes: ['read'] }]);
+    render(<TokensSection />);
+    const tr = (await screen.findByText('ci-bot')).closest('tr') as HTMLElement;
+    expect(within(tr).getByText('read').className).toBe('scope-tag');
+    const plan = within(tr).getByText('plan');
+    expect(plan.className).toBe('scope-tag is-inactive');
+    expect(plan.textContent).toBe('plan (not in effect)');
+    expect(plan.getAttribute('title')).toBe("Not in effect: your role doesn't grant it");
   });
 
   it('names the columns in sentence case and capitalises "Never" like every value (L6, L16)', async () => {

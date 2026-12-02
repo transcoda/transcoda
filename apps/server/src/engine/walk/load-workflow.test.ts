@@ -179,7 +179,7 @@ describe('loadWorkflowForJob', () => {
     expect(loadWorkflowForJob(svc, { workflowId: id, workflowVersion: 9, dryRun: true })).toEqual({
       kind: 'missing',
     });
-    expect(svc.delete(id).kind).toBe('ok');
+    expect(svc.delete(id, { mayDeactivate: true }).kind).toBe('ok');
     expect(loadWorkflowForJob(svc, { workflowId: id, workflowVersion: 2, dryRun: false })).toEqual({
       kind: 'missing',
     });

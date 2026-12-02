@@ -53,7 +53,15 @@ import { nodeAvailability } from '../nodes/availability.ts';
 import type { NodeRegistry } from '../nodes/registry.ts';
 import type { Config } from '../platform/config.ts';
 import type { Logger } from '../platform/logger.ts';
-import { corruptIssue, runSettings, triggerOf } from './graph-facts.ts';
+import {
+  byName,
+  corruptIssue,
+  deepFreeze,
+  errorMessage,
+  isUniqueViolation,
+  runSettings,
+  triggerOf,
+} from './graph-facts.ts';
 import { applyOverrides, dropStaleOverrides, subworkflowSettings } from './subworkflow-settings.ts';
 import { applyPluginUpgrades, comparePinChange, planNodeUpgrades } from './upgrade.ts';
 import {
@@ -127,33 +135,6 @@ interface CurrentIndex {
   usedBy: Map<string, WorkflowRef[]>;
   /** Live library id → name. */
   libraries: Map<string, string>;
-}
-
-/** better-sqlite3's error for a UNIQUE index violation. */
-function isUniqueViolation(err: unknown): boolean {
-  return (
-    err instanceof Error && (err as Error & { code?: unknown }).code === 'SQLITE_CONSTRAINT_UNIQUE'
-  );
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-/** A deep copy of plain data, frozen at every level. */
-function deepFreeze<T>(value: T): T {
-  const copy = structuredClone(value);
-  const freeze = (v: unknown): void => {
-    if (v === null || typeof v !== 'object' || Object.isFrozen(v)) return;
-    Object.freeze(v);
-    for (const child of Object.values(v)) freeze(child);
-  };
-  freeze(copy);
-  return copy;
-}
-
-function byName(a: WorkflowRef, b: WorkflowRef): number {
-  return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
 }
 
 /** The version note of a version `upgradeAll` writes to bring a stored graph to format 2. */
@@ -623,11 +604,21 @@ export class WorkflowService {
     return this.summaryOf(id);
   }
 
+  /**
+   * Soft-deletes a workflow. Deleting an active one stops its real runs, the same as deactivating
+   * it, so it needs `mayDeactivate` (an admin's session: docs/dev/server-api.md, "Auth").
+   */
   delete(
     id: string,
-  ): { kind: 'ok' } | { kind: 'not-found' } | { kind: 'in-use'; usedBy: WorkflowRef[] } {
+    { mayDeactivate }: { mayDeactivate: boolean },
+  ):
+    | { kind: 'ok' }
+    | { kind: 'not-found' }
+    | { kind: 'active' }
+    | { kind: 'in-use'; usedBy: WorkflowRef[] } {
     const workflow = findWorkflow(this.deps.db, id);
     if (!workflow) return { kind: 'not-found' };
+    if (workflow.activeVersion !== null && !mayDeactivate) return { kind: 'active' };
     const index = this.index();
     const usedBy = [...(index.usedBy.get(id) ?? [])];
     if (workflow.kind === 'subworkflow') {

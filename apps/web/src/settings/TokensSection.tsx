@@ -274,11 +274,23 @@ export function TokensSection() {
                     </td>
                     <td>
                       <div className="scope-tags">
-                        {t.scopes.map((s) => (
-                          <span key={s} className="scope-tag">
-                            {s}
-                          </span>
-                        ))}
+                        {t.scopes.map((s) =>
+                          t.effectiveScopes.includes(s) ? (
+                            <span key={s} className="scope-tag">
+                              {s}
+                            </span>
+                          ) : (
+                            // Stored but not in effect: the owner's role no longer grants it.
+                            <span
+                              key={s}
+                              className="scope-tag is-inactive"
+                              title="Not in effect: your role doesn't grant it"
+                            >
+                              {s}
+                              <span className="sr-only"> (not in effect)</span>
+                            </span>
+                          ),
+                        )}
                       </div>
                     </td>
                     <td>

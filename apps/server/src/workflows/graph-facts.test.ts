@@ -1,6 +1,14 @@
 import { RUN_SUBWORKFLOW_TYPE, type WorkflowGraph } from '@transcoda/shared';
 import { describe, expect, it } from 'vitest';
-import { corruptIssue, runSettings, triggerOf } from './graph-facts.ts';
+import {
+  byName,
+  corruptIssue,
+  deepFreeze,
+  errorMessage,
+  isUniqueViolation,
+  runSettings,
+  triggerOf,
+} from './graph-facts.ts';
 
 type GraphNode = WorkflowGraph['nodes'][number];
 const nodeOf = (type: string, settings: unknown = {}): GraphNode =>
@@ -28,5 +36,23 @@ describe('graph facts', () => {
     expect(triggerOf(graphOf(nodeOf('core:input-manual'), nodeOf('core:input-library')))).toBe(
       'manual',
     );
+  });
+
+  it('freezes a deep copy, sorts by name then id, and reads errors', () => {
+    const source = { a: { b: [1] } };
+    const frozen = deepFreeze(source);
+    expect(Object.isFrozen(frozen.a.b)).toBe(true);
+    expect(Object.isFrozen(source.a)).toBe(false);
+    const refs = [
+      { id: '2', name: 'B' },
+      { id: '9', name: 'A' },
+      { id: '1', name: 'B' },
+    ];
+    expect(refs.sort(byName).map((r) => r.id)).toEqual(['9', '1', '2']);
+    expect(errorMessage(new Error('boom'))).toBe('boom');
+    expect(errorMessage(42)).toBe('42');
+    const unique = Object.assign(new Error('x'), { code: 'SQLITE_CONSTRAINT_UNIQUE' });
+    expect(isUniqueViolation(unique)).toBe(true);
+    expect(isUniqueViolation(new Error('x'))).toBe(false);
   });
 });

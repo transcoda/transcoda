@@ -258,7 +258,7 @@ describe('library feeds and upgrade notices', () => {
     const cleanup = naming('Movie Cleanup', id);
     naming('Elsewhere', elsewhere);
     const gone = naming('Gone', id);
-    expect(t.deps.workflows.delete(gone).kind).toBe('ok');
+    expect(t.deps.workflows.delete(gone, { mayDeactivate: true }).kind).toBe('ok');
     const namedBy = async () => {
       const list = await json<{
         libraries: Array<{ id: string; namedByInactive: unknown }>;

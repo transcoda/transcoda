@@ -625,6 +625,11 @@ export function WorkflowsPage() {
                                 icon: 'pencil',
                                 onSelect: (menu) => setRenaming({ id: w.id, menu }),
                               } satisfies RowMenuItem,
+                            ]
+                          : []),
+                        // Deleting an active workflow stops it, as deactivating does: an admin's.
+                        ...(mayWrite && (w.active === null || can('workflows:activate'))
+                          ? [
                               {
                                 label: 'Delete',
                                 icon: 'trash',

@@ -447,6 +447,30 @@ describe('WorkflowsPage', () => {
     expect(screen.queryByRole('group', { name: 'Or start from an example' })).toBeNull();
   });
 
+  it('offers an editor Delete only on an inactive workflow (deleting an active one is an admin’s)', async () => {
+    mocks.list.mockResolvedValue({
+      workflows: [...rows, summary({ id: 'w3', name: 'Drafts', currentVersion: 2 })],
+    });
+    renderAt(
+      '/',
+      <AuthContext.Provider value={authValue({ role: 'editor' })}>
+        <WorkflowsPage />
+      </AuthContext.Provider>,
+    );
+    await screen.findByRole('link', { name: 'Movies' });
+    const items = (name: string) => {
+      fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }));
+      const menu = screen.getByRole('menu', { name: `Actions for ${name}` });
+      const labels = within(menu)
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent);
+      fireEvent.keyDown(menu, { key: 'Escape' });
+      return labels;
+    };
+    expect(items('TV cleanup')).not.toContain('Delete');
+    expect(items('Drafts')).toContain('Delete');
+  });
+
   it('shows the empty state with the screen copy when there are no workflows', async () => {
     mocks.list.mockResolvedValue({ workflows: [] });
     renderAt('/', <WorkflowsPage />);

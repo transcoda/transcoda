@@ -169,7 +169,7 @@ const deleteWorkflow = defineTool({
   name: 'delete_workflow',
   title: 'Delete a workflow',
   description:
-    'Delete a workflow. A sub-workflow used by other workflows is refused with IN_USE and the users are listed.',
+    'Delete a workflow. A sub-workflow used by other workflows is refused with IN_USE and the users are listed. An active workflow is refused with FORBIDDEN: deactivating it is a person’s action in the UI.',
   scopes: ['workflows:write'],
   annotations: { destructiveHint: true, openWorldHint: false },
   input: { id: z.string().describe('Workflow id') },

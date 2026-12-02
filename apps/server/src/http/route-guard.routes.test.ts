@@ -84,6 +84,6 @@ describe('plain HTTP routes declare what they need', () => {
     expect((await get(t, '/metrics', bearer(token))).status).toBe(200);
     const { token: reader } = await createToken(t, admin, { name: 'r', scopes: ['read'] });
     const refused = await get(t, '/metrics', bearer(reader));
-    expect(await refused.json()).toMatchObject({ message: 'The token needs the metrics scope' });
+    expect(await refused.json()).toMatchObject({ message: 'The token needs the "metrics" scope' });
   });
 });

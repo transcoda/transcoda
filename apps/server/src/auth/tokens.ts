@@ -10,6 +10,7 @@ import { isTokenScope, type TokenScope, tokenScopesOf } from '@transcoda/shared'
 import type { Database } from '../db/open.ts';
 import {
   findTokenByHash,
+  findTokenById,
   insertToken,
   listTokens,
   markTokenFirstUse,
@@ -107,11 +108,14 @@ export class TokenService {
       revokedAt: null,
     };
     insertToken(this.db, row);
-    return { ...toApiToken(row), token };
+    return { ...toApiToken(row, allowed), token };
   }
 
+  /** The user's tokens, each with the scopes in effect under the user's role now. */
   list(userId: string): ApiToken[] {
-    return listTokens(this.db, userId).map((r) => toApiToken(clean(r)));
+    const owner = findUserById(this.db, userId);
+    const granted = owner ? tokenScopesOf(owner.role) : [];
+    return listTokens(this.db, userId).map((r) => toApiToken(clean(r), granted));
   }
 
   revoke(userId: string, id: string): boolean {
@@ -132,10 +136,9 @@ export class TokenService {
     if (!found) return null;
     const row = clean(found);
     const now = this.now();
-    if (row.revokedAt !== null) return null;
-    if (row.expiresAt !== null && row.expiresAt <= now.toISOString()) return null;
-    const user = findUserById(this.db, row.userId);
-    if (!user) return null;
+    const live = this.live(row);
+    if (!live) return null;
+    const { user, scopes } = live;
     if (row.lastUsedAt === null) {
       if (markTokenFirstUse(this.db, row.id, now)) {
         this.audit?.record({
@@ -150,8 +153,26 @@ export class TokenService {
     } else if (now.getTime() - Date.parse(row.lastUsedAt) > TOKEN_TOUCH_INTERVAL_MS) {
       touchTokenLastUsed(this.db, row.id, now);
     }
-    const granted = tokenScopesOf(user.role);
-    const scopes = row.scopes.filter((s) => granted.includes(s));
     return { user, tokenId: row.id, tokenName: row.name, scopes };
+  }
+
+  /**
+   * A token's owner and effective scopes now, by its id, or null when it is revoked, expired or
+   * gone or its owner is disabled. Unlike `authenticate` it records no use: an open event stream
+   * checks its token with it (rpc/recheck.ts).
+   */
+  recheck(id: string): { user: User; scopes: TokenScope[] } | null {
+    const found = findTokenById(this.db, id);
+    return found ? this.live(clean(found)) : null;
+  }
+
+  /** The owner and effective scopes of a token that may be used now; null when it may not. */
+  private live(row: TokenRow): { user: User; scopes: TokenScope[] } | null {
+    if (row.revokedAt !== null) return null;
+    if (row.expiresAt !== null && row.expiresAt <= this.now().toISOString()) return null;
+    const user = findUserById(this.db, row.userId);
+    if (!user) return null;
+    const granted = tokenScopesOf(user.role);
+    return { user, scopes: row.scopes.filter((s) => granted.includes(s)) };
   }
 }
