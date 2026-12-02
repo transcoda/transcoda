@@ -219,6 +219,8 @@ export class PluginCatalogs {
         network: v.network ?? null,
         // The signed catalog's word; the installer refuses a build whose manifest or bytes differ.
         declarative: v.declarative === true,
+        // Display only, from the signed index; the installer holds the manifest's to it.
+        testedWith: v.testedWith ?? null,
         notes: v.notes ?? [],
         releaseUrl: releasePageOf(v.url),
       })),

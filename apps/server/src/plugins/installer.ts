@@ -8,6 +8,7 @@ import {
   type PluginManifest,
   PluginManifestSchema,
   type PluginNetworkEntry,
+  type PluginTestedWith,
   RESERVED_PLUGIN_NAMES,
 } from '@transcoda/shared';
 import semver from 'semver';
@@ -81,6 +82,12 @@ export interface DownloadRequest {
    * older catalog), and then the manifest's own claim is dropped.
    */
   declarative?: boolean | undefined;
+  /**
+   * The service builds the catalog entry says the release was tested against; absent: the entry
+   * does not say (an older catalog, or a release without a test matrix), and then the manifest's
+   * own list is dropped.
+   */
+  testedWith?: PluginTestedWith | undefined;
 }
 
 export type DownloadSuccess = {
@@ -210,7 +217,7 @@ export class Installer {
   async fetchManifest(
     v: Pick<
       DownloadRequest,
-      'name' | 'version' | 'manifestUrl' | 'network' | 'discovery' | 'declarative'
+      'name' | 'version' | 'manifestUrl' | 'network' | 'discovery' | 'declarative' | 'testedWith'
     >,
     sdkVersion: string,
     /** Aborts the request (the catalog gives up on a slow manifest). */
@@ -240,7 +247,7 @@ export class Installer {
   private async loadManifest(
     v: Pick<
       DownloadRequest,
-      'name' | 'version' | 'manifestUrl' | 'network' | 'discovery' | 'declarative'
+      'name' | 'version' | 'manifestUrl' | 'network' | 'discovery' | 'declarative' | 'testedWith'
     >,
     sdkVersion: string,
     signal?: AbortSignal,
@@ -651,7 +658,10 @@ export class Installer {
 
   private parseManifest(
     text: string,
-    v: Pick<DownloadRequest, 'name' | 'version' | 'network' | 'discovery' | 'declarative'>,
+    v: Pick<
+      DownloadRequest,
+      'name' | 'version' | 'network' | 'discovery' | 'declarative' | 'testedWith'
+    >,
     sdkVersion: string,
   ): PluginManifest {
     let manifest: PluginManifest;
@@ -698,6 +708,16 @@ export class Installer {
         v.declarative
           ? 'the catalog entry says the plugin is declarative, but its manifest does not'
           : 'the manifest says the plugin is declarative, but the catalog entry does not',
+      );
+    }
+    // "Tested with" is display data the page shows: shown only as the signed catalog entry says
+    // it. An entry that does not say leaves it unconfirmed, so it is dropped.
+    if (v.testedWith === undefined) {
+      delete manifest.testedWith;
+    } else if (!isDeepStrictEqual(manifest.testedWith, v.testedWith)) {
+      throw new Failure(
+        'manifest',
+        'the manifest lists other tested service versions than the catalog entry',
       );
     }
     return manifest;

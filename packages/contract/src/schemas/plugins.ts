@@ -6,6 +6,7 @@ import {
   PluginNetworkSchema,
   PluginNotesSchema,
   PluginStateSchema,
+  PluginTestedWithSchema,
 } from '@transcoda/shared';
 import { z } from 'zod';
 import { NodeKindSchema } from './nodes.ts';
@@ -71,6 +72,11 @@ export const PluginSummarySchema = z.object({
    * checks them and how the host loaded them again. The UI says "No plugin code" only for this.
    */
   declarative: z.boolean(),
+  /**
+   * The service builds the installed release was tested against (its manifest's `testedWith`,
+   * held to the catalog entry at install). Null: the release does not say. Information only.
+   */
+  testedWith: PluginTestedWithSchema.nullable(),
   /** Workflows whose current or active version uses its nodes (`active`: the active one does). */
   usedBy: z.array(WorkflowRefSchema.extend({ active: z.boolean() })),
   /**
@@ -204,6 +210,11 @@ export const PluginCatalogVersionSchema = z.object({
    * installer refuses it when its manifest or its bytes say otherwise.
    */
   declarative: z.boolean(),
+  /**
+   * The service builds this version was tested against (the signed catalog entry's
+   * `testedWith`). Null: the catalog does not say. Information only.
+   */
+  testedWith: PluginTestedWithSchema.nullable(),
   /**
    * What this version changed, from its release (breaking, new, improved, fixed in that order);
    * empty when the catalog carries no notes for it (an older catalog, or a release without any).

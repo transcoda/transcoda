@@ -6,6 +6,7 @@ import {
   PluginDiscoverySchema,
   PluginNetworkSchema,
   PluginNotesSchema,
+  PluginTestedWithSchema,
 } from '@transcoda/shared';
 import semver from 'semver';
 import { z } from 'zod';
@@ -62,6 +63,12 @@ export function catalogIndexSchema(allowInsecure: boolean) {
              * 1.12.0); absent: the catalog does not say (an older builder), so nothing claims it.
              */
             declarative: z.boolean().optional(),
+            /**
+             * The service builds the release was tested against (its manifest's `testedWith`, SDK
+             * 1.12.0); absent: the catalog does not say, and nothing is shown. A malformed value
+             * makes the index invalid, like any other field the signature covers.
+             */
+            testedWith: PluginTestedWithSchema.optional(),
             /**
              * The version's release notes, for "What's new"; absent: none, or an older catalog.
              * Display data only: notes that do not parse are dropped rather than refusing the

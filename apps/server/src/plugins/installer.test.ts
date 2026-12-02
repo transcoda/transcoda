@@ -238,6 +238,33 @@ describe('Installer', () => {
     expect(() => readdirSync(pluginsDir)).toThrow();
   });
 
+  it('tested service versions must match the catalog entry; an entry that does not say drops them', async () => {
+    const i = installer();
+    const testedWith = { sonarr: ['4.0.20.3014', '5.0.0.3041'] };
+    manifestBody = manifest({ testedWith });
+    expect(await i.fetchManifest(req({ testedWith }), SDK)).toMatchObject({
+      ok: true,
+      manifest: { testedWith },
+    });
+    const mismatch = {
+      ok: false,
+      reason: 'manifest',
+      message: 'the manifest lists other tested service versions than the catalog entry',
+    };
+    expect(await i.fetchManifest(req({ testedWith: { sonarr: ['4.0.20.3014'] } }), SDK)).toEqual(
+      mismatch,
+    );
+    // An older catalog: the list is not confirmed, so it is not kept and nothing shows it.
+    const unconfirmed = await i.fetchManifest(req(), SDK);
+    expect(unconfirmed.ok && unconfirmed.manifest).not.toHaveProperty('testedWith');
+    manifestBody = manifest();
+    expect(await i.fetchManifest(req({ testedWith }), SDK)).toEqual(mismatch);
+    expect(await i.fetchManifest(req(), SDK)).toMatchObject({ ok: true });
+    // A malformed list is a malformed manifest.
+    manifestBody = manifest({ testedWith: { sonarr: ['latest'] } });
+    expect(await i.fetchManifest(req(), SDK)).toMatchObject({ ok: false, reason: 'manifest' });
+  });
+
   it('a declarative claim installs only a document: JavaScript that claims it is refused', async () => {
     const i = installer();
     manifestBody = manifest({ declarative: true });

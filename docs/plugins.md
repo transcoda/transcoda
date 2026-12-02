@@ -32,6 +32,14 @@ Plugins that describe how their service can be found (from the official catalog:
 
 **Don't let everyone write to your media folders.** Plugins never touch your media: Transcoda does all file work. Your files' own permissions are the second layer, though. In the Docker image each plugin runs as a user of its own, not as `PUID:PGID`, so a library folder that anyone can write to (mode `777`, or any folder with write access for others) can be written by a plugin too. On the host, give the library to `PUID:PGID` and take write access away from others, for example `chown -R 1000:1000 /path/to/media` and `chmod -R o-w /path/to/media` (folders then end up `775` or `755`). Transcoda itself only needs `PUID:PGID` to be able to write there.
 
+### Tested with
+
+A plugin release from the official catalog can say which versions of its service it was tested against. The catalog card, the install dialog and the installed plugin's row then read, for example, **Tested with Emby 4.9 and 4.10**, and the install dialog and the plugin's settings list the exact builds (`4.9.5.0`, `4.10.2.0`).
+
+- **What it means.** The plugin's recorded tests passed against exactly those builds. A version counts by its first two numbers, its minor line: any other patch of Emby 4.10 (say `4.10.3.0`) counts as tested, though only the build shown was actually checked.
+- **What it does not promise.** It is not a list of supported versions. Other versions often work, and a later patch on a tested line can still change something. A plugin without the information (a third-party plugin, an older release) shows nothing.
+- **Your server's version.** Where Transcoda learns the version your server runs (a connection test that reports it, or Auto-discover), a version outside the tested lines gets a quiet note in the plugin's settings, such as "Your Emby 4.8 isn't in the tested versions (4.9 and 4.10). Steps still run." It is information only: nothing is blocked, and workflow steps run as before.
+
 ## Updating
 
 When a catalog has a newer version the plugin's row says so and offers **Update**. Click **<version> available** to see what the update changes before you take it: a short "What's new" list of every version after the one you have, up to the one offered, newest first. Each version's notes are grouped New, Improved and Fixed, breaking changes come first in a warning block (they say what you have to change after updating), and each version links to its release on GitHub. Click the installed version number to see that version's own notes. A catalog that does not carry notes (one built before Transcoda 0.11.0, or a custom catalog without them) shows only the link to each release. Before anything changes, the Update dialog asks the server what the update would do to your workflows and answers in one of four ways:

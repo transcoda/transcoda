@@ -90,3 +90,13 @@ describe('summaryOf: declarative', () => {
     expect(summaryOf(claiming(false), parts(null)).declarative).toBe(false);
   });
 });
+
+describe('summaryOf: testedWith', () => {
+  it('carries the stored tested builds, and null when the release does not say', () => {
+    const r = rec([]);
+    const testedWith = { sonarr: ['4.0.20.3014', '5.0.0.3041'] };
+    const tested = summaryOf({ ...r, manifest: { ...r.manifest, testedWith } }, parts(null));
+    expect(tested.testedWith).toEqual(testedWith);
+    expect(summaryOf(r, parts(null)).testedWith).toBeNull();
+  });
+});

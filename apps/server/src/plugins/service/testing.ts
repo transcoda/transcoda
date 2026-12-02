@@ -40,6 +40,8 @@ interface Served {
   indexNotes?: PluginNote[];
   /** The index's declarative claim (default: the manifest's; null: the entry does not say). */
   indexDeclarative?: boolean | null;
+  /** The index's tested builds (default: the manifest's; null: the entry does not say). */
+  indexTestedWith?: PluginManifest['testedWith'] | null;
 }
 
 export const served = new Map<string, Served>();
@@ -115,6 +117,9 @@ export function index(): string {
         ...(v.indexNotes ? { notes: v.indexNotes } : {}),
         ...((v.indexDeclarative === undefined ? v.manifest.declarative : v.indexDeclarative) != null
           ? { declarative: v.indexDeclarative ?? v.manifest.declarative }
+          : {}),
+        ...((v.indexTestedWith === undefined ? v.manifest.testedWith : v.indexTestedWith) != null
+          ? { testedWith: v.indexTestedWith ?? v.manifest.testedWith }
           : {}),
       })),
     })),

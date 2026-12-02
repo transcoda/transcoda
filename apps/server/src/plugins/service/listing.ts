@@ -49,6 +49,8 @@ export function summaryOf(
     // Stored only by an install that held it to the catalog and the bytes, and checked against
     // the bytes again at every start (trust/declarative.ts).
     declarative: rec.manifest.declarative === true && !parts.refuted(rec),
+    // Stored only when the catalog entry carried the same (installer.ts); information only.
+    testedWith: rec.manifest.testedWith ?? null,
     usedBy: usageIn(rec, index),
     lastTest: rec.integration ? parts.lastTest(rec.name) : null,
   };
