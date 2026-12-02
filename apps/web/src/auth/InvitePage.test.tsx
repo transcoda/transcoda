@@ -102,6 +102,22 @@ describe('InvitePage', () => {
     });
   });
 
+  it('when the session fails to load, Try again loads it without using the link again', async () => {
+    mocks.refresh.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined);
+    open();
+    fireEvent.change(await screen.findByLabelText('Password'), {
+      target: { value: 'a long enough secret' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Set password and sign in' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Your password is set, but loading your session failed.',
+    );
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(2));
+    expect(mocks.acceptLink).toHaveBeenCalledTimes(1);
+  });
+
   it('holds a short password back and says why, as setup does', async () => {
     open();
     fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'short' } });

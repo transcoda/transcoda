@@ -141,6 +141,31 @@ export function updatePasswordHash(db: Database, id: string, passwordHash: strin
   db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, id);
 }
 
+/**
+ * Replaces the hash only while it is still `expected`; false when it changed meanwhile (a reset
+ * landed), so a rehash after a slow verify never writes the old password back.
+ */
+export function replacePasswordHash(
+  db: Database,
+  id: string,
+  expected: string,
+  next: string,
+): boolean {
+  return (
+    db
+      .prepare('UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?')
+      .run(next, id, expected).changes === 1
+  );
+}
+
+/** The enabled account's password hash now; null when it is gone or disabled. */
+export function currentPasswordHash(db: Database, id: string): string | null {
+  const row = db
+    .prepare('SELECT password_hash FROM users WHERE id = ? AND disabled_at IS NULL')
+    .get(id) as { password_hash: string } | undefined;
+  return row ? row.password_hash : null;
+}
+
 /** The newest release whose notes the person has seen; null before their first look. */
 export function getSeenVersion(db: Database, id: string): string | null {
   const row = db.prepare('SELECT seen_version FROM users WHERE id = ?').get(id) as

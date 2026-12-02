@@ -14,11 +14,12 @@ import { getSetting, setSetting } from '../../db/repos/settings.ts';
 import {
   countUsers,
   createUser,
+  currentPasswordHash,
   findUserByUsername,
   hasIdentity,
+  replacePasswordHash,
   setLastSignIn,
   type UserWithHash,
-  updatePasswordHash,
 } from '../../db/repos/users.ts';
 import { readAppearance } from '../../settings.ts';
 import { recordAudit } from '../audit.ts';
@@ -160,9 +161,15 @@ export const login = os.auth.login
     }
     limiter.recordSuccess(keys);
 
-    if (needsRehash(user.passwordHash)) {
-      updatePasswordHash(db, user.id, await hashPassword(input.password));
+    let verified = user.passwordHash;
+    if (needsRehash(verified)) {
+      const rehashed = await hashPassword(input.password);
+      if (replacePasswordHash(db, user.id, verified, rehashed)) verified = rehashed;
     }
+    // The verify (and a rehash) awaited: a password reset or a disable may have landed meanwhile,
+    // ending the account's sessions. Checked again with no await before the session starts, so a
+    // sign-in with the old password never outlives the reset.
+    if (currentPasswordHash(db, user.id) !== verified) throw errors.INVALID_CREDENTIALS();
     // Rotation: drop the session the request arrived with, then issue a fresh id.
     if (context.auth.kind === 'session') deleteSession(db, context.auth.sessionIdHash);
     startSession(context, user.id);
@@ -223,10 +230,15 @@ export const changePassword = os.auth.changePassword
     }
     limiter.recordSuccess(keys);
     const passwordHash = await hashPassword(input.newPassword);
-    db.transaction(() => {
-      updatePasswordHash(db, user.id, passwordHash);
+    // Only over the password just verified: a reset that landed during the awaits wins.
+    const changed = db.transaction(() => {
+      if (!replacePasswordHash(db, user.id, stored.passwordHash, passwordHash)) return false;
       deleteOtherSessions(db, user.id, sessionIdHash);
+      return true;
     })();
+    if (!changed) {
+      throw errors.INVALID_CREDENTIALS({ message: 'The current password is wrong' });
+    }
     recordAudit(context, 'auth.password_changed', {
       target: { kind: 'user', id: user.id, name: user.username },
     });
@@ -290,17 +302,15 @@ export const acceptLink = os.auth.acceptLink
     if (gate.retryAfterSeconds !== null) {
       throw errors.RATE_LIMITED({ data: { retryAfterSeconds: gate.retryAfterSeconds } });
     }
-    // A bad link fails before the (slow) hash; a good one is checked again when it is used.
-    if (!openLinkFor(db, input.token, context.deps.now())) {
-      limiter.recordFailure(gate.keys);
-      throw errors.LINK_INVALID();
-    }
+    // Every attempt counts before the first await, as at login, so a burst of parallel requests
+    // cannot all pass the gate and each run the (slow) hash. Cleared again when the link is used.
+    limiter.recordFailure(gate.keys);
+    // A bad link fails before the hash; a good one is checked again when it is used.
+    if (!openLinkFor(db, input.token, context.deps.now())) throw errors.LINK_INVALID();
     const passwordHash = await hashPassword(input.password);
     const used = useUserLink(db, { token: input.token, passwordHash, now: context.deps.now() });
-    if (!used) {
-      limiter.recordFailure(gate.keys);
-      throw errors.LINK_INVALID();
-    }
+    if (!used) throw errors.LINK_INVALID();
+    limiter.recordSuccess(gate.keys);
     const { user } = used.account;
     // Rotation: whoever this browser was signed in as before, it is now this account.
     if (context.auth.kind === 'session') deleteSession(db, context.auth.sessionIdHash);

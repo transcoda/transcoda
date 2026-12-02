@@ -214,6 +214,34 @@ describe('UsersSection', () => {
     expect(mocks.users.disable).toHaveBeenCalledWith({ id: 'u2' });
   });
 
+  it('keeps a dialog open while its request is in flight', async () => {
+    let finish: (u: unknown) => void = () => {};
+    mocks.users.disable.mockReturnValue(new Promise((r) => (finish = r)));
+    show();
+    await screen.findByRole('region', { name: 'Accounts' });
+    pick('sam', 'Disable');
+    const dialog = screen.getByRole('dialog', { name: 'Disable sam?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disable' }));
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement;
+    await waitFor(() => expect(cancel.disabled).toBe(true));
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Disable sam?' })).toBeTruthy();
+    finish(managedUser({ status: 'disabled' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('says when reloading the accounts fails, and keeps the table', async () => {
+    mocks.users.enable.mockResolvedValue(managedUser({ id: 'u4', username: 'robin' }));
+    show();
+    await screen.findByRole('region', { name: 'Accounts' });
+    mocks.users.list.mockRejectedValueOnce(new Error('offline'));
+    pick('robin', 'Enable');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Could not load the accounts/);
+    expect(screen.getByRole('region', { name: 'Accounts' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
   it('enables a disabled account at once', async () => {
     mocks.users.enable.mockResolvedValue(managedUser({ id: 'u4', username: 'robin' }));
     show();

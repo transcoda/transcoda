@@ -50,6 +50,8 @@ export function InviteDialog({
   const [busy, setBusy] = useState(false);
 
   function close() {
+    // A request in flight finishes in this dialog: it can't close and reopen for someone else.
+    if (busy) return;
     setUsername('');
     setRole('viewer');
     setError(null);
@@ -85,7 +87,7 @@ export function InviteDialog({
       onClose={close}
       footer={
         <>
-          <button type="button" className="btn btn-secondary" onClick={close}>
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={close}>
             Cancel
           </button>
           <button type="submit" form={`${id}-form`} className="btn btn-primary" disabled={busy}>
@@ -148,6 +150,7 @@ export function RoleDialog({
   const chosen = role ?? user?.role ?? 'viewer';
 
   function close() {
+    if (busy) return;
     setRole(null);
     setError(null);
     onClose();
@@ -180,7 +183,7 @@ export function RoleDialog({
       returnFocusTo={returnFocusTo}
       footer={
         <>
-          <button type="button" className="btn btn-secondary" onClick={close}>
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={close}>
             Cancel
           </button>
           <button type="submit" form={`${id}-form`} className="btn btn-primary" disabled={busy}>
@@ -222,6 +225,7 @@ export function ResetLinkDialog({
   const [busy, setBusy] = useState(false);
 
   function close() {
+    if (busy) return;
     setRevokeTokens(true);
     setError(null);
     onClose();
@@ -250,7 +254,7 @@ export function ResetLinkDialog({
       returnFocusTo={returnFocusTo}
       footer={
         <>
-          <button type="button" className="btn btn-secondary" onClick={close}>
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={close}>
             Cancel
           </button>
           <button type="submit" form={`${id}-form`} className="btn btn-primary" disabled={busy}>
@@ -301,6 +305,7 @@ export function DisableDialog({
   const [busy, setBusy] = useState(false);
 
   function close() {
+    if (busy) return;
     setError(null);
     onClose();
   }
@@ -327,7 +332,7 @@ export function DisableDialog({
       returnFocusTo={returnFocusTo}
       footer={
         <>
-          <button type="button" className="btn btn-secondary" onClick={close}>
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={close}>
             Cancel
           </button>
           <button

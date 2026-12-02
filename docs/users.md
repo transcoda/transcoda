@@ -37,9 +37,9 @@ Under **Settings → Users** an admin sees every account: its role, whether it i
 
 ### Invites and password resets
 
-**Invite user** asks for a user name and a role. User names follow the same rule as at setup (1 to 64 letters, digits, `.`, `_` or `-`) and are unique without regard to case, so `Sam` and `sam` are one account. Transcoda makes the account and a one-time invite link, shown once with a Copy button. Send it to the person yourself (Transcoda sends no email); on the link's page they choose a password (12 characters at least, as at setup) and are signed in. Until then the account can't sign in.
+**Invite user** asks for a user name and a role. User names follow the same rule as at setup (1 to 64 ASCII letters, digits, `.`, `_` or `-`) and are unique without regard to case, so `Sam` and `sam` are one account. Transcoda makes the account and a one-time invite link, shown once with a Copy button. Send it to the person yourself (Transcoda sends no email); on the link's page they choose a password (12 characters at least, as at setup) and are signed in. Until then the account can't sign in.
 
-From the row's menu an admin can make a fresh link at any time:
+From the row's menu an admin can make a fresh link for an enabled account at any time (a disabled account must be enabled first):
 
 - **New invite link** for an account that hasn't chosen a password yet, for example when the first link expired or got lost.
 - **Password reset link** for an account that has one. Using it replaces the password and signs that account out of every other browser. The dialog asks whether to **also revoke this account's API tokens when the link is used**, on by default: leave it on when a password or a token may have leaked, and untick it when the person only forgot their password and their scripts should keep running.

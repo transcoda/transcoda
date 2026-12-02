@@ -142,9 +142,13 @@ export function UsersSection() {
         </div>
       ) : null}
 
-      {issued ? <LinkReveal issued={issued} onDone={() => setIssued(null)} /> : null}
+      {issued ? (
+        // Keyed by the link, so "Copied" never carries over to a newer link.
+        <LinkReveal key={issued.link.token} issued={issued} onDone={() => setIssued(null)} />
+      ) : null}
 
-      {loadError && !data ? (
+      {loadError ? (
+        // Also after a reload fails: the table below may then be out of date.
         <div className="users-load-failed">
           <div className="alert alert-danger" role="alert">
             <Icon name="cross" round />
@@ -154,7 +158,8 @@ export function UsersSection() {
             Try again
           </button>
         </div>
-      ) : loading && !data ? (
+      ) : null}
+      {loadError && !data ? null : loading && !data ? (
         <Loading />
       ) : (
         <UsersTable

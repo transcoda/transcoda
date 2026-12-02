@@ -84,10 +84,12 @@
   cursor: default;
 }
 
-/* A role that can't rename: the name is text, not a button. */
+/* A role that can't rename: the name is text, not a button. A block (not flex) container, so a
+   long name still ends in an ellipsis; the line height centres it as the button's box does. */
 .crumb-name.is-static {
-  display: inline-flex;
-  align-items: center;
+  display: inline-block;
+  line-height: var(--target-min);
+  vertical-align: middle;
   cursor: default;
 }
 

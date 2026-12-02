@@ -84,7 +84,8 @@ async function main(): Promise<void> {
 // `--check-plugin` is a one-shot: no config, no database, no ffmpeg probe, no secret key.
 // `--reset-admin` is one too: the configuration and the database only (docs/users.md).
 if (process.argv.includes('--reset-admin')) {
-  process.exit(runResetAdmin(process.argv.slice(2), process.env));
+  // exitCode, not exit(): the printed link must reach a piped stdout before the process ends.
+  process.exitCode = runResetAdmin(process.argv.slice(2), process.env);
 } else if (process.argv.includes('--check-plugin')) {
   runCheckPlugin(process.argv.slice(2), process.env).then(
     (code) => process.exit(code),

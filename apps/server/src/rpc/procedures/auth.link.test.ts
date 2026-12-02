@@ -194,23 +194,25 @@ describe('invite and password-reset links', () => {
     await send(t, 'POST', `/users/${replaced.user.id}/link`, { headers: asSession(s, true) });
     const disabled = await invited(t, s, 'robin');
     await send(t, 'POST', `/users/${disabled.user.id}/disable`, { headers: asSession(s, true) });
-    t.clock.advance(7 * DAY);
-    // `expired` is 7 days old now; the others were refused for their own reasons.
     const bodies = new Set<string>();
-    const tokens = [
-      `tcl_${'A'.repeat(43)}`,
-      expired.link.token,
-      replaced.link.token,
-      disabled.link.token,
-    ];
-    for (const [i, token] of tokens.entries()) {
+    let address = 0;
+    const refused = async (token: string) => {
       // Each from its own address, so the rate limit stays out of it.
-      t.setRemoteAddr(`192.0.2.${i + 1}`);
+      t.setRemoteAddr(`192.0.2.${++address}`);
       for (const res of [await check(t, token), await accept(t, token)]) {
         expect(res.status).toBe(410);
         bodies.add(await res.text());
       }
+    };
+    // Before anything expires: refused for being unknown, replaced or for a disabled account,
+    // while a link that is none of these still works.
+    for (const token of [`tcl_${'A'.repeat(43)}`, replaced.link.token, disabled.link.token]) {
+      await refused(token);
     }
+    expect((await check(t, expired.link.token)).status).toBe(200);
+    // Then expiry on its own.
+    t.clock.advance(7 * DAY);
+    await refused(expired.link.token);
     expect(bodies.size).toBe(1);
     expect(findUserByUsername(t.db, 'sam')?.passwordHash).toBe('');
   });

@@ -27,7 +27,9 @@ type Check =
   | { kind: 'ok'; info: UserLinkCheckOutput }
   | { kind: 'invalid' }
   | { kind: 'wait'; seconds: number }
-  | { kind: 'failed' };
+  | { kind: 'failed' }
+  // The password is set and the link spent; only the session is left to load.
+  | { kind: 'accepted'; loadFailed: boolean };
 
 /**
  * An invite or password-reset link (`/invite#<token>`): it names the account, then sets its
@@ -73,17 +75,23 @@ export function InvitePage() {
     return () => clearTimeout(t);
   }, [wait]);
 
+  // After the link is used: load the new session. Retrying only this never reuses the link.
+  async function enter() {
+    setCheck({ kind: 'accepted', loadFailed: false });
+    try {
+      await refresh();
+      navigate('/');
+    } catch {
+      setCheck({ kind: 'accepted', loadFailed: true });
+    }
+  }
+
   async function onSubmit({ password }: { username: string; password: string }) {
     if (token === null) return;
     setError(null);
     const [err] = await safe(api.auth.acceptLink({ token, password }));
     if (!err) {
-      try {
-        await refresh();
-        navigate('/');
-      } catch {
-        setError('Your password is set, but loading your session failed. Reload the page.');
-      }
+      await enter();
     } else if (isDefinedError(err) && err.code === 'LINK_INVALID') {
       setCheck({ kind: 'invalid' });
     } else if (isDefinedError(err) && err.code === 'RATE_LIMITED') {
@@ -125,8 +133,18 @@ export function InvitePage() {
         <div className="credentials-head">
           <h1>Choose a password</h1>
         </div>
-        {check.kind === 'checking' ? (
+        {check.kind === 'checking' || (check.kind === 'accepted' && !check.loadFailed) ? (
           <Loading />
+        ) : check.kind === 'accepted' ? (
+          <>
+            <div className="alert alert-danger" role="alert">
+              <Icon name="cross" round />
+              <span>Your password is set, but loading your session failed.</span>
+            </div>
+            <button type="button" className="btn btn-secondary btn-lg" onClick={() => void enter()}>
+              Try again
+            </button>
+          </>
         ) : check.kind === 'invalid' ? (
           <>
             <div className="alert alert-danger" role="alert">
