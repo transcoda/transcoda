@@ -271,6 +271,7 @@ export const linkInfo = os.auth.linkInfo
     return {
       username: found.account.user.username,
       kind: found.link.kind,
+      revokeTokens: found.link.revokeTokens,
       expiresAt: found.link.expiresAt,
     };
   });
@@ -278,7 +279,8 @@ export const linkInfo = os.auth.linkInfo
 /**
  * Sets the password from a one-time link and signs the account in. The link is used up in the same
  * transaction that sets the password, so it works once; a reset also ends every other session of
- * the account (its API tokens keep working). Same-origin and rate-limited like login.
+ * the account; a link issued with `revokeTokens` also revokes its API tokens. Same-origin and
+ * rate-limited like login.
  */
 export const acceptLink = os.auth.acceptLink
   .use(requireSameOrigin)
@@ -303,9 +305,16 @@ export const acceptLink = os.auth.acceptLink
     // Rotation: whoever this browser was signed in as before, it is now this account.
     if (context.auth.kind === 'session') deleteSession(db, context.auth.sessionIdHash);
     startSession(context, user.id);
-    recordAudit(context, used.kind === 'invite' ? 'user.invite_used' : 'user.password_reset', {
+    const who = {
       actor: userActor(user),
       target: { kind: 'user', id: user.id, name: user.username },
-    });
+    };
+    recordAudit(context, used.kind === 'invite' ? 'user.invite_used' : 'user.password_reset', who);
+    if (used.revokeTokens) {
+      recordAudit(context, 'user.tokens_revoked', {
+        ...who,
+        details: { count: used.tokensRevoked, reason: 'password_reset' },
+      });
+    }
     return { user };
   });

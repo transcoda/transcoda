@@ -145,14 +145,35 @@ describe('UsersSection', () => {
     );
   });
 
-  it('issues a password reset link for an active account', async () => {
+  it('asks first for a reset link, revoking the API tokens unless unticked', async () => {
+    mocks.users.issueLink.mockResolvedValue(issuedLink(managedUser(), 'reset', true));
+    show();
+    await screen.findByRole('region', { name: 'Accounts' });
+    pick('sam', 'Password reset link');
+    const dialog = screen.getByRole('dialog', { name: 'Password reset link for sam' });
+    const box = within(dialog).getByRole('checkbox', {
+      name: "Also revoke this account's API tokens when the link is used",
+    }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(mocks.users.issueLink).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create reset link' }));
+    const reveal = await screen.findByRole('region', { name: 'Password reset link for sam' });
+    expect(mocks.users.issueLink).toHaveBeenCalledWith({ id: 'u2', revokeTokens: true });
+    expect(within(reveal).getByText(/signs them out everywhere else/)).toBeTruthy();
+    expect(within(reveal).getByText(/revokes their API tokens/)).toBeTruthy();
+  });
+
+  it('keeps the API tokens when the box is unticked', async () => {
     mocks.users.issueLink.mockResolvedValue(issuedLink(managedUser(), 'reset'));
     show();
     await screen.findByRole('region', { name: 'Accounts' });
     pick('sam', 'Password reset link');
+    const dialog = screen.getByRole('dialog', { name: 'Password reset link for sam' });
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create reset link' }));
     const reveal = await screen.findByRole('region', { name: 'Password reset link for sam' });
-    expect(mocks.users.issueLink).toHaveBeenCalledWith({ id: 'u2' });
-    expect(within(reveal).getByText(/signs them out everywhere else/)).toBeTruthy();
+    expect(mocks.users.issueLink).toHaveBeenCalledWith({ id: 'u2', revokeTokens: false });
+    expect(within(reveal).queryByText(/revokes their API tokens/)).toBeNull();
   });
 
   it('changes a role, and shows the last-admin refusal in the dialog', async () => {

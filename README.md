@@ -125,7 +125,7 @@ services:
 
 Then open `http://<host>:8080` and create the admin account. Add a library for a media folder, pick an example workflow, try it on one file, and activate it when the plan looks right.
 
-To let other people in, invite them under **Settings → Users**: you pick a user name and a role (Admin, Editor, Operator or Viewer), and Transcoda makes a one-time link where they choose their own password. Locked out of the only admin account? `docker compose exec -u 1000:1000 transcoda node /app/server/main.js --reset-admin <username>` prints a password-reset link (use your `PUID:PGID`). Details: [Users, roles and API tokens](docs/users.md).
+To let other people in, invite them under **Settings → Users**: you pick a user name and a role (Admin, Editor, Operator or Viewer), and Transcoda makes a one-time link where they choose their own password. Locked out of the only admin account? `docker compose exec -u 1000:1000 transcoda node /app/server/main.js --reset-admin <username>` prints a password-reset link (use your `PUID:PGID`; add `--revoke-tokens` to also revoke that account's API tokens). Details: [Users, roles and API tokens](docs/users.md).
 
 Image tags: `latest` (newest release), `0.1` (newest 0.1.x), `0.1.0` (exact), `main` (unreleased builds). See [`docs/releasing.md`](docs/releasing.md).
 

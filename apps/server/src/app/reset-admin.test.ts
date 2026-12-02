@@ -6,6 +6,7 @@ import { openLinkFor } from '../auth/accounts.ts';
 import { migrate } from '../db/migrate.ts';
 import { migrations } from '../db/migrations/index.ts';
 import { closeDatabase, type Database, openDatabase } from '../db/open.ts';
+import { insertToken, listTokens } from '../db/repos/tokens.ts';
 import {
   createInvitedUser,
   createUser,
@@ -19,14 +20,21 @@ import { parseResetAdminArgs, resetAdmin, runResetAdmin } from './reset-admin.ts
 const now = new Date('2026-04-01T08:00:00.000Z');
 
 describe('parseResetAdminArgs', () => {
-  it('takes a user name and an optional --make-admin', () => {
+  it('takes a user name, an optional --make-admin and an optional --revoke-tokens', () => {
     expect(parseResetAdminArgs(['--reset-admin', 'robin'])).toEqual({
       username: 'robin',
       makeAdmin: false,
+      revokeTokens: false,
     });
     expect(parseResetAdminArgs(['--make-admin', '--reset-admin', 'robin'])).toEqual({
       username: 'robin',
       makeAdmin: true,
+      revokeTokens: false,
+    });
+    expect(parseResetAdminArgs(['--reset-admin', 'robin', '--revoke-tokens'])).toEqual({
+      username: 'robin',
+      makeAdmin: false,
+      revokeTokens: true,
     });
     expect(parseResetAdminArgs(['--reset-admin'])).toHaveProperty('error');
     expect(parseResetAdminArgs(['--reset-admin', '--make-admin'])).toHaveProperty('error');
@@ -66,6 +74,51 @@ describe('resetAdmin', () => {
       details: '{"kind":"reset","restoredAdmin":false}',
     });
     expect(JSON.stringify(entry)).not.toContain(token);
+    // Without --revoke-tokens the tokens keep working, and the output says how to revoke them.
+    expect(r.out.join('\n')).toMatch(/API tokens keep working.*--revoke-tokens/);
+  });
+
+  it("with --revoke-tokens revokes the account's API tokens now, and records it", () => {
+    const robin = createUser(db, { username: 'robin', passwordHash: 'h', role: 'admin' }, now);
+    const sam = createUser(db, { username: 'sam', passwordHash: 'h', role: 'operator' }, now);
+    const token = (id: string, userId: string) =>
+      insertToken(db, {
+        id,
+        userId,
+        name: id,
+        tokenHash: `hash-${id}`,
+        scopes: ['read'],
+        createdAt: now.toISOString(),
+        expiresAt: null,
+        lastUsedAt: null,
+        revokedAt: null,
+      });
+    token('t1', robin.id);
+    token('t2', robin.id);
+    token('t3', sam.id);
+    const r = resetAdmin(
+      db,
+      { username: 'robin', makeAdmin: false, revokeTokens: true },
+      { now, publicUrl: null },
+    );
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('Revoked 2 API tokens of "robin".');
+    expect(listTokens(db, robin.id).map((t) => t.revokedAt)).toEqual([
+      now.toISOString(),
+      now.toISOString(),
+    ]);
+    expect(listTokens(db, sam.id)[0]?.revokedAt).toBeNull();
+    const actions = db
+      .prepare('SELECT action, actor_kind, details FROM audit_log ORDER BY id')
+      .all() as Record<string, unknown>[];
+    expect(actions).toEqual([
+      expect.objectContaining({ action: 'user.reset_via_cli' }),
+      {
+        action: 'user.tokens_revoked',
+        actor_kind: 'system',
+        details: '{"count":2,"reason":"reset_via_cli"}',
+      },
+    ]);
   });
 
   it('prints the path when the public URL is not known', () => {

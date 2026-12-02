@@ -99,6 +99,13 @@ export function revokeToken(db: Database, id: string, userId: string, now: Date)
   );
 }
 
+/** Revokes every token of `userId` not revoked yet; returns how many it revoked. */
+export function revokeTokensOfUser(db: Database, userId: string, now: Date): number {
+  return db
+    .prepare('UPDATE api_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
+    .run(now.toISOString(), userId).changes;
+}
+
 export function touchTokenLastUsed(db: Database, id: string, now: Date): void {
   db.prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?').run(now.toISOString(), id);
 }

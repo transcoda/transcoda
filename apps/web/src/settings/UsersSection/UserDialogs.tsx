@@ -201,6 +201,90 @@ export function RoleDialog({
   );
 }
 
+/**
+ * "Password reset link": a new link for an account that has a password. Revoking the account's
+ * API tokens when the link is used is on by default: a reset often follows a leak.
+ */
+export function ResetLinkDialog({
+  user,
+  onClose,
+  onIssued,
+  returnFocusTo,
+}: {
+  user: ManagedUser | null;
+  onClose(): void;
+  onIssued(issued: UserLinkIssued): void;
+  returnFocusTo: HTMLElement | null;
+}) {
+  const id = useId();
+  const [revokeTokens, setRevokeTokens] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  function close() {
+    setRevokeTokens(true);
+    setError(null);
+    onClose();
+  }
+
+  async function submit(e: SubmitEvent) {
+    e.preventDefault();
+    if (!user) return;
+    setBusy(true);
+    setError(null);
+    const [err, out] = await safe(api.users.issueLink({ id: user.id, revokeTokens }));
+    setBusy(false);
+    if (err || !out) {
+      setError(userErrorText(err));
+      return;
+    }
+    setRevokeTokens(true);
+    onIssued(out);
+  }
+
+  return (
+    <Dialog
+      open={user !== null}
+      title={user ? `Password reset link for ${user.username}` : 'Password reset link'}
+      onClose={close}
+      returnFocusTo={returnFocusTo}
+      footer={
+        <>
+          <button type="button" className="btn btn-secondary" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" form={`${id}-form`} className="btn btn-primary" disabled={busy}>
+            Create reset link
+          </button>
+        </>
+      }
+    >
+      <form id={`${id}-form`} className="user-form" noValidate onSubmit={submit}>
+        <p>
+          The link lets them choose a new password. Using it signs them out everywhere else. It
+          works once and replaces any link they had.
+        </p>
+        <div className="field">
+          <label className="setting-check">
+            <input
+              type="checkbox"
+              checked={revokeTokens}
+              aria-describedby={`${id}-hint`}
+              onChange={(e) => setRevokeTokens(e.target.checked)}
+            />
+            <span>Also revoke this account's API tokens when the link is used</span>
+          </label>
+          <span id={`${id}-hint`} className="field-hint">
+            Scripts and agents using them stop working until it makes new ones. Leave it on if a
+            password or token may have leaked.
+          </span>
+        </div>
+        <DialogError message={error} />
+      </form>
+    </Dialog>
+  );
+}
+
 /** "Disable": the danger confirmation. */
 export function DisableDialog({
   user,

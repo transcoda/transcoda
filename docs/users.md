@@ -42,13 +42,16 @@ Under **Settings → Users** an admin sees every account: its role, whether it i
 From the row's menu an admin can make a fresh link at any time:
 
 - **New invite link** for an account that hasn't chosen a password yet, for example when the first link expired or got lost.
-- **Password reset link** for an account that has one. Using it replaces the password and signs that account out of every other browser; its API tokens keep working.
+- **Password reset link** for an account that has one. Using it replaces the password and signs that account out of every other browser. The dialog asks whether to **also revoke this account's API tokens when the link is used**, on by default: leave it on when a password or a token may have leaked, and untick it when the person only forgot their password and their scripts should keep running.
+
+Any admin can make a reset link for any other account, other admins included. The [audit log](audit-log.md) ties the two ends together: "Issued a sign-in link" names the admin who made it (and says whether it revokes the API tokens), and "Reset the password with a link" names the account that used it, followed by "Revoked an account's API tokens" with how many when it did.
 
 A link:
 
 - works once, then it is spent;
 - expires after **Links stay valid for** days (7 by default, 1 to 30, set at the bottom of the Users page; a change applies to links made from then on);
 - stops working when a newer link is made for the same account, or when the account is disabled;
+- stops working when the admin who made it is disabled or given a role that can't manage users, so a departing admin can't keep a way in;
 - is a 256-bit random secret. Transcoda keeps only its hash and never shows or logs it again. It travels after `#` in the address (`https://<your server>/invite#tcl_…`), a part browsers don't send to servers or proxies, and the page removes it from the address bar as soon as it has read it.
 
 A link that can't be used, for whatever reason, gets the same answer: "This link is no longer valid. Ask an admin for a new one." The link page is rate-limited like sign-in, apart from it.
@@ -78,7 +81,13 @@ docker compose exec -u 1000:1000 transcoda node /app/server/main.js --reset-admi
 - The link is a password reset for an account that has a password, else an invite. It follows the same rules as a link from the Users page and replaces any open link of that account.
 - The link starts with `TRANSCODA_PUBLIC_URL` ([env.md](env.md)) when it is set. Otherwise the command prints the path (`/invite#tcl_…`) to open on the address you use for Transcoda.
 - On its own the command changes nothing else. A disabled account is refused, and an account that isn't an admin gets a note. Add `--make-admin` to also enable the account and make it an admin.
-- It is recorded in the audit log as "Reset from the command line", by Transcoda itself.
+- Add `--revoke-tokens` to revoke the account's API tokens at once, before the link is even used. Without it they keep working, and the command says so.
+- It is recorded in the audit log as "Reset from the command line", by Transcoda itself, and the tokens it revoked as "Revoked an account's API tokens".
+
+Once you are back in, especially if the account may have been taken over:
+
+- Review the account's API tokens under **Settings → API tokens** (signed in as that account: each person sees only their own) and revoke any you don't recognise, or all of them if they may have leaked.
+- Using the link already signed the account out of every other browser. Check the [audit log](audit-log.md) for what was done in its name, and for links issued to or by it.
 
 ## API tokens
 

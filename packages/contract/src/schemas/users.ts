@@ -15,6 +15,8 @@ export const UserLinkSchema = z.object({
   kind: z.enum(['invite', 'reset']),
   createdAt: z.iso.datetime(),
   expiresAt: z.iso.datetime(),
+  /** Using the link also revokes the account's API tokens. */
+  revokeTokens: z.boolean(),
 });
 export type UserLink = z.infer<typeof UserLinkSchema>;
 
@@ -35,6 +37,15 @@ export const ManagedUserSchema = UserSchema.extend({
 export type ManagedUser = z.infer<typeof ManagedUserSchema>;
 
 export const UserIdInputSchema = z.object({ id: z.string().min(1).max(64) });
+
+/**
+ * A new link for an account. `revokeTokens`: using it also revokes the account's API tokens (for a
+ * password reset after a leak); off when left out.
+ */
+export const UserIssueLinkInputSchema = UserIdInputSchema.extend({
+  revokeTokens: z.boolean().optional(),
+});
+export type UserIssueLinkInput = z.infer<typeof UserIssueLinkInputSchema>;
 
 export const UserInviteInputSchema = z.object({ username: UsernameSchema, role: RoleSchema });
 export type UserInviteInput = z.infer<typeof UserInviteInputSchema>;

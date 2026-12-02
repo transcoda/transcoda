@@ -93,5 +93,20 @@ describe('audit words', () => {
       detailText(entry({ action: 'user.reset_via_cli', details: { restoredAdmin: false } })),
     ).toBeNull();
     expect(detailText(entry({ action: 'user.enabled' }))).toBeNull();
+    expect(
+      detailText(
+        entry({ action: 'user.link_issued', details: { kind: 'reset', revokeTokens: true } }),
+      ),
+    ).toBe('Password reset, revokes API tokens');
+    expect(
+      detailText(
+        entry({ action: 'user.tokens_revoked', details: { count: 2, reason: 'password_reset' } }),
+      ),
+    ).toBe('2 tokens, with the password reset');
+    expect(
+      detailText(
+        entry({ action: 'user.tokens_revoked', details: { count: 1, reason: 'reset_via_cli' } }),
+      ),
+    ).toBe('1 token, from the command line');
   });
 });

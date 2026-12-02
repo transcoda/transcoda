@@ -34,6 +34,7 @@ export function usersFixture(): ManagedUser[] {
         kind: 'invite',
         createdAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 7 * DAY).toISOString(),
+        revokeTokens: false,
       },
     }),
     managedUser({
@@ -47,7 +48,11 @@ export function usersFixture(): ManagedUser[] {
 }
 
 /** A link as `users.invite` or `users.issueLink` answers. */
-export function issuedLink(user: ManagedUser, kind: 'invite' | 'reset'): UserLinkIssued {
+export function issuedLink(
+  user: ManagedUser,
+  kind: 'invite' | 'reset',
+  revokeTokens = false,
+): UserLinkIssued {
   const token = `tcl_${'x'.repeat(43)}`;
   return {
     user,
@@ -55,6 +60,7 @@ export function issuedLink(user: ManagedUser, kind: 'invite' | 'reset'): UserLin
       kind,
       createdAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 7 * DAY).toISOString(),
+      revokeTokens,
       token,
       path: `/invite#${token}`,
     },

@@ -104,7 +104,7 @@ export function InvitePage() {
           title="Choose a password"
           intro={
             reset
-              ? `A new password for ${info.username}. Setting it signs this account out everywhere else. The link works once, until ${fmtWhen(info.expiresAt)}.`
+              ? `A new password for ${info.username}. Setting it signs this account out everywhere else${info.revokeTokens ? ' and revokes its API tokens' : ''}. The link works once, until ${fmtWhen(info.expiresAt)}.`
               : `Your account on this server is ${info.username}. The link works once, until ${fmtWhen(info.expiresAt)}.`
           }
           fixedUsername={info.username}

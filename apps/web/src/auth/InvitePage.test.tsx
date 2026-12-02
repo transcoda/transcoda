@@ -36,9 +36,12 @@ function open(hash = TOKEN) {
 }
 
 beforeEach(() => {
-  mocks.linkInfo
-    .mockReset()
-    .mockResolvedValue({ username: 'robin', kind: 'invite', expiresAt: IN_A_WEEK });
+  mocks.linkInfo.mockReset().mockResolvedValue({
+    username: 'robin',
+    kind: 'invite',
+    expiresAt: IN_A_WEEK,
+    revokeTokens: false,
+  });
   mocks.acceptLink.mockReset().mockResolvedValue({ user: {} });
   mocks.refresh.mockReset().mockResolvedValue(undefined);
 });
@@ -65,10 +68,26 @@ describe('InvitePage', () => {
   });
 
   it('a reset link says it signs the account out everywhere else', async () => {
-    mocks.linkInfo.mockResolvedValue({ username: 'robin', kind: 'reset', expiresAt: IN_A_WEEK });
+    mocks.linkInfo.mockResolvedValue({
+      username: 'robin',
+      kind: 'reset',
+      expiresAt: IN_A_WEEK,
+      revokeTokens: false,
+    });
     open();
     expect(await screen.findByText('Password reset')).toBeTruthy();
-    expect(screen.getByText(/signs this account out everywhere else/)).toBeTruthy();
+    expect(screen.getByText(/signs this account out everywhere else\. /)).toBeTruthy();
+  });
+
+  it('a reset link that revokes the API tokens says so', async () => {
+    mocks.linkInfo.mockResolvedValue({
+      username: 'robin',
+      kind: 'reset',
+      expiresAt: IN_A_WEEK,
+      revokeTokens: true,
+    });
+    open();
+    expect(await screen.findByText(/everywhere else and revokes its API tokens\./)).toBeTruthy();
   });
 
   it('sets the password, loads the session and goes to the start page', async () => {

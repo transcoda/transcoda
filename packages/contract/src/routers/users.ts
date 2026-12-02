@@ -5,6 +5,7 @@ import {
   ManagedUserSchema,
   UserIdInputSchema,
   UserInviteInputSchema,
+  UserIssueLinkInputSchema,
   UserLinkIssuedSchema,
   UserSetRoleInputSchema,
 } from '../schemas/users.ts';
@@ -36,7 +37,7 @@ export const users = {
       summary: 'Issue a new invite or password-reset link',
     })
     .errors({ ...mutationErrors, ...pickErrors('NOT_FOUND', 'USER_DISABLED') })
-    .input(UserIdInputSchema)
+    .input(UserIssueLinkInputSchema)
     .output(UserLinkIssuedSchema),
   setRole: oc
     .route({

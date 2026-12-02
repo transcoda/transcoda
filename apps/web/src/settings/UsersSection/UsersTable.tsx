@@ -16,7 +16,7 @@ const STATUS: Record<
 
 export interface UserActions {
   changeRole(user: ManagedUser, button: HTMLButtonElement | null): void;
-  issueLink(user: ManagedUser): void;
+  issueLink(user: ManagedUser, button: HTMLButtonElement | null): void;
   disable(user: ManagedUser, button: HTMLButtonElement | null): void;
   enable(user: ManagedUser): void;
 }
@@ -35,7 +35,7 @@ function itemsFor(user: ManagedUser, actions: UserActions): RowMenuItem[] {
     {
       label: user.status === 'invited' ? 'New invite link' : 'Password reset link',
       icon: 'link',
-      onSelect: () => actions.issueLink(user),
+      onSelect: (b) => actions.issueLink(user, b),
     },
     { label: 'Disable', icon: 'lock', danger: true, onSelect: (b) => actions.disable(user, b) },
   ];

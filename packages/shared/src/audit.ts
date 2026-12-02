@@ -24,6 +24,7 @@ export const AUDIT_ACTIONS = [
   'user.invite_used',
   'user.password_reset',
   'user.reset_via_cli',
+  'user.tokens_revoked',
   // Workflows. Script text changes (Script nodes) will be `workflow.script_changed`, here.
   'workflow.created',
   'workflow.saved',

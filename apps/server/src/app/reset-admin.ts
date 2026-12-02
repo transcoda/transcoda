@@ -1,7 +1,8 @@
-// `node main.js --reset-admin <username> [--make-admin]`: for an admin who can't sign in. Prints a
-// fresh one-time password-reset link (an invite link for an account that has no password yet).
-// With --make-admin it also enables the account and makes it an admin. Runs beside a running
-// server, on the same database; nothing else starts. Documented in docs/users.md.
+// `node main.js --reset-admin <username> [--make-admin] [--revoke-tokens]`: for an admin who can't
+// sign in. Prints a fresh one-time password-reset link (an invite link for an account that has no
+// password yet). With --make-admin it also enables the account and makes it an admin; with
+// --revoke-tokens it revokes the account's API tokens now. Runs beside a running server, on the
+// same database; nothing else starts. Documented in docs/users.md.
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROLES } from '@transcoda/shared';
@@ -11,6 +12,7 @@ import { backupDirOf } from '../db/backup.ts';
 import { migrate } from '../db/migrate.ts';
 import { migrations } from '../db/migrations/index.ts';
 import { closeDatabase, type Database, openDatabase } from '../db/open.ts';
+import { revokeTokensOfUser } from '../db/repos/tokens.ts';
 import {
   findAccount,
   findAccountByUsername,
@@ -21,11 +23,13 @@ import {
 import { ConfigError, loadConfig } from '../platform/config.ts';
 import type { Logger } from '../platform/logger.ts';
 
-const USAGE = 'Usage: node /app/server/main.js --reset-admin <username> [--make-admin]';
+const USAGE =
+  'Usage: node /app/server/main.js --reset-admin <username> [--make-admin] [--revoke-tokens]';
 
 export interface ResetAdminArgs {
   username: string;
   makeAdmin: boolean;
+  revokeTokens?: boolean;
 }
 
 /** The command's arguments, or what is wrong with them. */
@@ -35,10 +39,14 @@ export function parseResetAdminArgs(argv: readonly string[]): ResetAdminArgs | {
   if (username === undefined || username.startsWith('--')) {
     return { error: `--reset-admin needs a user name. ${USAGE}` };
   }
-  const known = new Set(['--reset-admin', username, '--make-admin']);
+  const known = new Set(['--reset-admin', username, '--make-admin', '--revoke-tokens']);
   const unknown = argv.find((a) => !known.has(a));
   if (unknown !== undefined) return { error: `Unknown argument ${unknown}. ${USAGE}` };
-  return { username, makeAdmin: argv.includes('--make-admin') };
+  return {
+    username,
+    makeAdmin: argv.includes('--make-admin'),
+    revokeTokens: argv.includes('--revoke-tokens'),
+  };
 }
 
 /** What the command printed (stdout, stderr) and its exit code. */
@@ -53,8 +61,9 @@ const QUIET: Logger = { info() {}, warn() {}, error() {} };
 
 /**
  * The command's work, on an open database: finds the account, with `makeAdmin` enables it and
- * makes it an admin, then issues a link (replacing any open one) and records `user.reset_via_cli`
- * in the audit log, by Transcoda itself. Never prints anything but the new link's secret.
+ * makes it an admin, with `revokeTokens` revokes its API tokens, then issues a link (replacing any
+ * open one) and records `user.reset_via_cli` (and `user.tokens_revoked`) in the audit log, by
+ * Transcoda itself. Never prints any secret but the new link's.
  */
 export function resetAdmin(
   db: Database,
@@ -89,22 +98,34 @@ export function resetAdmin(
   }
   const restoredAdmin =
     args.makeAdmin && (found.disabledAt !== null || found.user.role !== 'admin');
-  const link = db.transaction(() => {
+  const { link, tokensRevoked } = db.transaction(() => {
     if (args.makeAdmin) {
       setDisabledAt(db, found.user.id, null);
       setRole(db, found.user.id, 'admin');
     }
+    const revoked = args.revokeTokens ? revokeTokensOfUser(db, found.user.id, opts.now) : 0;
     const account = findAccount(db, found.user.id) ?? found;
-    return issueUserLink(db, account, null, opts.now);
+    return { link: issueUserLink(db, account, null, opts.now), tokensRevoked: revoked };
   })();
-  new AuditService({ db, now: () => opts.now, log: QUIET }).record({
-    action: 'user.reset_via_cli',
+  const audit = new AuditService({ db, now: () => opts.now, log: QUIET });
+  const by = {
     actor: { kind: 'system', userId: null, name: null, tokenId: null, tokenName: null },
     via: null,
     ip: null,
     target: { kind: 'user', id: found.user.id, name },
+  } as const;
+  audit.record({
+    ...by,
+    action: 'user.reset_via_cli',
     details: { kind: link.kind, restoredAdmin },
   });
+  if (args.revokeTokens) {
+    audit.record({
+      ...by,
+      action: 'user.tokens_revoked',
+      details: { count: tokensRevoked, reason: 'reset_via_cli' },
+    });
+  }
 
   if (!args.makeAdmin && found.user.role !== 'admin') {
     err.push(
@@ -124,6 +145,14 @@ export function resetAdmin(
     );
   }
   out.push('Anyone with the link can set the password: share it only with the account holder.');
+  if (args.revokeTokens) {
+    out.push(
+      `Revoked ${tokensRevoked === 1 ? '1 API token' : `${tokensRevoked} API tokens`} of "${name}".`,
+    );
+  }
+  out.push(
+    `Using the link signs "${name}" out everywhere else.${args.revokeTokens ? '' : ' Its API tokens keep working: if they may have leaked, run again with --revoke-tokens, or revoke them under Settings → API tokens once signed in.'} Check Settings → Audit log for anything done in its name.`,
+  );
   return { code: 0, out, err };
 }
 

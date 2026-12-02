@@ -56,6 +56,8 @@ describe('migration 0034', () => {
     add.run('h1', 'invite', T, LATER);
     expect(() => add.run('h1', 'reset', T, LATER)).toThrow(/UNIQUE/);
     expect(() => add.run('h2', 'login', T, LATER)).toThrow(/CHECK/);
+    expect(db.prepare('SELECT revoke_tokens FROM user_links').get()).toEqual({ revoke_tokens: 0 });
+    expect(() => db.prepare(`UPDATE user_links SET revoke_tokens = 2`).run()).toThrow(/CHECK/);
     db.prepare(`DELETE FROM users WHERE id = 'u1'`).run();
     expect(db.prepare('SELECT created_by FROM user_links').get()).toEqual({ created_by: null });
     db.prepare(`DELETE FROM users WHERE id = 'u2'`).run();

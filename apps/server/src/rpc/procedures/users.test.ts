@@ -96,10 +96,36 @@ describe('users procedures', () => {
     const reset = (await (await post(t, s, `/users/${kai?.id}/link`)).json()) as UserLinkIssued;
     expect(reset.link.kind).toBe('reset');
     expect(auditOf(t, 'user.link_issued').map((e) => JSON.parse(e.details))).toEqual([
-      { kind: 'invite' },
-      { kind: 'reset' },
+      { kind: 'invite', revokeTokens: false },
+      { kind: 'reset', revokeTokens: false },
     ]);
     expect((await post(t, s, '/users/nobody/link')).status).toBe(404);
+  });
+
+  it('the links an admin issued stop working once that admin is disabled or demoted', async () => {
+    const { t, s } = await admin();
+    const kai = await secondUser(t, 'admin', 'kai');
+    const lee = await secondUser(t, 'admin', 'lee');
+    const issue = async (by: Session, body: unknown, path = '/users') =>
+      ((await (await post(t, by, path, body)).json()) as UserLinkIssued).link.token;
+    const works = async (token: string) =>
+      (await send(t, 'POST', '/auth/link/check', { body: { token } })).status;
+    const target = findUserByUsername(t.db, 'admin');
+
+    // kai keeps an admin invite and a reset link for another admin, then is disabled.
+    const kaiInvite = await issue(kai, { username: 'ash', role: 'admin' });
+    const kaiReset = await issue(kai, {}, `/users/${target?.id}/link`);
+    const kaiId = findUserByUsername(t.db, 'kai')?.id;
+    expect((await post(t, s, `/users/${kaiId}/disable`)).status).toBe(200);
+    expect(await works(kaiInvite)).toBe(410);
+    expect(await works(kaiReset)).toBe(410);
+
+    // lee's invite ends when lee is given a role that can't manage users.
+    const leeInvite = await issue(lee, { username: 'max', role: 'viewer' });
+    const leeId = findUserByUsername(t.db, 'lee')?.id;
+    expect(await works(leeInvite)).toBe(200);
+    expect((await put(t, s, `/users/${leeId}/role`, { role: 'operator' })).status).toBe(200);
+    expect(await works(leeInvite)).toBe(410);
   });
 
   it('changes a role, which narrows the account at once', async () => {

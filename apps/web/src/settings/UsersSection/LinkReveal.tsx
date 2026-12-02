@@ -64,6 +64,7 @@ export function LinkReveal({ issued, onDone }: { issued: UserLinkIssued; onDone(
       <div className="reveal-meta">
         {`works once · expires ${fmtWhen(issued.link.expiresAt)}`}
         {reset ? ' · signs them out everywhere else' : ''}
+        {issued.link.revokeTokens ? ' · revokes their API tokens' : ''}
       </div>
     </section>
   );

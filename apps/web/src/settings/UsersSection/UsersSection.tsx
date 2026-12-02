@@ -19,7 +19,13 @@ import {
 } from '../SectionForm.tsx';
 import { SettingRow, shownSource } from '../SettingRow.tsx';
 import { LinkReveal } from './LinkReveal.tsx';
-import { DisableDialog, InviteDialog, RoleDialog, userErrorText } from './UserDialogs.tsx';
+import {
+  DisableDialog,
+  InviteDialog,
+  ResetLinkDialog,
+  RoleDialog,
+  userErrorText,
+} from './UserDialogs.tsx';
 import { UsersTable } from './UsersTable.tsx';
 
 interface LinkDaysDraft extends Draft {
@@ -88,6 +94,7 @@ export function UsersSection() {
   const [issued, setIssued] = useState<UserLinkIssued | null>(null);
   const [roleOf, setRoleOf] = useState<ManagedUser | null>(null);
   const [disabling, setDisabling] = useState<ManagedUser | null>(null);
+  const [resetting, setResetting] = useState<ManagedUser | null>(null);
   const [menuButton, setMenuButton] = useState<HTMLButtonElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const now = new Date();
@@ -159,7 +166,16 @@ export function UsersSection() {
               setMenuButton(b);
               setRoleOf(u);
             },
-            issueLink: (u) => void issueLink(u),
+            issueLink: (u, b) => {
+              // A reset asks first (whether to revoke the API tokens); an invite link has nothing to ask.
+              if (u.status === 'invited') {
+                void issueLink(u);
+                return;
+              }
+              setError(null);
+              setMenuButton(b);
+              setResetting(u);
+            },
             disable: (u, b) => {
               setMenuButton(b);
               setDisabling(u);
@@ -186,6 +202,16 @@ export function UsersSection() {
         onClose={() => setRoleOf(null)}
         onChanged={() => {
           setRoleOf(null);
+          reload();
+        }}
+      />
+      <ResetLinkDialog
+        user={resetting}
+        returnFocusTo={menuButton}
+        onClose={() => setResetting(null)}
+        onIssued={(out) => {
+          setResetting(null);
+          setIssued(out);
           reload();
         }}
       />

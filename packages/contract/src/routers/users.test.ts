@@ -41,6 +41,7 @@ describe('users router', () => {
       'kind',
       'createdAt',
       'expiresAt',
+      'revokeTokens',
     ]);
   });
 });

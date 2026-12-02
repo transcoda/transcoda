@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { ManagedUser } from '@transcoda/contract';
 import {
+  permissionsOf,
   type RoleId,
   USER_LINK_DAYS_DEFAULT,
   USER_LINK_DAYS_MAX,
@@ -11,9 +12,11 @@ import { z } from 'zod';
 import type { Database } from '../db/open.ts';
 import { deleteSessionsForUser } from '../db/repos/sessions.ts';
 import { getSettingOr, SETTING_DEFAULTS, SETTING_KEYS } from '../db/repos/settings.ts';
+import { revokeTokensOfUser } from '../db/repos/tokens.ts';
 import {
   consumeUserLink,
   deleteUserLinks,
+  deleteUserLinksIssuedBy,
   findOpenUserLink,
   openUserLinks,
   replaceUserLink,
@@ -69,19 +72,22 @@ export interface IssuedLink {
   kind: UserLinkKind;
   createdAt: string;
   expiresAt: string;
+  revokeTokens: boolean;
 }
 
 /**
  * A new link for the account, replacing any it had: `invite` while it has no password (an invited
  * account, or one that signs in only elsewhere), else `reset`. `createdBy` is the admin; null from
- * the command line.
+ * the command line. `revokeTokens`: using the link also revokes the account's API tokens.
  */
 export function issueUserLink(
   db: Database,
   account: AccountRow,
   createdBy: string | null,
   now: Date,
+  options: { revokeTokens?: boolean } = {},
 ): IssuedLink {
+  const revokeTokens = options.revokeTokens ?? false;
   const token = `${LINK_PREFIX}${crypto.randomBytes(32).toString('base64url')}`;
   const kind: UserLinkKind = account.providers.includes('local') ? 'reset' : 'invite';
   const createdAt = now.toISOString();
@@ -93,8 +99,9 @@ export function issueUserLink(
     createdAt,
     createdBy,
     expiresAt,
+    revokeTokens,
   });
-  return { token, path: userLinkPath(token), kind, createdAt, expiresAt };
+  return { token, path: userLinkPath(token), kind, createdAt, expiresAt, revokeTokens };
 }
 
 function statusOf(account: AccountRow): ManagedUser['status'] {
@@ -112,7 +119,12 @@ function toManaged(account: AccountRow, link: UserLinkRow | null): ManagedUser {
     link:
       link === null || account.disabledAt !== null
         ? null
-        : { kind: link.kind, createdAt: link.createdAt, expiresAt: link.expiresAt },
+        : {
+            kind: link.kind,
+            createdAt: link.createdAt,
+            expiresAt: link.expiresAt,
+            revokeTokens: link.revokeTokens,
+          },
   };
 }
 
@@ -145,13 +157,23 @@ function keepAnAdmin(db: Database): void {
   if (countActiveAdmins(db) === 0) throw new AccountRefused('last-admin');
 }
 
+/**
+ * Ends the links an admin issued once they can no longer manage users: a link outlives the session
+ * that made it, so an admin about to be removed could otherwise keep one for later.
+ */
+function dropLinksIssuedBy(db: Database, account: AccountRow): void {
+  if (account.disabledAt !== null || !permissionsOf(account.user.role).includes('users:manage')) {
+    deleteUserLinksIssuedBy(db, account.user.id);
+  }
+}
+
 function refuseSelf(actorId: string | null, id: string): void {
   if (actorId === id) throw new AccountRefused('self');
 }
 
 /**
  * Sets the account's role; returns the role it had. `actorId` (the admin, null from the command
- * line) can't change their own role.
+ * line) can't change their own role. A role without `users:manage` ends the links they issued.
  */
 export function changeRole(
   db: Database,
@@ -163,14 +185,15 @@ export function changeRole(
     if (!account) throw new AccountRefused('not-found');
     setRole(db, input.id, input.role);
     keepAnAdmin(db);
+    dropLinksIssuedBy(db, { ...account, user: { ...account.user, role: input.role } });
     return account.user.role;
   })();
 }
 
 /**
  * Disables the account: it can't sign in, its sessions end now, its API tokens are refused from
- * their next request (`findUserById` skips it) and its open link stops working. False when it was
- * disabled already.
+ * their next request (`findUserById` skips it), its open link stops working, and so do the links
+ * it issued for others. False when it was disabled already.
  */
 export function disableAccount(
   db: Database,
@@ -185,6 +208,7 @@ export function disableAccount(
     keepAnAdmin(db);
     deleteSessionsForUser(db, input.id);
     deleteUserLinks(db, input.id);
+    deleteUserLinksIssuedBy(db, input.id);
     return true;
   })();
 }
@@ -218,13 +242,19 @@ export function openLinkFor(
 
 /**
  * Uses a link: in one transaction it is marked used (only one request can), the password is set,
- * the account gets a `local` identity if it had none, its other links go, and a reset ends every
- * session the account had. Null when the link could not be used (as `openLinkFor`).
+ * the account gets a `local` identity if it had none, its other links go, a reset ends every
+ * session the account had, and a link issued with `revokeTokens` revokes its API tokens
+ * (`tokensRevoked`: how many). Null when the link could not be used (as `openLinkFor`).
  */
 export function useUserLink(
   db: Database,
   input: { token: string; passwordHash: string; now: Date },
-): { account: AccountRow; kind: UserLinkKind } | null {
+): {
+  account: AccountRow;
+  kind: UserLinkKind;
+  revokeTokens: boolean;
+  tokensRevoked: number;
+} | null {
   return db.transaction(() => {
     const found = openLinkFor(db, input.token, input.now);
     if (!found) return null;
@@ -235,7 +265,8 @@ export function useUserLink(
     if (!account.providers.includes('local')) addIdentity(db, id, 'local', id, input.now);
     deleteUserLinks(db, id);
     if (link.kind === 'reset') deleteSessionsForUser(db, id);
+    const tokensRevoked = link.revokeTokens ? revokeTokensOfUser(db, id, input.now) : 0;
     setLastSignIn(db, id, input.now);
-    return { account, kind: link.kind };
+    return { account, kind: link.kind, revokeTokens: link.revokeTokens, tokensRevoked };
   })();
 }

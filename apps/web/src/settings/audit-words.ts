@@ -23,6 +23,7 @@ export const AUDIT_ACTION_WORDS: Record<AuditAction, string> = {
   'user.invite_used': 'Accepted an invite',
   'user.password_reset': 'Reset the password with a link',
   'user.reset_via_cli': 'Reset from the command line',
+  'user.tokens_revoked': "Revoked an account's API tokens",
   'workflow.created': 'Created a workflow',
   'workflow.saved': 'Saved a workflow',
   'workflow.duplicated': 'Duplicated a workflow',
@@ -135,8 +136,10 @@ export function detailText(entry: AuditEntry): string | null {
       const role = roleWord(d.role);
       return role === null ? null : `Role: ${role}`;
     }
-    case 'user.link_issued':
-      return d.kind === 'invite' ? 'Invite' : d.kind === 'reset' ? 'Password reset' : null;
+    case 'user.link_issued': {
+      const kind = d.kind === 'invite' ? 'Invite' : d.kind === 'reset' ? 'Password reset' : null;
+      return kind !== null && d.revokeTokens === true ? `${kind}, revokes API tokens` : kind;
+    }
     case 'user.role_changed': {
       const from = roleWord(d.from);
       const to = roleWord(d.to);
@@ -144,6 +147,14 @@ export function detailText(entry: AuditEntry): string | null {
     }
     case 'user.reset_via_cli':
       return d.restoredAdmin === true ? 'Made an admin' : null;
+    case 'user.tokens_revoked': {
+      const n = num(d.count);
+      if (n === null) return null;
+      const what = n === 1 ? '1 token' : `${n} tokens`;
+      return d.reason === 'reset_via_cli'
+        ? `${what}, from the command line`
+        : `${what}, with the password reset`;
+    }
     case 'plugin.installed':
       return typeof d.version === 'string' ? `Version ${d.version}` : null;
     case 'plugin.updated':

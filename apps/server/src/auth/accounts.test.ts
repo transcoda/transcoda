@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../db/open.ts';
 import { findSession, insertSession } from '../db/repos/sessions.ts';
 import { setSetting } from '../db/repos/settings.ts';
+import { insertToken, listTokens } from '../db/repos/tokens.ts';
 import {
   createInvitedUser,
   createUser,
@@ -44,6 +45,19 @@ describe('accounts', () => {
   };
   const session = (userId: string, idHash: string) =>
     insertSession(db, { idHash, userId, now, expiresAt: at(DAY).toISOString() });
+  const apiToken = (id: string, userId: string) =>
+    insertToken(db, {
+      id,
+      userId,
+      name: id,
+      tokenHash: `hash-${id}`,
+      scopes: ['read'],
+      createdAt: now.toISOString(),
+      expiresAt: null,
+      lastUsedAt: null,
+      revokedAt: null,
+    });
+  const revoked = (userId: string) => listTokens(db, userId).map((t) => t.revokedAt !== null);
 
   describe('links', () => {
     it('are tcl_ and 256 random bits, stored only as their SHA-256, and different every time', () => {
@@ -113,6 +127,65 @@ describe('accounts', () => {
       expect(findUserByUsername(db, 'robin')?.passwordHash).toBe('new');
     });
 
+    it("keep the account's API tokens, unless issued to revoke them when used", () => {
+      const robin = admin();
+      const kai = admin('kai');
+      apiToken('r1', robin.id);
+      apiToken('k1', kai.id);
+      const keep = issueUserLink(db, account(robin.id), kai.id, now);
+      expect(keep.revokeTokens).toBe(false);
+      expect(useUserLink(db, { token: keep.token, passwordHash: 'a', now })).toMatchObject({
+        revokeTokens: false,
+        tokensRevoked: 0,
+      });
+      expect(revoked(robin.id)).toEqual([false]);
+
+      apiToken('r2', robin.id);
+      const revoke = issueUserLink(db, account(robin.id), kai.id, now, { revokeTokens: true });
+      expect(openLinkFor(db, revoke.token, now)?.link.revokeTokens).toBe(true);
+      // Nothing is revoked until the link is used.
+      expect(revoked(robin.id)).toEqual([false, false]);
+      expect(useUserLink(db, { token: revoke.token, passwordHash: 'b', now })).toMatchObject({
+        kind: 'reset',
+        revokeTokens: true,
+        tokensRevoked: 2,
+      });
+      expect(revoked(robin.id)).toEqual([true, true]);
+      expect(revoked(kai.id)).toEqual([false]);
+    });
+
+    it('issued by an admin stop working when that admin is disabled', () => {
+      const robin = admin();
+      const kai = admin('kai');
+      const lee = admin('lee');
+      const sam = createInvitedUser(db, { username: 'sam', role: 'admin' }, now);
+      const ash = createUser(db, { username: 'ash', passwordHash: 'h', role: 'viewer' }, now);
+      // kai, about to be removed, keeps an admin invite and a reset link for another admin.
+      const invite = issueUserLink(db, account(sam.id), kai.id, now);
+      const reset = issueUserLink(db, account(lee.id), kai.id, now);
+      const fromRobin = issueUserLink(db, account(ash.id), robin.id, now);
+      disableAccount(db, { actorId: robin.id, id: kai.id, now });
+      expect(openLinkFor(db, invite.token, now)).toBeNull();
+      expect(openLinkFor(db, reset.token, now)).toBeNull();
+      expect(useUserLink(db, { token: reset.token, passwordHash: 'x', now })).toBeNull();
+      expect(openLinkFor(db, fromRobin.token, now)).not.toBeNull();
+    });
+
+    it('issued by an admin stop working when their new role cannot manage users', () => {
+      const robin = admin();
+      const kai = admin('kai');
+      const lee = admin('lee');
+      const ash = createUser(db, { username: 'ash', passwordHash: 'h', role: 'viewer' }, now);
+      const fromKai = issueUserLink(db, account(lee.id), kai.id, now);
+      const fromLee = issueUserLink(db, account(ash.id), lee.id, now);
+      // Still an admin: the links stay.
+      changeRole(db, { actorId: robin.id, id: kai.id, role: 'admin' });
+      expect(openLinkFor(db, fromKai.token, now)).not.toBeNull();
+      changeRole(db, { actorId: robin.id, id: kai.id, role: 'editor' });
+      expect(openLinkFor(db, fromKai.token, now)).toBeNull();
+      expect(openLinkFor(db, fromLee.token, now)).not.toBeNull();
+    });
+
     it('stop working when replaced, or when the account is disabled', () => {
       const robin = admin();
       const sam = createInvitedUser(db, { username: 'sam', role: 'viewer' }, now);
@@ -140,7 +213,12 @@ describe('accounts', () => {
           username: 'sam',
           status: 'invited',
           signInMethods: [],
-          link: { kind: 'invite', createdAt: link.createdAt, expiresAt: link.expiresAt },
+          link: {
+            kind: 'invite',
+            createdAt: link.createdAt,
+            expiresAt: link.expiresAt,
+            revokeTokens: false,
+          },
         }),
         expect.objectContaining({ username: 'kai', status: 'disabled', link: null }),
       ]);

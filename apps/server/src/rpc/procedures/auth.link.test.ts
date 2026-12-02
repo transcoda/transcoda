@@ -3,10 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { createTestApp, type TestApp } from '../../app/testing/app.ts';
 import {
   asSession,
+  bearer,
   CREDS,
+  createToken,
   login,
   ORIGIN,
   type Session,
+  secondUser,
   send,
   withCsrf,
 } from '../../app/testing/http.ts';
@@ -58,6 +61,7 @@ describe('invite and password-reset links', () => {
       username: 'sam',
       kind: 'invite',
       expiresAt: '2026-01-08T00:00:00.000Z',
+      revokeTokens: false,
     });
 
     t.clock.advance(60_000);
@@ -128,6 +132,58 @@ describe('invite and password-reset links', () => {
         .prepare(`SELECT COUNT(*) AS n FROM audit_log WHERE action = 'user.password_reset'`)
         .get(),
     ).toEqual({ n: 1 });
+  });
+
+  it("a reset keeps the account's API tokens, unless the admin chose to revoke them", async () => {
+    const t = createTestApp();
+    const s = await login(t);
+    const kai = await secondUser(t, 'admin', 'kai');
+    const admin = findUserByUsername(t.db, 'admin');
+    const reset = async (revokeTokens?: boolean) => {
+      const res = await send(t, 'POST', `/users/${admin?.id}/link`, {
+        body: revokeTokens === undefined ? {} : { revokeTokens },
+        headers: asSession(kai, true),
+      });
+      return ((await res.json()) as UserLinkIssued).link;
+    };
+    const works = async (token: string) =>
+      (await send(t, 'GET', '/workflows', { headers: bearer(token) })).status;
+
+    const first = await createToken(t, s);
+    const keep = await reset();
+    expect(keep.revokeTokens).toBe(false);
+    expect((await accept(t, keep.token)).status).toBe(200);
+    expect(await works(first.token)).toBe(200);
+
+    const relogin = await send(t, 'POST', '/auth/login', {
+      body: { username: 'admin', password: PASSWORD },
+    });
+    const second = await createToken(t, await withCsrf(t, cookieOf(relogin)));
+    const revoke = await reset(true);
+    const info = (await (await check(t, revoke.token)).json()) as { revokeTokens: boolean };
+    expect(info.revokeTokens).toBe(true);
+    // Nothing is revoked until the link is used.
+    expect(await works(second.token)).toBe(200);
+    expect((await accept(t, revoke.token, 'another-long-passphrase')).status).toBe(200);
+    expect(await works(first.token)).toBe(401);
+    expect(await works(second.token)).toBe(401);
+
+    const rows = t.db
+      .prepare(
+        `SELECT action, actor_name, target_name, details FROM audit_log
+         WHERE action IN ('user.link_issued', 'user.tokens_revoked') ORDER BY id`,
+      )
+      .all();
+    expect(rows).toEqual([
+      expect.objectContaining({ details: '{"kind":"reset","revokeTokens":false}' }),
+      expect.objectContaining({ details: '{"kind":"reset","revokeTokens":true}' }),
+      {
+        action: 'user.tokens_revoked',
+        actor_name: 'admin',
+        target_name: 'admin',
+        details: '{"count":2,"reason":"password_reset"}',
+      },
+    ]);
   });
 
   it('every link that cannot be used reads the same: unknown, expired, replaced, disabled', async () => {

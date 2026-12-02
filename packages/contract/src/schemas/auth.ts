@@ -53,6 +53,8 @@ export const UserLinkCheckOutputSchema = z.object({
   /** `invite`: the account's first password. `reset`: a new password for an existing account. */
   kind: z.enum(['invite', 'reset']),
   expiresAt: z.iso.datetime(),
+  /** Using the link also revokes the account's API tokens. */
+  revokeTokens: z.boolean(),
 });
 export type UserLinkCheckOutput = z.infer<typeof UserLinkCheckOutputSchema>;
 

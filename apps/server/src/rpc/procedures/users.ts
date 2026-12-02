@@ -75,10 +75,12 @@ export const issueLink = os.users.issueLink
     const account = findAccount(db, input.id);
     if (!account) throw errors.NOT_FOUND();
     if (account.disabledAt !== null) throw errors.USER_DISABLED();
-    const link = issueUserLink(db, account, context.auth.user.id, context.deps.now());
+    const link = issueUserLink(db, account, context.auth.user.id, context.deps.now(), {
+      revokeTokens: input.revokeTokens ?? false,
+    });
     recordAudit(context, 'user.link_issued', {
       target: target(account.user),
-      details: { kind: link.kind },
+      details: { kind: link.kind, revokeTokens: link.revokeTokens },
     });
     return { user: reread(context, account.user.id), link };
   });
