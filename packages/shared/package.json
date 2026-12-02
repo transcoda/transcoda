@@ -5,7 +5,8 @@
   "version": "0.12.0",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./script-facts": "./src/workflows/script-facts.ts"
   },
   "scripts": {
     "test": "vitest run"

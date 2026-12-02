@@ -1,4 +1,5 @@
 import type { JsonValue, ScriptFacts, ScriptRunResult } from '@transcoda/shared';
+import { SCRIPT_FACTS_SHAPE, type ScriptFactNode } from '@transcoda/shared/script-facts';
 import { describe, expect, it, vi } from 'vitest';
 import { probeOf } from '../../engine/testing/builders.ts';
 import type { CoreTools, ScriptRunInput } from '../core-tools.ts';
@@ -180,5 +181,34 @@ describe('scriptFacts', () => {
     });
     expect(JSON.parse(JSON.stringify(facts))).toEqual(facts);
     expect(facts.file).toMatchObject({ name: 'noext', extension: '', folder: '/' });
+  });
+
+  it('has exactly the fields the editor completes (SCRIPT_FACTS_SHAPE)', () => {
+    const facts = scriptFacts({
+      probe,
+      file: { path: '/m/a.mkv', sizeBytes: 10, mtime: '2026-01-01T00:00:00.000Z' },
+      library: { id: 'l', name: 'Movies' },
+      steps: [{ node: 's', title: 'Script', output: 'big', values: { tier: 'high' } }],
+      now: NOW,
+    });
+    // Every key the server sends is described, and every described key is sent.
+    const keysOf = (value: unknown, shape: ScriptFactNode, at: string, out: string[]): void => {
+      if (Array.isArray(value)) {
+        for (const item of value) if (shape.items) keysOf(item, shape.items, `${at}[]`, out);
+        return;
+      }
+      if (value === null || typeof value !== 'object' || shape.fields === undefined) return;
+      const sent = Object.keys(value).sort();
+      expect(sent, at).toEqual(Object.keys(shape.fields).sort());
+      for (const k of sent) {
+        const field = shape.fields[k];
+        if (field) keysOf((value as Record<string, unknown>)[k], field, `${at}.${k}`, out);
+        out.push(`${at}.${k}`);
+      }
+    };
+    const seen: string[] = [];
+    keysOf(facts, SCRIPT_FACTS_SHAPE, 'facts', seen);
+    expect(seen).toContain('facts.audio[].language');
+    expect(seen).toContain('facts.steps[].values');
   });
 });

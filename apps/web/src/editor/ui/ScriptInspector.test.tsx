@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   type JsonValue,
   type NodeInstance,
@@ -57,7 +58,15 @@ function renderNode(settings: JsonValue, opts: { mayWrite?: boolean; readOnly?: 
   return { dispatch, lastSettings };
 }
 
-const code = () => screen.getByLabelText('Code') as HTMLTextAreaElement;
+/** The code editor, once its chunk is in (until then the code is a plain text field). */
+async function code() {
+  await waitFor(() => expect(document.querySelector('.cm-content')).not.toBeNull());
+  const content = screen.getByRole('textbox', { name: 'Code' });
+  const editor = content.closest('.cm-editor');
+  const view = editor instanceof HTMLElement ? EditorView.findFromDOM(editor) : null;
+  if (view === null) throw new Error('no code editor');
+  return { content, view };
+}
 
 describe('ScriptInspector', () => {
   it('an empty node starts from the example', () => {
@@ -86,9 +95,9 @@ describe('ScriptInspector', () => {
     expect(screen.getByText(/compute\(facts, params\) returns an object/)).toBeTruthy();
   });
 
-  it('shows the outputs and the parameters the header declares, and writes their values', () => {
+  it('shows the outputs and the parameters the header declares, and writes their values', async () => {
     const { lastSettings } = renderNode({ script: CODE, params: {} });
-    expect(code().value).toBe(CODE);
+    expect((await code()).view.state.doc.toString()).toBe(CODE);
     const outputs = screen.getByText('Big file').closest('ul');
     expect(outputs?.textContent).toContain('Small file');
     expect(outputs?.textContent).toContain('Error');
@@ -98,15 +107,25 @@ describe('ScriptInspector', () => {
     expect(lastSettings()).toEqual({ script: CODE, params: { strict: true } });
   });
 
-  it('edits the code', () => {
+  it('edits the code in a code editor that says how to leave it', async () => {
     const { lastSettings } = renderNode({ script: CODE, params: { minGb: 2 } });
-    fireEvent.change(code(), { target: { value: '// @output a A' } });
+    const { content, view } = await code();
+    act(() =>
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: '// @output a A' },
+        userEvent: 'input.type',
+      }),
+    );
     expect(lastSettings()).toEqual({ script: '// @output a A', params: { minGb: 2 } });
+    const hint = document.getElementById(content.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toContain('Escape, then Tab, leaves the code');
   });
 
-  it('without workflows:scripts the code is read-only and says who can change it', () => {
+  it('without workflows:scripts the code is read-only and says who can change it', async () => {
     renderNode({ script: CODE, params: {} }, { mayWrite: false });
-    expect(code().readOnly).toBe(true);
+    const { content, view } = await code();
+    expect(view.state.readOnly).toBe(true);
+    expect(content.getAttribute('aria-readonly')).toBe('true');
     expect(
       screen.getByText('Only an admin can change the code (the workflows:scripts permission)'),
     ).toBeTruthy();

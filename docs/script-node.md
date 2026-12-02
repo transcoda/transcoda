@@ -6,7 +6,7 @@ The code runs in a sandbox with read-only facts about the file. It can't read or
 
 ## Writing one
 
-Select the node and click **Start from the example**, or write your own:
+Select the node and click **Start from the example**, or write your own. The code field colours the JavaScript and suggests as you type: the header lines and their types, `facts.` and its fields, `params.` and the parameters your header declares, and the outputs `decide` can return. **Ctrl+Space** asks for suggestions where you are. A header line that is wrong is underlined, with the reason on hover. **Tab** indents; press **Escape**, then **Tab**, to move on to the next field. Nothing runs in your browser: the code runs only on the server, in the sandbox.
 
 ```js
 // @output large Large
