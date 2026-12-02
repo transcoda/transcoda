@@ -64,7 +64,8 @@ export default defineConfig([
     name: 'script-host',
     entry: { 'script-host': 'src/script-host/main.ts' },
   },
-  // The image's sandbox job (Task 14) runs the denial suite against the built host.
+  // The image's sandbox job runs the denial suite against the built plugin host, and
+  // `--check-script-host` the script host with its probe (src/script-host/testing/probe-host.ts).
   ...(process.env.TRANSCODA_BUILD_FIXTURES === '1'
     ? [
         {
@@ -72,6 +73,12 @@ export default defineConfig([
           ...standalone,
           name: 'fixtures',
           entry: { 'fixtures/denial-0.1.0': 'src/plugins/testing/fixtures/denial.plugin.ts' },
+        } satisfies UserConfig,
+        {
+          ...base,
+          ...scriptHost,
+          name: 'script-host-probe',
+          entry: { 'fixtures/script-host-probe': 'src/script-host/testing/probe-host.ts' },
         } satisfies UserConfig,
       ]
     : []),

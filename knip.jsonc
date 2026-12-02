@@ -10,8 +10,12 @@
       "project": ["scripts/**/*.{ts,mjs}", "e2e/**/*.ts", "*.ts"]
     },
     "apps/server": {
-      // Bundled on their own (tsdown): the denial fixture plugin, and the dev scripts.
-      "entry": ["src/plugins/testing/fixtures/*.ts", "scripts/*.ts"],
+      // Bundled on their own (tsdown): the fixture plugins, the script host probe, the dev scripts.
+      "entry": [
+        "src/plugins/testing/fixtures/*.ts",
+        "src/script-host/testing/probe-host.ts",
+        "scripts/*.ts"
+      ],
       "project": ["src/**/*.ts", "scripts/**/*.ts"]
     },
     "apps/web": {

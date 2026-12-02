@@ -31,6 +31,7 @@ function newest(path: string): number {
 const outputs = [
   join(BUILD_DIR, 'plugin-host.js'),
   join(BUILD_DIR, 'script-host.js'),
+  join(BUILD_DIR, 'fixtures', 'script-host-probe.js'),
   ...FIXTURE_NAMES.map((n) => join(BUILD_DIR, 'fixtures', `${n}-${FIXTURE_VERSION}.js`)),
 ];
 
@@ -67,6 +68,7 @@ export default async function setup(): Promise<void> {
   await Promise.all([
     bundle('plugin-host', 'src/plugin-host/main.ts'),
     bundle('script-host', 'src/script-host/main.ts', scriptHost),
+    bundle('fixtures/script-host-probe', 'src/script-host/testing/probe-host.ts', scriptHost),
     ...FIXTURE_NAMES.map((name) =>
       bundle(
         `fixtures/${name}-${FIXTURE_VERSION}`,

@@ -77,7 +77,11 @@ export interface ScriptHostDeps {
   startTimeoutMs?: number;
 }
 
-/** The node flags of the script host: read its own file, nothing else, no code from strings. */
+/**
+ * The node flags of the script host: read its own file, nothing else, no code from strings.
+ * `--expose-gc` lets the host collect each run's WebAssembly memory once it has answered (host.ts);
+ * QuickJS scripts never see host globals.
+ */
 export function scriptHostExecArgv(hostPath: string): string[] {
   if (/[,*]/.test(hostPath)) throw new Error(`path may not contain ',' or '*': ${hostPath}`);
   return [
@@ -85,6 +89,7 @@ export function scriptHostExecArgv(hostPath: string): string[] {
     `--allow-fs-read=${hostPath}`,
     '--disallow-code-generation-from-strings',
     `--max-old-space-size=${HOST_HEAP_MB}`,
+    '--expose-gc',
   ];
 }
 

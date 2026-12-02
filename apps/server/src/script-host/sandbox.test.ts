@@ -1,9 +1,9 @@
 import variant from '@jitl/quickjs-singlefile-mjs-release-sync';
 import { SCRIPT_LIMITS } from '@transcoda/shared';
-import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core';
+import { newQuickJSWASMModuleFromVariant, newVariant } from 'quickjs-emscripten-core';
 import { describe, expect, it } from 'vitest';
 import type { ScriptRunLimits } from './protocol.ts';
-import { runInSandbox } from './sandbox.ts';
+import { type ModuleFactory, runInSandbox, type WasmMemory } from './sandbox.ts';
 
 const limits: ScriptRunLimits = {
   cpuMs: 300,
@@ -14,7 +14,12 @@ const limits: ScriptRunLimits = {
   maxReasonChars: SCRIPT_LIMITS.maxReasonChars,
   maxResultBytes: SCRIPT_LIMITS.maxResultBytes,
 };
-const newModule = () => newQuickJSWASMModuleFromVariant(variant);
+/** The memory the latest run was given (only that one, so earlier ones can be collected). */
+let lastMemory: WasmMemory | null = null;
+const newModule: ModuleFactory = (wasmMemory) => {
+  lastMemory = wasmMemory;
+  return newQuickJSWASMModuleFromVariant(newVariant(variant, { wasmMemory }));
+};
 const facts = { version: 1, file: { name: 'Lantern Bay.mkv', sizeBytes: 5e9 } };
 
 function run(
@@ -274,6 +279,10 @@ describe('runInSandbox', () => {
       `function decide() { const a = []; for (;;) a.push(new Array(100000).fill(1.5)); }`,
     );
     expect(result).toMatchObject({ ok: false, kind: 'memory' });
+    // Its WebAssembly memory stopped at the initial 16 MiB plus the limit, and quickly: QuickJS's own
+    // limit alone let it grow to 2 GiB first (#510).
+    expect(lastMemory?.buffer.byteLength).toBeLessThanOrEqual((16 + limits.memoryMb) * 2 ** 20);
+    expect(result.ms).toBeLessThan(limits.cpuMs);
     const string = await run(`function decide() { let s = 'x'; for (;;) s += s; }`);
     expect(string.result.ok).toBe(false);
   });
