@@ -7,9 +7,10 @@ The rules for `core:script` (#477). User docs: [script-node.md](../script-node.m
 | What | Where |
 | --- | --- |
 | Header parser, limits, facts type, `nodeOutputsOf`, `scriptChanges` | `packages/shared/src/workflows/script.ts` |
+| Value types, their port types, the check of returned values | `packages/shared/src/workflows/script-values.ts` |
 | The node (`decide`, `scriptFacts`) | `apps/server/src/nodes/core/script.ts` |
-| The steps before it (`facts.steps`) | `apps/server/src/engine/walk/script-steps.ts` |
-| Validation (empty code, header, parameters, no linked code) | `apps/server/src/workflows/validate/scripts.ts` |
+| The steps before it (`facts.steps`), its values for later nodes (`scriptValuePorts`) | `apps/server/src/engine/walk/script-steps.ts` |
+| Validation (empty code, header, parameters, no linked code, values read after the node) | `apps/server/src/workflows/validate/scripts.ts` |
 | The child process: entry and one run | `apps/server/src/script-host/main.ts`, `sandbox.ts`, `protocol.ts` |
 | The server side: start, queue, recycle | `apps/server/src/script-host/script-host.ts` (`ScriptHost`, `deps.scripts`) |
 | Save gate, audit, version marker | `apps/server/src/rpc/script-gate.ts` |
@@ -32,11 +33,25 @@ How it differs from the plugin host, and why:
 
 ## Limits
 
-`SCRIPT_LIMITS` in `packages/shared/src/workflows/script.ts` is the one source: 1 s CPU (QuickJS interrupt), 32 MB QuickJS memory, 256 KB stack (below the WebAssembly engine's own, so QuickJS reports the overflow), 20,000 characters of code, 8 outputs, 16 parameters, 20 console lines of 500 characters, a 300-character reason, a 4 KB answer. The server checks the answer against the header again (`decide` in `nodes/core/script.ts`): an id that is not a declared output leaves by Error.
+`SCRIPT_LIMITS` in `packages/shared/src/workflows/script.ts` is the one source: 1 s CPU (QuickJS interrupt), 32 MB QuickJS memory, 256 KB stack (below the WebAssembly engine's own, so QuickJS reports the overflow), 20,000 characters of code, 8 outputs, 16 parameters, 8 values, 20 console lines of 500 characters, a 300-character reason, a 4 KB answer (values included), 1,000 characters per text value. The server checks the answer against the header again (`decide` in `nodes/core/script.ts`): an id that is not a declared output, or values that do not check (`checkScriptValues`), leave by Error.
 
 ## Outputs come from the header
 
 A Script node's outputs are its header's `@output` lines, then its own Error. Everything that asks for a node's outputs goes through `nodeOutputsOf(type, outputs, settings)` (server: validation, finish order; web: `nodeDef`), so a header change redraws the ports and an edge from an output that is no longer declared is `UNKNOWN_PORT`. Script code can't follow a shared value and a parent's Run node can't override it (`NOT_OVERRIDABLE`): code changes only on its own node, where the gate sees it.
+
+## Values for later nodes
+
+A header's `@value <id> <type>` lines (#508) declare values the script returns: `text`, `number`, `boolean`, `language`, or a choice (`low|high`); a trailing `?` lets it be null. `decide` returns them as `{ output, values }`; a header with values and no `@output` is a compute script: the sandbox calls `compute(facts, params)` (the run message's `entry`, protocol version 2), its answer is the values, and the file leaves by Next (`SCRIPT_NEXT_PORT`).
+
+They reuse the data-port mechanism, nothing new:
+
+- Each value is a `data:*` output of the node (`nodeOutputsOf`, after Error): `language` is `data:language`, so it feeds the language inputs core nodes have; a choice is `data:text`. Ports must match exactly, as for any data edge.
+- The node checks the values (`checkScriptValues`: every declared value of its type, a nullable one may be missing, nothing undeclared) and puts them in `findings.values`. The walk copies them into the data memo under the node's key when it decides (`scriptValuePorts`), so a later node's `dataFor` reads them like a data node's memoised outputs, in the decide and the build. On Error every value is `'unknown'`.
+- Validation (`checkScriptValueEdges`, `SCRIPT_VALUE_BEFORE`) refuses a data edge from a value to a node the file can reach without passing the Script node first (before it, beside it, around it, or a data node off the path), so a reader never runs before the value is set.
+- A later Script node sees them in `facts.steps[].values`.
+- The trace shows them as the node's findings and on its data edges; `get_job` gives them as `decisions[].values` on the Script node's decision (source `script`) and quotes text values.
+
+Values are data: JSON from the sandbox, parsed by the server and checked against declared types; nothing evaluates them, and they never become code or settings. The code that writes them is under the same gate, acceptance and limits as any script.
 
 ## The save gate
 
@@ -53,4 +68,6 @@ A save with any change records `script_changes` (`{ added, changed, removed }`) 
 - `script-host/sandbox.test.ts`: escapes (no host globals, no `Function` or `eval` from strings, no module loader, frozen facts, prototype changes that do not outlive a run, a replaced `console` or `JSON`), every limit.
 - `script-host/script-host.test.ts`: the real process (built by the vitest global setup), timeouts, recycling, a dead host, the identity check and the flags, with a fake fork.
 - `rpc/script-gate.test.ts`: the gate through a session, a token and MCP, the audit entries and version marker, acceptance and the off switch.
-- `engine/pipeline/pipeline.script.test.ts`: a dry run decided by a real script host.
+- `engine/pipeline/pipeline.script.test.ts`: a dry run decided by a real script host; a value read by Keep languages, and one that does not check.
+- `workflows/validate/validate.scripts.test.ts`: values read before, around and after the node, port types.
+- `packages/shared/src/workflows/script-values.test.ts`, `engine/walk/script-steps.test.ts`: the value check, the memo and `facts.steps`.

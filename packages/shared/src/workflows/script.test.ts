@@ -4,7 +4,9 @@ import {
   parseScriptHeader,
   SCRIPT_TEMPLATE,
   SCRIPT_TYPE,
+  SCRIPT_VALUE_TEMPLATE,
   scriptChanges,
+  scriptEntry,
   scriptParamValue,
   writesScript,
 } from './script.ts';
@@ -38,7 +40,7 @@ function decide() { return 'big'; }
 
   it('names what is wrong: no output, bad and reserved ids, duplicates, unknown lines', () => {
     expect(parseScriptHeader('function decide() {}').problems).toEqual([
-      'declare at least one output with // @output <id>',
+      'declare at least one output with // @output <id>, or a value with // @value <id> <type>',
     ]);
     const h = parseScriptHeader(
       [
@@ -56,8 +58,78 @@ function decide() { return 'big'; }
       '"error" is the output every script has already; pick another id',
       '"a" is declared twice',
       '@param n needs a type: number, text or boolean',
-      'unknown header line @inputs: use @output or @param',
+      'unknown header line @inputs: use @output, @param or @value',
     ]);
+  });
+
+  it('reads values: types, choices, nullable, labels', () => {
+    const h = parseScriptHeader(
+      [
+        '// @output keep Keep',
+        '// @value language language Original language',
+        '// @value bitrate number? Target bitrate',
+        '// @value tier low|mid|high',
+        '// @value title text',
+        '// @value hdr boolean? HDR',
+      ].join('\n'),
+    );
+    expect(h.problems).toEqual([]);
+    expect(h.values).toEqual([
+      {
+        id: 'language',
+        type: 'language',
+        options: [],
+        nullable: false,
+        label: 'Original language',
+      },
+      { id: 'bitrate', type: 'number', options: [], nullable: true, label: 'Target bitrate' },
+      {
+        id: 'tier',
+        type: 'choice',
+        options: ['low', 'mid', 'high'],
+        nullable: false,
+        label: 'tier',
+      },
+      { id: 'title', type: 'text', options: [], nullable: false, label: 'title' },
+      { id: 'hdr', type: 'boolean', options: [], nullable: true, label: 'HDR' },
+    ]);
+    expect(scriptEntry(h)).toBe('decide');
+  });
+
+  it('names what is wrong with a value line', () => {
+    const h = parseScriptHeader(
+      [
+        '// @value 9x number',
+        '// @value next number',
+        '// @value error text',
+        '// @value size bytes',
+        '// @value tier Low|high',
+        '// @value pick a|a',
+        '// @value ok number',
+        '// @param ok text',
+      ].join('\n'),
+    );
+    expect(h.values.map((v) => v.id)).toEqual(['ok']);
+    expect(h.problems).toEqual([
+      '@value needs an id of letters, digits and _ that starts with a letter, got "9x"',
+      '"next" is the name of a script\'s own output; pick another id',
+      '"error" is the name of a script\'s own output; pick another id',
+      '@value size needs a type: text, number, boolean, language, or options such as low|high',
+      '@value tier a choice\'s options are lower-case letters, digits, _ and -, got "Low"',
+      '@value pick a choice names an option twice',
+      '"ok" is declared twice',
+    ]);
+  });
+
+  it('a header with values and no output only computes; at most 8 values', () => {
+    const h = parseScriptHeader('// @value a number');
+    expect(h.problems).toEqual([]);
+    expect(scriptEntry(h)).toBe('compute');
+    const many = parseScriptHeader(
+      Array.from({ length: 9 }, (_, i) => `// @value v${i} number`).join('\n'),
+    );
+    expect(many.values).toHaveLength(8);
+    expect(many.problems).toEqual(['at most 8 values']);
   });
 
   it('caps the outputs at 8', () => {
@@ -67,8 +139,10 @@ function decide() { return 'big'; }
     expect(h.problems).toEqual(['at most 8 outputs']);
   });
 
-  it('the editor example is a valid header', () => {
+  it('the editor examples are valid headers', () => {
     expect(parseScriptHeader(SCRIPT_TEMPLATE).problems).toEqual([]);
+    expect(parseScriptHeader(SCRIPT_VALUE_TEMPLATE).problems).toEqual([]);
+    expect(scriptEntry(parseScriptHeader(SCRIPT_VALUE_TEMPLATE))).toBe('compute');
   });
 });
 
@@ -84,6 +158,23 @@ describe('nodeOutputsOf', () => {
     ]);
     expect(nodeOutputsOf(SCRIPT_TYPE, own, null)).toEqual(own);
     expect(nodeOutputsOf('core:remux', own, { script: '// @output big' })).toEqual(own);
+  });
+
+  it('adds a data output per value after Error, and Next for a script that only computes', () => {
+    const values =
+      '// @value language language Language\n// @value tier low|high?\n// @value n number';
+    expect(nodeOutputsOf(SCRIPT_TYPE, own, { script: `// @output big Big\n${values}` })).toEqual([
+      { id: 'big', label: 'Big', type: 'file' },
+      ...own,
+      { id: 'language', label: 'Language', type: 'data:language' },
+      { id: 'tier', label: 'tier', type: 'data:text' },
+      { id: 'n', label: 'n', type: 'data:number' },
+    ]);
+    expect(nodeOutputsOf(SCRIPT_TYPE, own, { script: '// @value on boolean On' })).toEqual([
+      { id: 'next', label: 'Next', type: 'file' },
+      ...own,
+      { id: 'on', label: 'On', type: 'data:boolean' },
+    ]);
   });
 });
 

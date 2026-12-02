@@ -40,7 +40,7 @@ import { type AutoPick, modelChanges, modelFromProbe } from '../model/model.ts';
 import { branchOutputs, type FinishOrderDeps, fileOutputs, finishOrder } from './finish-order.ts';
 import { picksOf, pluginGuard } from './model-diff.ts';
 import { nodeSettings } from './node-settings.ts';
-import { scriptContext, title, traceSource } from './script-steps.ts';
+import { dataKey, keepScriptValues, scriptContext, title, traceSource } from './script-steps.ts';
 import { traceInput } from './trace-input.ts';
 import type {
   DamagedBranch,
@@ -121,10 +121,6 @@ function step({ workflowPath, nodeId, port, when }: PathStep): PathStep {
 
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-function dataKey(workflowPath: string[], nodeId: string): string {
-  return `${workflowPath.join('/')}/${nodeId}`;
 }
 
 /** A Render that runs with Quality check on: its Damaged output is shown. */
@@ -268,7 +264,7 @@ class Walker {
       ...(this.deps.core && this.deps.registry.get(n.type)?.source.kind === 'core'
         ? { core: this.deps.core }
         : {}),
-      ...scriptContext(n, this.steps, this.deps.registry),
+      ...scriptContext(n, this.steps, this.deps.registry, this.memo),
       probe: this.input.probe,
       file: this.input.file,
       data,
@@ -486,6 +482,8 @@ class Walker {
             () => traceInput({ model: modelFromProbe(this.input.probe), settings, data }),
           );
           port = result.port;
+          // A Script node's values, for later nodes' data inputs (the memo, as a data node's).
+          keepScriptValues(this.memo, path, n, result.findings);
           if (n.type === CHECK_SOURCE_TYPE && port === CHECK_SOURCE_DAMAGED_PORT) {
             // Only finish steps follow (validation); none renders or writes (the build).
             if (path.length > 0) this.fail(id, path, 'decide', CHECK_SOURCE_NESTED_TEXT);

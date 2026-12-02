@@ -1,5 +1,6 @@
 import { defineNode, type ProbeResult } from '@transcoda/sdk';
 import {
+  checkScriptValues,
   isPicture,
   type JsonValue,
   parseScriptHeader,
@@ -9,6 +10,8 @@ import {
   SCRIPT_TYPE,
   type ScriptFacts,
   type ScriptStreamFacts,
+  scriptEntry,
+  scriptFileOutputs,
   scriptParamValue,
 } from '@transcoda/shared';
 import { z } from 'zod';
@@ -86,9 +89,13 @@ export function scriptFacts(input: {
 
 /**
  * Script (docs/script-node.md): `decide(facts, params)` picks one of the outputs the code's header
- * declares. The code runs in the script sandbox (`ctx.core.runScript`, docs/dev/scripts.md), never
- * in the server. A script that throws, runs out of time or memory, or answers something that is
- * not one of its outputs leaves by Error with the reason; nothing is retried.
+ * declares, and may return the values it declares; a script that declares only values has
+ * `compute(facts, params)` return them, and the file leaves by Next. The values are this node's
+ * `data:*` outputs: the walk keeps them (`findings.values`) for the later nodes that read them. The
+ * code runs in the script sandbox (`ctx.core.runScript`, docs/dev/scripts.md), never in the
+ * server. A script that throws, runs out of time or memory, or answers something that is not one
+ * of its outputs or does not check against its values' types leaves by Error with the reason;
+ * nothing is retried.
  */
 export const script = defineNode({
   type: SCRIPT_TYPE,
@@ -96,10 +103,10 @@ export const script = defineNode({
   kind: 'condition',
   title: 'Script',
   description:
-    'A short JavaScript function that decides which output the file takes, from read-only facts about it.',
+    'A short JavaScript function that decides which output the file takes, or computes values for later steps, from read-only facts about it.',
   icon: 'code',
   inputs: [filePort],
-  // The outputs the header declares come first (nodeOutputsOf in @transcoda/shared).
+  // The outputs the header declares come first, its values last (nodeOutputsOf in @transcoda/shared).
   outputs: [{ id: SCRIPT_ERROR_PORT, label: 'Error', type: 'file' }],
   settings: z.object({
     script: z
@@ -137,21 +144,40 @@ export const script = defineNode({
       steps,
       now: ctx.now,
     });
-    const r = await core.runScript({ script: settings.script, facts, params });
+    const entry = scriptEntry(header);
+    const r = await core.runScript({ script: settings.script, entry, facts, params });
     const log: JsonValue = r.log;
     if (!r.ok) return error(r.error, { error: r.error, kind: r.kind, log, ms: Math.round(r.ms) });
-    const output = header.outputs.find((o) => o.id === r.output);
+    const ms = Math.round(r.ms);
+    const outputs = scriptFileOutputs(header);
+    // A compute script has the one output; `decide` names one of its own.
+    const output = entry === 'compute' ? outputs[0] : outputs.find((o) => o.id === r.output);
     if (!output) {
       const ids = header.outputs.map((o) => o.id).join(', ');
-      return error(`the script returned "${r.output}", which is not one of its outputs (${ids})`, {
-        log,
-        ms: Math.round(r.ms),
-      });
+      return error(
+        `the script returned "${String(r.output).slice(0, 64)}", which is not one of its outputs (${ids})`,
+        { log, ms },
+      );
     }
+    const checked = checkScriptValues(header.values, r.values);
+    if (!checked.ok) return error(checked.message, { log, ms });
+    const values = checked.values;
+    const said = r.reason ?? (entry === 'compute' ? computedText(values) : 'decided');
     return {
       port: output.id,
-      reason: `${r.reason ?? 'decided'} → ${output.label}`,
-      findings: { output: output.id, log, ms: Math.round(r.ms) },
+      reason: `${said} → ${output.label}`,
+      findings: {
+        output: output.id,
+        ...(header.values.length > 0 ? { values } : {}),
+        log,
+        ms,
+      },
     };
   },
 });
+
+/** A compute script's reason: "computed language eng, tier high", cut to the reason's length. */
+function computedText(values: Record<string, JsonValue>): string {
+  const parts = Object.entries(values).map(([id, v]) => `${id} ${JSON.stringify(v)}`);
+  return `computed ${parts.join(', ')}`.slice(0, SCRIPT_LIMITS.maxReasonChars);
+}

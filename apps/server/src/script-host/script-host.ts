@@ -149,6 +149,7 @@ export class ScriptHost {
       id,
       type: 'run',
       script: input.script,
+      entry: input.entry,
       facts: JSON.stringify(input.facts),
       params: JSON.stringify(input.params),
       limits,
