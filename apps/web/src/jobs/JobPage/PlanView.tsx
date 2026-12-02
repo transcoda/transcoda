@@ -328,8 +328,10 @@ export function PlanView({
     version: number;
     active: WorkflowActive | undefined;
   };
-  onActivate(): void;
-  onTryAnother(): void;
+  /** Opens the activate confirmation; null hides "Activate …" (a role that can't activate). */
+  onActivate: (() => void) | null;
+  /** Opens the file picker; null hides "Dry run another file" (a role without `plan`). */
+  onTryAnother: (() => void) | null;
 }) {
   const before = result?.beforeBytes ?? probe?.sizeBytes ?? null;
   // The video stays as it is (only subtitle files, or a gate's track changes): no size to estimate.
@@ -396,14 +398,18 @@ export function PlanView({
         </div>
         {/* The next step sits with the verdict, not below the track tables. */}
         <div className="plan-actions">
-          {workflow.active !== undefined && workflow.active?.version !== workflow.version && (
-            <button type="button" className="btn btn-primary btn-lg" onClick={onActivate}>
-              Activate v{workflow.version} of {workflow.name}…
+          {onActivate &&
+            workflow.active !== undefined &&
+            workflow.active?.version !== workflow.version && (
+              <button type="button" className="btn btn-primary btn-lg" onClick={onActivate}>
+                Activate v{workflow.version} of {workflow.name}…
+              </button>
+            )}
+          {onTryAnother && (
+            <button type="button" className="btn btn-secondary" onClick={onTryAnother}>
+              Dry run another file
             </button>
           )}
-          <button type="button" className="btn btn-secondary" onClick={onTryAnother}>
-            Dry run another file
-          </button>
         </div>
       </div>
       <LanguageTable type="audio" title="Audio" plan={plan} probe={probe} />

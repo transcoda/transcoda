@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { User } from '@transcoda/contract';
 import { z } from 'zod';
+import { openLinkFor, useUserLink } from '../../auth/accounts.ts';
 import { userActor } from '../../auth/audit.ts';
 import { clearSessionCookie, sessionCookie } from '../../auth/cookies.ts';
 import { csrfTokenFor } from '../../auth/csrf.ts';
@@ -15,6 +16,7 @@ import {
   createUser,
   findUserByUsername,
   hasIdentity,
+  setLastSignIn,
   type UserWithHash,
   updatePasswordHash,
 } from '../../db/repos/users.ts';
@@ -63,8 +65,10 @@ function appendSetCookie(context: ServerContext, value: string): void {
   context.resHeaders.append('set-cookie', value);
 }
 
+/** Signs `userId` in: a new session and its cookie, and the account's last sign-in. */
 function startSession(context: ServerContext, userId: string): void {
   const session = context.deps.sessions.create(userId);
+  setLastSignIn(context.deps.db, userId, context.deps.now());
   appendSetCookie(
     context,
     sessionCookie(session.id, { secure: secure(context), expires: session.expiresAt }),
@@ -227,4 +231,81 @@ export const changePassword = os.auth.changePassword
       target: { kind: 'user', id: user.id, name: user.username },
     });
     return { ok: true as const };
+  });
+
+/**
+ * The rate limit of the link procedures, by client address: its own key, so guessing links never
+ * locks the address out of signing in, and the other way round. A link's secret has 256 bits, so
+ * the limit is a brake on noise, not what makes links safe.
+ */
+function linkGate(context: ServerContext): {
+  keys: string[];
+  retryAfterSeconds: number | null;
+} {
+  const ip = clientIp(context.req, context.remoteAddr, context.deps.trustedProxies);
+  const keys = [`link-ip:${ip}`];
+  const gate = context.deps.limiter.check(keys);
+  return {
+    keys,
+    retryAfterSeconds: gate.allowed ? null : Math.ceil(gate.retryAfterMs / 1000),
+  };
+}
+
+/**
+ * Who an invite or password-reset link is for, so the page can name the account before the
+ * password is chosen. Every link that can't be used (unknown, used, expired, replaced, a disabled
+ * account) gets the same LINK_INVALID, and counts against the rate limit.
+ */
+export const linkInfo = os.auth.linkInfo
+  .use(requireSameOrigin)
+  .handler(({ input, context, errors }) => {
+    const gate = linkGate(context);
+    if (gate.retryAfterSeconds !== null) {
+      throw errors.RATE_LIMITED({ data: { retryAfterSeconds: gate.retryAfterSeconds } });
+    }
+    const found = openLinkFor(context.deps.db, input.token, context.deps.now());
+    if (!found) {
+      context.deps.limiter.recordFailure(gate.keys);
+      throw errors.LINK_INVALID();
+    }
+    return {
+      username: found.account.user.username,
+      kind: found.link.kind,
+      expiresAt: found.link.expiresAt,
+    };
+  });
+
+/**
+ * Sets the password from a one-time link and signs the account in. The link is used up in the same
+ * transaction that sets the password, so it works once; a reset also ends every other session of
+ * the account (its API tokens keep working). Same-origin and rate-limited like login.
+ */
+export const acceptLink = os.auth.acceptLink
+  .use(requireSameOrigin)
+  .handler(async ({ input, context, errors }) => {
+    const { db, limiter } = context.deps;
+    const gate = linkGate(context);
+    if (gate.retryAfterSeconds !== null) {
+      throw errors.RATE_LIMITED({ data: { retryAfterSeconds: gate.retryAfterSeconds } });
+    }
+    // A bad link fails before the (slow) hash; a good one is checked again when it is used.
+    if (!openLinkFor(db, input.token, context.deps.now())) {
+      limiter.recordFailure(gate.keys);
+      throw errors.LINK_INVALID();
+    }
+    const passwordHash = await hashPassword(input.password);
+    const used = useUserLink(db, { token: input.token, passwordHash, now: context.deps.now() });
+    if (!used) {
+      limiter.recordFailure(gate.keys);
+      throw errors.LINK_INVALID();
+    }
+    const { user } = used.account;
+    // Rotation: whoever this browser was signed in as before, it is now this account.
+    if (context.auth.kind === 'session') deleteSession(db, context.auth.sessionIdHash);
+    startSession(context, user.id);
+    recordAudit(context, used.kind === 'invite' ? 'user.invite_used' : 'user.password_reset', {
+      actor: userActor(user),
+      target: { kind: 'user', id: user.id, name: user.username },
+    });
+    return { user };
   });

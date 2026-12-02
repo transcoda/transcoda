@@ -447,7 +447,7 @@ function Editor({
             readOnly={!editable}
             saving={saving}
             onSave={(note) => void save(note)}
-            onRename={(name) => void rename(name)}
+            onRename={mayWrite ? (name) => void rename(name) : undefined}
             noteMenu
             onOpenVersions={() => {
               // A list that failed to load is asked for again; a loaded one is reused.

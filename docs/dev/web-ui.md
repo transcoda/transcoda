@@ -14,7 +14,7 @@ The rules in force today for `apps/web/**`. Where this page and the code disagre
 - `libraries/`: `LibrariesPage`, `LibraryPage`, `LibraryFilePage` and the parts they share (file table, title grid, selection, crumbs, run dialog).
 - `plugins/`: `PluginsPage/` (the page with its rows, tiles, catalog, dialogs and wording) and, at the root, what the shell also uses (`use-plugins`, `use-plugins-nav`, `TmdbAttribution`).
 - `settings/`: `SettingsPage`, its sections (listed in `sections.ts`) and their form parts.
-- `auth/`: the auth provider, `use-auth`, and the `LoginPage`, `SetupPage` and `HostNotAllowedPage` pages.
+- `auth/`: the auth provider, `use-auth`, and the `LoginPage`, `SetupPage`, `InvitePage` (an invite or password-reset link, `/invite#<secret>`; it reads the secret from the fragment and removes it from the address bar) and `HostNotAllowedPage` pages.
 - `components/`: shared primitives that know no feature (`Dialog`, `Toast`, `Chips`, `Icon`, `Loading`, `NotFound`, `Headings`, `RowMenu`, `ListboxSelect`, `Disclosure`, `FilePath`, ...).
 - `api/` (client, CSRF, error mapping), `hooks/` (data and event hooks), `lib/` (formatting, page title, guarded navigation, breakpoints, theme, the codec and language tables, the error reports in `client-errors/`).
 - `styles/`: `tokens.css` (vendored from the design handoff, excluded from Biome, never hand-edited except the additions DESIGN.md lists), the design guard tests (each named after the stylesheet it reads, `shell.activity.test.ts`) and their one exceptions file.

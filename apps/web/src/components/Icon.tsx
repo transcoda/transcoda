@@ -227,6 +227,13 @@ const PATHS = {
       <circle cx="12" cy="7" r="4" />
     </>
   ),
+  /** Settings → Users (lucide's users). */
+  users: (
+    <>
+      <path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M22 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75" />
+      <circle cx="9" cy="7" r="4" />
+    </>
+  ),
   /** The Approval step (lucide's user-check). */
   'user-check': (
     <>

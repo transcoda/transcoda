@@ -2,6 +2,7 @@ import type { JobDetail } from '@transcoda/contract';
 import { useEffect, useId, useState } from 'react';
 import { api, safe } from '../../api/client.ts';
 import { describeError } from '../../api/errors.ts';
+import { useCan } from '../../auth/use-auth.ts';
 import { Icon } from '../../components/Icon.tsx';
 import { useToast } from '../../components/Toast.tsx';
 import { fmtBytes } from '../../lib/bytes.ts';
@@ -50,6 +51,7 @@ export function TestOutputPanel({ job, onChanged }: { job: PanelJob; onChanged()
   const headingId = useId();
   const deleteHintId = useId();
   const toast = useToast();
+  const mayDelete = useCan()('jobs:manage');
   const keptUntil = job.testOutput?.keptUntil ?? null;
   const [expired, setExpired] = useState(
     () => keptUntil !== null && Date.parse(keptUntil) <= Date.now(),
@@ -167,19 +169,24 @@ export function TestOutputPanel({ job, onChanged }: { job: PanelJob; onChanged()
           <Icon name="download" size={14} />
           Download
         </a>
-        <button
-          type="button"
-          className="btn btn-sm btn-danger-outline"
-          disabled={busy}
-          aria-describedby={deleteHintId}
-          onClick={() => void remove()}
-        >
-          <Icon name="trash" size={14} />
-          Delete now
-        </button>
-        <span id={deleteHintId} className="sr-only">
-          Removes the kept output; the job result stays
-        </span>
+        {/* Deleting a kept output takes `jobs:manage`: a role without it doesn't see the button. */}
+        {mayDelete && (
+          <>
+            <button
+              type="button"
+              className="btn btn-sm btn-danger-outline"
+              disabled={busy}
+              aria-describedby={deleteHintId}
+              onClick={() => void remove()}
+            >
+              <Icon name="trash" size={14} />
+              Delete now
+            </button>
+            <span id={deleteHintId} className="sr-only">
+              Removes the kept output; the job result stays
+            </span>
+          </>
+        )}
       </div>
       {player === 'unplayable' && (
         <p className="test-output-note" role="status">

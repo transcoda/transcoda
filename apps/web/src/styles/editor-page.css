@@ -84,6 +84,13 @@
   cursor: default;
 }
 
+/* A role that can't rename: the name is text, not a button. */
+.crumb-name.is-static {
+  display: inline-flex;
+  align-items: center;
+  cursor: default;
+}
+
 .crumb-input {
   font-size: var(--fs-h3);
   font-weight: 700;

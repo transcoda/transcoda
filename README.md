@@ -55,7 +55,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 | Plugins signed and sandboxed | ✅ | not documented | not documented | not documented |
 | Prometheus metrics | ✅ | ❌ | ❌ | not documented |
 | REST API · MCP server for AI assistants | ✅ · ✅ | ✅ · community | ✅ · ❌ | ✅ · ❌ |
-| Login | one admin account · more users [planned](https://github.com/transcoda/transcoda/issues/312) | users, roles, SSO | none; use a proxy | 💲 paid |
+| Login | users with roles, invite links · SSO [planned](https://github.com/transcoda/transcoda/issues/238) | users, roles, SSO | none; use a proxy | 💲 paid |
 | Runs on | Docker | Docker, Windows, macOS, Linux | Docker, pip, Windows, macOS | Docker, Windows, macOS, Linux |
 | Licence · price | GPL-3.0 · free, everything included | closed · free, Pro from $49.99/yr | GPL-3.0 · free, supporter tier | closed · free, from $59.99/yr |
 
@@ -124,6 +124,8 @@ services:
 ```
 
 Then open `http://<host>:8080` and create the admin account. Add a library for a media folder, pick an example workflow, try it on one file, and activate it when the plan looks right.
+
+To let other people in, invite them under **Settings → Users**: you pick a user name and a role (Admin, Editor, Operator or Viewer), and Transcoda makes a one-time link where they choose their own password. Locked out of the only admin account? `docker compose exec -u 1000:1000 transcoda node /app/server/main.js --reset-admin <username>` prints a password-reset link (use your `PUID:PGID`). Details: [Users, roles and API tokens](docs/users.md).
 
 Image tags: `latest` (newest release), `0.1` (newest 0.1.x), `0.1.0` (exact), `main` (unreleased builds). See [`docs/releasing.md`](docs/releasing.md).
 

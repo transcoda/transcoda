@@ -1,6 +1,6 @@
 # Users, roles and API tokens
 
-Every account has a role, and the role decides what the account may do. The account you create at setup is an Admin. Adding more accounts comes in a later release ([#312](https://github.com/transcoda/transcoda/issues/312)); until then the server has one account and it can do everything.
+Every account has a role, and the role decides what the account may do. The account you create at setup is an Admin. Admins add more accounts under **Settings → Users**.
 
 ## Roles
 
@@ -29,7 +29,56 @@ A role is a set of permissions. The first ones are also the scopes an API token 
 | `libraries:write` | Adding, changing and removing libraries, and browsing server folders for them | Admin |
 | `audit:read` | Reading the [audit log](audit-log.md) | Admin |
 
-These are for a signed-in person only, never for an API token: `workflows:activate` (activate and deactivate), `settings:write`, `plugins:manage`, `backups:manage` (back up now, download a backup), `recycle:manage` (restore, delete for good, empty) and `users:manage` (for the Users page to come). All are Admin only.
+These are for a signed-in person only, never for an API token: `workflows:activate` (activate and deactivate), `settings:write`, `plugins:manage`, `backups:manage` (back up now, download a backup), `recycle:manage` (restore, delete for good, empty) and `users:manage` (the Users page). All are Admin only.
+
+## Adding people
+
+Under **Settings → Users** an admin sees every account: its role, whether it is active, invited or disabled, its last sign-in and when it was made. Only admins see the page, and only in the browser: no API token and no MCP tool can add, change or disable an account.
+
+### Invites and password resets
+
+**Invite user** asks for a user name and a role. User names follow the same rule as at setup (1 to 64 letters, digits, `.`, `_` or `-`) and are unique without regard to case, so `Sam` and `sam` are one account. Transcoda makes the account and a one-time invite link, shown once with a Copy button. Send it to the person yourself (Transcoda sends no email); on the link's page they choose a password (12 characters at least, as at setup) and are signed in. Until then the account can't sign in.
+
+From the row's menu an admin can make a fresh link at any time:
+
+- **New invite link** for an account that hasn't chosen a password yet, for example when the first link expired or got lost.
+- **Password reset link** for an account that has one. Using it replaces the password and signs that account out of every other browser; its API tokens keep working.
+
+A link:
+
+- works once, then it is spent;
+- expires after **Links stay valid for** days (7 by default, 1 to 30, set at the bottom of the Users page; a change applies to links made from then on);
+- stops working when a newer link is made for the same account, or when the account is disabled;
+- is a 256-bit random secret. Transcoda keeps only its hash and never shows or logs it again. It travels after `#` in the address (`https://<your server>/invite#tcl_…`), a part browsers don't send to servers or proxies, and the page removes it from the address bar as soon as it has read it.
+
+A link that can't be used, for whatever reason, gets the same answer: "This link is no longer valid. Ask an admin for a new one." The link page is rate-limited like sign-in, apart from it.
+
+### Changing a role and disabling
+
+**Change role** takes effect from the account's next request, in its browser and for its API tokens.
+
+**Disable** signs the account out everywhere at once, stops its API tokens from their next request and ends any open link. The account stays, so its name stays on what it did (jobs, approvals, workflow versions, the audit log). **Enable** lets it sign in again, and its unexpired API tokens work again.
+
+Two rules keep the server administrable:
+
+- An admin can't change their own role or disable their own account; another admin can.
+- The server always keeps at least one enabled admin who can sign in. Demoting or disabling the last one is refused ("The server needs at least one enabled admin. Make another account an admin first."). An invited admin who hasn't chosen a password yet doesn't count.
+
+There is no delete yet: disabling is how an account is removed.
+
+### Locked out
+
+If nobody can sign in as an admin (a forgotten password, or the only admin was disabled), run the reset command inside the container. It works beside the running server and prints a fresh one-time link:
+
+```sh
+docker compose exec -u 1000:1000 transcoda node /app/server/main.js --reset-admin <username>
+```
+
+- Use the `PUID:PGID` the container runs as (1000:1000 by default). Run as root, the command refuses to touch a database another user owns, because files SQLite writes beside it would then belong to root, and says which `-u` to use.
+- The link is a password reset for an account that has a password, else an invite. It follows the same rules as a link from the Users page and replaces any open link of that account.
+- The link starts with `TRANSCODA_PUBLIC_URL` ([env.md](env.md)) when it is set. Otherwise the command prints the path (`/invite#tcl_…`) to open on the address you use for Transcoda.
+- On its own the command changes nothing else. A disabled account is refused, and an account that isn't an admin gets a note. Add `--make-admin` to also enable the account and make it an admin.
+- It is recorded in the audit log as "Reset from the command line", by Transcoda itself.
 
 ## API tokens
 

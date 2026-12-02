@@ -1,0 +1,203 @@
+import type { ManagedUser, UserLinkIssued } from '@transcoda/contract';
+import { USER_LINK_DAYS_MAX, USER_LINK_DAYS_MIN } from '@transcoda/shared';
+import { useId, useState } from 'react';
+import { api, safe } from '../../api/client.ts';
+import { describeError } from '../../api/errors.ts';
+import { useCurrentUser } from '../../auth/use-auth.ts';
+import { Icon } from '../../components/Icon.tsx';
+import { Loading } from '../../components/Loading.tsx';
+import { useAsync } from '../../hooks/use-async.ts';
+import {
+  type Draft,
+  FormError,
+  type Issues,
+  NumberField,
+  SaveRow,
+  SectionStatus,
+  useSettingsForm,
+  wholeNumberIssue,
+} from '../SectionForm.tsx';
+import { SettingRow, shownSource } from '../SettingRow.tsx';
+import { LinkReveal } from './LinkReveal.tsx';
+import { DisableDialog, InviteDialog, RoleDialog, userErrorText } from './UserDialogs.tsx';
+import { UsersTable } from './UsersTable.tsx';
+
+interface LinkDaysDraft extends Draft {
+  linkDays: string | number;
+}
+
+const LINK_DAYS = { min: USER_LINK_DAYS_MIN, max: USER_LINK_DAYS_MAX } as const;
+
+function checkLinkDays(d: LinkDaysDraft): Issues<LinkDaysDraft> {
+  const issue = wholeNumberIssue(d.linkDays, LINK_DAYS.min, LINK_DAYS.max);
+  return issue ? { linkDays: issue } : {};
+}
+
+/** "Links stay valid for": how long a new invite or reset link can be used. */
+function LinkDaysForm() {
+  const id = useId();
+  const form = useSettingsForm<LinkDaysDraft>({
+    draftOf: (s) => ({ linkDays: s.users.linkDays.value }),
+    inputOf: (d) => ({ userLinkDays: Number(d.linkDays) }),
+    check: checkLinkDays,
+    fieldOf: { userLinkDays: 'linkDays' },
+  });
+  const { settings, draft } = form;
+  if (!settings || !draft) return <SectionStatus loaded={false} error={form.loadError} />;
+  return (
+    <form
+      className="settings-form users-link-days"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void form.save();
+      }}
+    >
+      <SettingRow
+        label="Links stay valid for"
+        hint="For invite and password-reset links made from now on"
+        source={shownSource(settings.users.linkDays)}
+        htmlFor={`${id}-days`}
+      >
+        <NumberField
+          id={`${id}-days`}
+          value={draft.linkDays}
+          {...LINK_DAYS}
+          unit="days"
+          hinted
+          issue={form.issues.linkDays}
+          onChange={(v) => form.setField('linkDays', v)}
+        />
+      </SettingRow>
+      <FormError message={form.formError} />
+      <SaveRow reason={null} disabled={!form.dirty} busy={form.busy} />
+    </form>
+  );
+}
+
+/**
+ * Settings → Users (admins only): the accounts with their role and status; invite, change a
+ * role, issue a new invite or password-reset link, disable and enable. A link is shown once.
+ * Your own account has no actions here: another admin changes your role, and your password is
+ * under Account.
+ */
+export function UsersSection() {
+  const { data, error: loadError, loading, reload } = useAsync(() => api.users.list(), []);
+  const me = useCurrentUser();
+  const [inviting, setInviting] = useState(false);
+  const [issued, setIssued] = useState<UserLinkIssued | null>(null);
+  const [roleOf, setRoleOf] = useState<ManagedUser | null>(null);
+  const [disabling, setDisabling] = useState<ManagedUser | null>(null);
+  const [menuButton, setMenuButton] = useState<HTMLButtonElement | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const now = new Date();
+
+  async function issueLink(user: ManagedUser) {
+    setError(null);
+    const [err, out] = await safe(api.users.issueLink({ id: user.id }));
+    if (err || !out) setError(`Could not make a link for ${user.username}: ${userErrorText(err)}`);
+    else setIssued(out);
+    reload();
+  }
+
+  async function enable(user: ManagedUser) {
+    setError(null);
+    const [err] = await safe(api.users.enable({ id: user.id }));
+    if (err) setError(`Could not enable ${user.username}: ${userErrorText(err)}`);
+    reload();
+  }
+
+  return (
+    <div className="users">
+      <p className="section-intro">
+        Everyone who signs in to this server. A role decides what an account may do; an API token
+        never does more than its owner's role. Disabling an account keeps its name on what it did.
+      </p>
+
+      <div className="users-head">
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            setError(null);
+            setInviting(true);
+          }}
+        >
+          <Icon name="plus" size={16} />
+          Invite user
+        </button>
+      </div>
+
+      {error ? (
+        <div className="alert alert-danger" role="alert">
+          <Icon name="cross" round />
+          <span>{error}</span>
+        </div>
+      ) : null}
+
+      {issued ? <LinkReveal issued={issued} onDone={() => setIssued(null)} /> : null}
+
+      {loadError && !data ? (
+        <div className="users-load-failed">
+          <div className="alert alert-danger" role="alert">
+            <Icon name="cross" round />
+            <span>{`Could not load the accounts: ${describeError(loadError).message}`}</span>
+          </div>
+          <button type="button" className="btn btn-secondary" onClick={reload}>
+            Try again
+          </button>
+        </div>
+      ) : loading && !data ? (
+        <Loading />
+      ) : (
+        <UsersTable
+          users={data ?? []}
+          meId={me?.id ?? null}
+          now={now}
+          actions={{
+            changeRole: (u, b) => {
+              setMenuButton(b);
+              setRoleOf(u);
+            },
+            issueLink: (u) => void issueLink(u),
+            disable: (u, b) => {
+              setMenuButton(b);
+              setDisabling(u);
+            },
+            enable: (u) => void enable(u),
+          }}
+        />
+      )}
+
+      <LinkDaysForm />
+
+      <InviteDialog
+        open={inviting}
+        onClose={() => setInviting(false)}
+        onInvited={(out) => {
+          setInviting(false);
+          setIssued(out);
+          reload();
+        }}
+      />
+      <RoleDialog
+        user={roleOf}
+        returnFocusTo={menuButton}
+        onClose={() => setRoleOf(null)}
+        onChanged={() => {
+          setRoleOf(null);
+          reload();
+        }}
+      />
+      <DisableDialog
+        user={disabling}
+        returnFocusTo={menuButton}
+        onClose={() => setDisabling(null)}
+        onDisabled={() => {
+          setDisabling(null);
+          reload();
+        }}
+      />
+    </div>
+  );
+}

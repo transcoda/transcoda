@@ -63,4 +63,35 @@ describe('audit words', () => {
     ).toBe('theme: dark · serverName: none');
     expect(detailText(entry({ action: 'auth.signed_in' }))).toBeNull();
   });
+
+  it('words the account actions: the role, the link kind, the role change, a CLI reset', () => {
+    const user = { kind: 'user', id: 'u2', name: 'sam' };
+    expect(targetText(entry({ action: 'user.disabled', target: user }))).toEqual({
+      kind: 'Account',
+      name: 'sam',
+    });
+    expect(AUDIT_AREA_WORDS.user).toBe('Users');
+    expect(detailText(entry({ action: 'user.invited', details: { role: 'operator' } }))).toBe(
+      'Role: Operator',
+    );
+    expect(detailText(entry({ action: 'user.link_issued', details: { kind: 'invite' } }))).toBe(
+      'Invite',
+    );
+    expect(detailText(entry({ action: 'user.link_issued', details: { kind: 'reset' } }))).toBe(
+      'Password reset',
+    );
+    expect(
+      detailText(entry({ action: 'user.role_changed', details: { from: 'viewer', to: 'editor' } })),
+    ).toBe('Viewer → Editor');
+    expect(
+      detailText(entry({ action: 'user.role_changed', details: { from: 'gone', to: 'admin' } })),
+    ).toBe('gone → Admin');
+    expect(
+      detailText(entry({ action: 'user.reset_via_cli', details: { restoredAdmin: true } })),
+    ).toBe('Made an admin');
+    expect(
+      detailText(entry({ action: 'user.reset_via_cli', details: { restoredAdmin: false } })),
+    ).toBeNull();
+    expect(detailText(entry({ action: 'user.enabled' }))).toBeNull();
+  });
 });

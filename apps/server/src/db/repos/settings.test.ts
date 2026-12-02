@@ -33,6 +33,7 @@ describe('settings', () => {
       gpuOrder: [],
       pluginDevMode: false,
       auditRetentionDays: 180,
+      userLinkDays: 7,
     });
     setSetting(db, SETTING_KEYS.queuePaused, true, now);
     expect(getSettingOr(db, SETTING_KEYS.queuePaused, z.boolean(), false)).toBe(true);

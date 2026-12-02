@@ -1,15 +1,10 @@
 import { z } from 'zod';
 import { ThemeSchema } from './settings.ts';
-import { PermissionSchema, UserSchema } from './user.ts';
+import { NewPasswordSchema, PermissionSchema, UsernameSchema, UserSchema } from './user.ts';
 
 export const CredentialsSchema = z.object({
-  username: z
-    .string()
-    .trim()
-    .min(1)
-    .max(64)
-    .regex(/^[a-z0-9._-]+$/i),
-  password: z.string().min(12).max(1024),
+  username: UsernameSchema,
+  password: NewPasswordSchema,
 });
 export type Credentials = z.infer<typeof CredentialsSchema>;
 
@@ -34,7 +29,7 @@ export type MeOutput = z.infer<typeof MeOutputSchema>;
 export const ChangePasswordInputSchema = z.object({
   currentPassword: z.string().min(1).max(1024),
   /** The same 12..1024 rule as setup. */
-  newPassword: CredentialsSchema.shape.password,
+  newPassword: NewPasswordSchema,
 });
 export type ChangePasswordInput = z.infer<typeof ChangePasswordInputSchema>;
 
@@ -43,3 +38,26 @@ export type OkOutput = z.infer<typeof OkOutputSchema>;
 
 export const AuthUserOutputSchema = z.object({ user: UserSchema });
 export type AuthUserOutput = z.infer<typeof AuthUserOutputSchema>;
+
+/**
+ * The secret of an invite or password-reset link (the part after `#` in `/invite#...`): `tcl_` and
+ * 43 base64url characters (32 random bytes). Anything else is refused before any lookup.
+ */
+export const UserLinkTokenSchema = z.string().regex(/^tcl_[A-Za-z0-9_-]{43}$/, 'Not a link token');
+
+export const UserLinkCheckInputSchema = z.object({ token: UserLinkTokenSchema });
+
+/** What the link page shows before the password is chosen. */
+export const UserLinkCheckOutputSchema = z.object({
+  username: z.string(),
+  /** `invite`: the account's first password. `reset`: a new password for an existing account. */
+  kind: z.enum(['invite', 'reset']),
+  expiresAt: z.iso.datetime(),
+});
+export type UserLinkCheckOutput = z.infer<typeof UserLinkCheckOutputSchema>;
+
+export const UserLinkUseInputSchema = z.object({
+  token: UserLinkTokenSchema,
+  password: NewPasswordSchema,
+});
+export type UserLinkUseInput = z.infer<typeof UserLinkUseInputSchema>;
