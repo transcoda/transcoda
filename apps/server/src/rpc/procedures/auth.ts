@@ -14,6 +14,7 @@ import {
   countUsers,
   createUser,
   findUserByUsername,
+  hasIdentity,
   type UserWithHash,
   updatePasswordHash,
 } from '../../db/repos/users.ts';
@@ -31,9 +32,10 @@ import {
 class SetupAlreadyDone extends Error {}
 
 /** Never let the password hash reach a response. */
-const publicUser = ({ id, username, createdAt }: UserWithHash): User => ({
+const publicUser = ({ id, username, role, createdAt }: UserWithHash): User => ({
   id,
   username,
+  role,
   createdAt,
 });
 
@@ -99,7 +101,8 @@ export const setup = os.auth.setup
       // Re-check inside the transaction: a concurrent setup may have won while we were hashing.
       created = db.transaction(() => {
         if (countUsers(db) > 0) throw new SetupAlreadyDone();
-        const user = createUser(db, { username: input.username, passwordHash }, now);
+        // The first account administers the server (docs/dev/server-api.md, "Auth").
+        const user = createUser(db, { username: input.username, passwordHash, role: 'admin' }, now);
         recordHost(
           db,
           requestHost(context.req, context.remoteAddr, context.deps.trustedProxies),
@@ -132,7 +135,10 @@ export const login = os.auth.login
     // Reserve the attempt before the (async) verify so a parallel burst cannot all pass `check`;
     // `check` + `recordFailure` run with no await between them. Cleared again on success.
     limiter.recordFailure(keys);
-    const user = findUserByUsername(db, input.username);
+    // Only an enabled account with a password (a `local` identity) signs in here; one that signs
+    // in elsewhere (OIDC, #238) is treated like an unknown name.
+    const found = findUserByUsername(db, input.username);
+    const user = found && hasIdentity(db, found.id, 'local') ? found : null;
     const ok = await verifyPassword(input.password, user?.passwordHash ?? (await getDummyHash()));
     if (!user || !ok) {
       // The account is named only when it exists: a typed name that matches none (perhaps a
@@ -173,6 +179,7 @@ export const me = os.auth.me.use(publicProcedure).handler(({ context }) => {
   return {
     setupRequired: deps.setupRequired(),
     user: auth.kind === 'none' ? null : auth.user,
+    permissions: auth.kind === 'none' ? [] : [...auth.permissions],
     csrfToken: auth.kind === 'session' ? csrfTokenFor(deps.secretKey, auth.sessionIdHash) : null,
     // The theme applies before sign-in too; the server name is for signed-in callers only.
     appearance: {

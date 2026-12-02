@@ -19,6 +19,9 @@ import type { EngineEvent } from '../events.ts';
 import { packetRows, probeOf, withSidecar } from '../testing/builders.ts';
 import { tempDir } from '../testing/fixtures.ts';
 
+/** A person answering an Approval step in a session. */
+export const ALICE = { userId: 'u-alice', username: 'alice', tokenId: null, tokenName: null };
+
 /** How long `until` waits; well above any healthy run, below the raised test timeout. */
 export const UNTIL_MS = 10_000;
 vi.setConfig({ testTimeout: 30_000 });

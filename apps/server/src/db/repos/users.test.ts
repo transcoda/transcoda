@@ -25,25 +25,26 @@ describe('users', () => {
   });
 
   it('createUser then findUserByUsername is case-insensitive', () => {
-    const u = createUser(db, { username: 'admin', passwordHash: 'h' }, now);
+    const u = createUser(db, { username: 'admin', passwordHash: 'h', role: 'admin' }, now);
     expect(countUsers(db)).toBe(1);
     expect(findUserByUsername(db, 'Admin')?.id).toBe(u.id);
     expect(findUserById(db, u.id)).toEqual({
       id: u.id,
       username: 'admin',
+      role: 'admin',
       createdAt: now.toISOString(),
     });
   });
 
   it('duplicate username throws', () => {
-    createUser(db, { username: 'admin', passwordHash: 'h' }, now);
-    expect(() => createUser(db, { username: 'ADMIN', passwordHash: 'h' }, now)).toThrow(
-      expect.objectContaining({ code: 'SQLITE_CONSTRAINT_UNIQUE' }),
-    );
+    createUser(db, { username: 'admin', passwordHash: 'h', role: 'admin' }, now);
+    expect(() =>
+      createUser(db, { username: 'ADMIN', passwordHash: 'h', role: 'admin' }, now),
+    ).toThrow(expect.objectContaining({ code: 'SQLITE_CONSTRAINT_UNIQUE' }));
   });
 
   it('deleting a user cascades sessions and tokens', () => {
-    const u = createUser(db, { username: 'a', passwordHash: 'h' }, now);
+    const u = createUser(db, { username: 'a', passwordHash: 'h', role: 'admin' }, now);
     insertSession(db, { idHash: 's1', userId: u.id, now, expiresAt: later(1000) });
     insertToken(db, {
       id: 't1',
@@ -62,8 +63,8 @@ describe('users', () => {
   });
 
   it('keeps the seen version per person; unset reads null', () => {
-    const a = createUser(db, { username: 'a', passwordHash: 'h' }, now);
-    const b = createUser(db, { username: 'b', passwordHash: 'h' }, now);
+    const a = createUser(db, { username: 'a', passwordHash: 'h', role: 'admin' }, now);
+    const b = createUser(db, { username: 'b', passwordHash: 'h', role: 'admin' }, now);
     expect(getSeenVersion(db, a.id)).toBeNull();
     setSeenVersion(db, a.id, '0.10.0');
     expect(getSeenVersion(db, a.id)).toBe('0.10.0');

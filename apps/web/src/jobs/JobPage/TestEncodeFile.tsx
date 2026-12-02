@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useLocation } from 'wouter';
 import { api, isDefinedError, safe } from '../../api/client.ts';
 import { describeError } from '../../api/errors.ts';
+import { useCan } from '../../auth/use-auth.ts';
 import { Icon } from '../../components/Icon.tsx';
 import { useToast } from '../../components/Toast.tsx';
 
@@ -48,6 +49,9 @@ export function TestEncodeFile({
     navigate(`/jobs/${jobId}`);
   }
 
+  // A test encode is a dry run: `plan` or `jobs:create`.
+  const can = useCan();
+  if (!(can('plan') || can('jobs:create'))) return null;
   return (
     <button
       type="button"

@@ -1,3 +1,8 @@
+/**
+ * The permissions an API token can carry, its scopes. Each is also a permission a role grants
+ * (`permissions.ts`); a token's effective scopes are its own scopes that its owner's role still
+ * grants. A new scope goes here and in the roles that get it.
+ */
 export const TOKEN_SCOPES = [
   'read',
   'plan',
@@ -5,6 +10,7 @@ export const TOKEN_SCOPES = [
   'jobs:manage',
   'jobs:approve',
   'workflows:write',
+  'libraries:write',
   'audit:read',
   'metrics',
 ] as const;

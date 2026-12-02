@@ -3,7 +3,8 @@ import type { Database } from '../../db/open.ts';
 import { findWorkflow, NotFoundError, VersionConflictError } from '../../db/repos/workflows.ts';
 import { KindMismatchError } from '../../workflows/service.ts';
 import { recordAudit } from '../audit.ts';
-import { os, requireHumanSession, requireScope } from '../middleware.ts';
+import { tokenIdOf } from '../context.ts';
+import { os, requireHumanSession, requirePermission } from '../middleware.ts';
 import { redactGraph, redactSettings, restoreRedacted } from '../redact.ts';
 
 // Reads (and validate, which stores nothing) need `read`; changes need `workflows:write`.
@@ -24,11 +25,11 @@ function workflowTarget(db: Database, id: string): AuditTarget {
 }
 
 export const list = os.workflows.list
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context }) => ({ workflows: context.deps.workflows.list() }));
 
 export const get = os.workflows.get
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context, input, errors }) => {
     const detail = context.deps.workflows.get(input.id, input.version);
     if (!detail) throw errors.NOT_FOUND();
@@ -40,7 +41,7 @@ export const get = os.workflows.get
   });
 
 export const create = os.workflows.create
-  .use(requireScope('workflows:write'))
+  .use(requirePermission('workflows:write'))
   .handler(({ context, input, errors }) => {
     // A redacted URL in a brand-new graph matches nothing stored: refused, never kept as a literal.
     let graph = input.graph && context.deps.workflows.upgradeInput(input.graph);
@@ -52,7 +53,11 @@ export const create = os.workflows.create
       graph = restored.graph;
     }
     try {
-      const detail = context.deps.workflows.create({ ...input, graph }, context.auth.user.id);
+      const detail = context.deps.workflows.create(
+        { ...input, graph },
+        context.auth.user.id,
+        tokenIdOf(context.auth),
+      );
       recordAudit(context, 'workflow.created', {
         target: { kind: 'workflow', id: detail.id, name: detail.name },
         details: { kind: detail.kind, version: detail.version },
@@ -69,13 +74,14 @@ export const create = os.workflows.create
   });
 
 export const duplicate = os.workflows.duplicate
-  .use(requireScope('workflows:write'))
+  .use(requirePermission('workflows:write'))
   .handler(({ context, input, errors }) => {
     const result = context.deps.workflows.duplicate(
       input.id,
       input.name,
       context.auth.user.id,
       input.note,
+      tokenIdOf(context.auth),
     );
     if (result.kind === 'not-found') throw errors.NOT_FOUND();
     const { detail } = result;
@@ -93,7 +99,7 @@ export const duplicate = os.workflows.duplicate
   });
 
 export const save = os.workflows.save
-  .use(requireScope('workflows:write'))
+  .use(requirePermission('workflows:write'))
   .handler(({ context, input, errors }) => {
     // Redacted URLs sent back are the stored values they stand for: looked up in the restored-from
     // version, the base version, then every other version newest first.
@@ -108,7 +114,11 @@ export const save = os.workflows.save
       throw errors.HIDDEN_URL_UNKNOWN({ data: { nodeIds: unresolved } });
     }
     try {
-      const saved = context.deps.workflows.save({ ...input, graph }, context.auth.user.id);
+      const saved = context.deps.workflows.save(
+        { ...input, graph },
+        context.auth.user.id,
+        tokenIdOf(context.auth),
+      );
       recordAudit(context, 'workflow.saved', {
         target: workflowTarget(context.deps.db, input.id),
         details: { version: saved.version, baseVersion: input.baseVersion },
@@ -125,7 +135,7 @@ export const save = os.workflows.save
   });
 
 export const validate = os.workflows.validate
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context, input }) => context.deps.workflows.validate(input.graph, input.id));
 
 // Session-only: any API token is refused (requireHumanSession); no MCP tool wraps these.
@@ -185,7 +195,7 @@ export const deactivate = os.workflows.deactivate
   });
 
 export const rename = os.workflows.rename
-  .use(requireScope('workflows:write'))
+  .use(requirePermission('workflows:write'))
   .handler(({ context, input, errors }) => {
     const before = findWorkflow(context.deps.db, input.id)?.name ?? null;
     const summary = context.deps.workflows.rename(input.id, input.name);
@@ -198,7 +208,7 @@ export const rename = os.workflows.rename
   });
 
 export const remove = os.workflows.delete
-  .use(requireScope('workflows:write'))
+  .use(requirePermission('workflows:write'))
   .handler(({ context, input, errors }) => {
     const result = context.deps.workflows.delete(input.id);
     if (result.kind === 'not-found') throw errors.NOT_FOUND();
@@ -210,7 +220,7 @@ export const remove = os.workflows.delete
   });
 
 export const versions = os.workflows.versions
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context, input, errors }) => {
     const list = context.deps.workflows.versions(input.id);
     if (!list) throw errors.NOT_FOUND();

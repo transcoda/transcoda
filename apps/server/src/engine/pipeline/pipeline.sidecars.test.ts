@@ -17,6 +17,7 @@ import {
 import { node } from '../../workflows/testing.ts';
 import { probeOf } from '../testing/builders.ts';
 import {
+  ALICE,
   base,
   caps,
   configDir,
@@ -344,7 +345,7 @@ describe('pipeline: subtitle files written next to the video', () => {
       try {
         expect((await app.deps.engine.start()).parked).toEqual([id]);
         await until('waiting again', () => app.deps.engine.approvals.has(id));
-        expect(app.deps.engine.approve(id, 'alice')).toBe('ok');
+        expect(app.deps.engine.approve(id, ALICE)).toBe('ok');
         expect(await settled(id)).toMatchObject({
           state: 'done',
           reason: 'wrote 1 subtitle file next to the video; the video was kept as it is',
@@ -422,7 +423,7 @@ describe('pipeline: subtitle files written next to the video', () => {
       try {
         expect((await app.deps.engine.start()).parked).toEqual([id]);
         await until('waiting again', () => app.deps.engine.approvals.has(id));
-        expect(app.deps.engine.approve(id, 'alice')).toBe('ok');
+        expect(app.deps.engine.approve(id, ALICE)).toBe('ok');
         expect(await settled(id)).toMatchObject({ state: 'done' });
         expect(await readFile(file(), 'utf8')).toBe('the encoded video');
       } finally {

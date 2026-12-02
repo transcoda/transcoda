@@ -6,7 +6,11 @@ import { resolveAuth } from './auth-context.ts';
 
 function fixture() {
   const t = createTestApp();
-  const user = createUser(t.db, { username: 'admin', passwordHash: 'x' }, t.clock.now());
+  const user = createUser(
+    t.db,
+    { username: 'admin', passwordHash: 'x', role: 'admin' },
+    t.clock.now(),
+  );
   const session = t.deps.sessions.create(user.id);
   const { token } = t.deps.tokens.create(user.id, { name: 'cli', scopes: ['read'] });
   const req = (headers: Record<string, string>) =>

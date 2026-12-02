@@ -15,6 +15,9 @@ vi.mock('../api/client.ts', () => ({
   },
 }));
 
+import { TOKEN_SCOPES } from '@transcoda/shared';
+import { AuthContext } from '../auth/AuthProvider.tsx';
+import { authValue } from '../testing/auth.ts';
 import { TokensSection } from './TokensSection.tsx';
 
 const row = {
@@ -63,6 +66,36 @@ describe('TokensSection', () => {
     mocks.list.mockReturnValue(new Promise(() => {}));
     render(<TokensSection />);
     expect(screen.getByText('Loading…').classList.contains('loading')).toBe(true);
+  });
+
+  it("offers only the scopes the person's role grants", async () => {
+    const scopeBoxes = () =>
+      within(screen.getByRole('group', { name: 'Scopes' }))
+        .getAllByRole('checkbox')
+        .map((c) => c.getAttribute('aria-label'));
+    render(
+      <AuthContext.Provider value={authValue({ role: 'admin' })}>
+        <TokensSection />
+      </AuthContext.Provider>,
+    );
+    await screen.findByText('ci-bot');
+    expect(scopeBoxes()).toEqual([...TOKEN_SCOPES]);
+    expect(screen.getByText(/add, change and remove libraries/)).toBeTruthy();
+    cleanup();
+    render(
+      <AuthContext.Provider value={authValue({ role: 'operator' })}>
+        <TokensSection />
+      </AuthContext.Provider>,
+    );
+    await screen.findByText('ci-bot');
+    expect(scopeBoxes()).toEqual([
+      'read',
+      'plan',
+      'jobs:create',
+      'jobs:manage',
+      'jobs:approve',
+      'metrics',
+    ]);
   });
 
   it('shows the plaintext token once after create and reloads the list', async () => {

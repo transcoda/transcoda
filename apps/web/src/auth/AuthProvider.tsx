@@ -1,4 +1,5 @@
 import type { Appearance, User } from '@transcoda/contract';
+import type { Permission } from '@transcoda/shared';
 import { createContext, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client.ts';
 import { setCsrfToken } from '../api/csrf.ts';
@@ -11,6 +12,13 @@ export type AuthStatus = 'loading' | 'setup' | 'anonymous' | 'authenticated' | '
 export interface AuthValue {
   status: AuthStatus;
   user: User | null;
+  /**
+   * What the signed-in person's role allows (`auth.me`); empty before sign-in. The UI hides what
+   * is not here; the server checks every call anyway.
+   */
+  permissions: readonly Permission[];
+  /** Whether the role grants `permission`. */
+  can(permission: Permission): boolean;
   /** The hostname the server rejected (status 'host-not-allowed'), else null. */
   blockedHost: string | null;
   /** The server's theme and name (`auth.me`); the theme is applied to the page. */
@@ -26,6 +34,7 @@ export const AuthContext = createContext<AuthValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<User | null>(null);
+  const [permissions, setPermissions] = useState<readonly Permission[]>([]);
   const [blockedHost, setBlockedHost] = useState<string | null>(null);
   // Until auth.me answers: the theme main.tsx applied from the cache, no name.
   const [appearance, setAppearanceState] = useState<Appearance>(() => ({
@@ -46,6 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCsrfToken(me.csrfToken);
     setAppearance(me.appearance);
     setUser(me.user);
+    setPermissions(me.permissions ?? []);
     setStatus(me.setupRequired ? 'setup' : me.user ? 'authenticated' : 'anonymous');
   }, [setAppearance]);
 
@@ -57,6 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const block = useCallback((host: string) => {
     setCsrfToken(null);
     setUser(null);
+    setPermissions([]);
     setBlockedHost(host);
     setStatus('host-not-allowed');
   }, []);
@@ -73,13 +84,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setCsrfToken(null);
       setUser(null);
+      setPermissions([]);
       setStatus('anonymous');
     });
   }, [refresh, block]);
 
+  const can = useCallback((p: Permission) => permissions.includes(p), [permissions]);
   const value = useMemo(
-    () => ({ status, user, blockedHost, appearance, setAppearance, refresh, logout }),
-    [status, user, blockedHost, appearance, setAppearance, refresh, logout],
+    () => ({
+      status,
+      user,
+      permissions,
+      can,
+      blockedHost,
+      appearance,
+      setAppearance,
+      refresh,
+      logout,
+    }),
+    [status, user, permissions, can, blockedHost, appearance, setAppearance, refresh, logout],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

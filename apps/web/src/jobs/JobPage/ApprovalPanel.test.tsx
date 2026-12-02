@@ -10,8 +10,10 @@ vi.mock('../../api/client.ts', async () => {
 });
 
 import { ORPCError } from '@orpc/client';
+import { AuthContext } from '../../auth/AuthProvider.tsx';
 import { ToastProvider } from '../../components/Toast.tsx';
 import { fmtDate } from '../../lib/time.ts';
+import { authValue } from '../../testing/auth.ts';
 import { type ApprovalJob, ApprovalPanel } from './ApprovalPanel.tsx';
 
 const waiting: ApprovalJob = {
@@ -118,5 +120,18 @@ describe('ApprovalPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     expect(await screen.findByText('That result is no longer waiting for approval')).toBeTruthy();
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('shows a role without jobs:approve what waits, without Approve or Reject', () => {
+    render(
+      <AuthContext.Provider value={authValue({ role: 'viewer' })}>
+        <ToastProvider>
+          <ApprovalPanel job={waiting} onChanged={vi.fn()} />
+        </ToastProvider>
+      </AuthContext.Provider>,
+    );
+    expect(screen.getByRole('heading', { name: 'Waiting for approval' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
   });
 });

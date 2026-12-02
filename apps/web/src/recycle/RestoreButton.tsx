@@ -2,6 +2,7 @@ import type { RecycleRestoreOutput } from '@transcoda/contract';
 import { useState } from 'react';
 import { api, isDefinedError, safe } from '../api/client.ts';
 import { describeError } from '../api/errors.ts';
+import { useCan } from '../auth/use-auth.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { useToast } from '../components/Toast.tsx';
 
@@ -63,6 +64,9 @@ export function RestoreButton({
     onDone(out);
   }
 
+  // Restoring an original is an admin's (`recycle:manage`).
+  const can = useCan();
+  if (!can('recycle:manage')) return null;
   return (
     <>
       <button

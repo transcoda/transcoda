@@ -8,6 +8,7 @@ import { findApproval, findJobResult, listTrace } from '../../db/repos/jobs/jobs
 import { edge, mainGraph, node } from '../../workflows/testing.ts';
 import { probeOf } from '../testing/builders.ts';
 import {
+  ALICE,
   caps,
   configDir,
   fake,
@@ -369,7 +370,7 @@ describe('pipeline: size gate writes the track changes', () => {
     try {
       expect((await app.deps.engine.start()).parked).toEqual([id]);
       await until('the job to wait again', () => app.deps.engine.approvals.has(id));
-      expect(app.deps.engine.approve(id, 'alice')).toBe('ok');
+      expect(app.deps.engine.approve(id, ALICE)).toBe('ok');
       expect(await settled(id)).toMatchObject({
         state: 'done',
         reason: 'saved only 10.0%, below 50% → wrote track changes without re-encoding',

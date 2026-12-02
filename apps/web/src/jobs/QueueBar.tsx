@@ -1,5 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import { api } from '../api/client.ts';
+import { refusalOf } from '../api/errors.ts';
+import { useCan } from '../auth/use-auth.ts';
 import { useToast } from '../components/Toast.tsx';
 import type { Queue } from './use-queue.ts';
 
@@ -78,16 +80,20 @@ export function QueueToggle({
 }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const mayManage = useCan()('jobs:manage');
   const current = queue.status;
   const paused = current?.paused ?? false;
+  if (!mayManage) return null;
 
   async function toggle() {
     setBusy(true);
     try {
       const next = paused ? await api.queue.resume() : await api.queue.pause();
       queue.set({ paused: next.paused, lanes: next.lanes, encodeSlots: next.encodeSlots });
-    } catch {
-      toast.error(paused ? "Couldn't resume the queue" : "Couldn't pause the queue");
+    } catch (e) {
+      toast.error(
+        refusalOf(e) ?? (paused ? "Couldn't resume the queue" : "Couldn't pause the queue"),
+      );
     } finally {
       setBusy(false);
     }

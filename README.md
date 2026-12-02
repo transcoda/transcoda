@@ -164,6 +164,7 @@ The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server 
 - [Likely savings: what a workflow would save on a library](docs/likely-savings.md)
 - [Plugins: install and set up](docs/plugins.md) · [write your own](docs/plugin-sdk.md) · [settings forms](docs/settings-forms.md)
 - [MCP server for AI assistants](docs/mcp.md)
+- [Users, roles and API tokens](docs/users.md)
 - [Audit log: who changed what](docs/audit-log.md)
 - [Metrics for Prometheus, Grafana and Home Assistant](docs/metrics.md)
 - [Releases and versioning](docs/releasing.md) · [Changelog](CHANGELOG.md)

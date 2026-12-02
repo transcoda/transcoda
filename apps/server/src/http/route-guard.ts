@@ -1,0 +1,65 @@
+import { missingPermissionText, type Permission } from '@transcoda/shared';
+import type { Context } from 'hono';
+import { requestHost } from '../auth/request-info.ts';
+import type { AppDeps } from '../rpc/context.ts';
+import { sameOriginOk } from '../rpc/middleware.ts';
+import type { ResolvedAuth } from './auth-context.ts';
+
+/**
+ * What a plain HTTP route needs, as a procedure's guard declares it (`Requirement` in
+ * `rpc/middleware.ts`; docs/dev/server-api.md, "Auth"). Every route in this folder exports one,
+ * and `route-guard.routes.test.ts` checks that every route mounted beside the contract has one.
+ */
+export interface RouteRule {
+  /** What the caller needs; null: any signed-in person. */
+  permission: Permission | null;
+  /** The refusal every API token gets whatever its scopes; null when a token may call it. */
+  humanOnly: string | null;
+  /** A session's request must be same-origin (`sameOriginOk`): the file routes. */
+  sameOrigin: boolean;
+}
+
+/** The refusal of a token without the scope a route or procedure needs. */
+export function tokenNeeds(permission: Permission): string {
+  return `The token needs the ${permission} scope`;
+}
+
+/**
+ * Checks the caller against `rule`: null when it may go on, else the refusal to send (401 for no
+ * caller, 403 FORBIDDEN or CSRF_FAILED). `unauthorizedHeaders` go on the 401 (the scrape's
+ * `WWW-Authenticate`).
+ */
+export function guardRoute(
+  c: Context,
+  deps: Pick<AppDeps, 'trustedProxies' | 'allowedHosts'>,
+  resolved: ResolvedAuth,
+  remoteAddr: string,
+  rule: RouteRule,
+  unauthorizedHeaders: Record<string, string> = {},
+): Response | null {
+  const { auth } = resolved;
+  if (auth.kind === 'none') {
+    return c.json(
+      { code: 'UNAUTHORIZED', message: 'Authentication required' },
+      401,
+      unauthorizedHeaders,
+    );
+  }
+  if (auth.kind === 'token') {
+    if (rule.humanOnly !== null) return c.json({ code: 'FORBIDDEN', message: rule.humanOnly }, 403);
+    if (rule.permission !== null && !auth.permissions.includes(rule.permission)) {
+      return c.json({ code: 'FORBIDDEN', message: tokenNeeds(rule.permission) }, 403);
+    }
+    return null;
+  }
+  if (rule.sameOrigin) {
+    const host = requestHost(c.req.raw, remoteAddr, deps.trustedProxies);
+    if (!sameOriginOk(c.req.raw, host, deps.allowedHosts())) {
+      return c.json({ code: 'CSRF_FAILED', message: 'Cross-site request refused' }, 403);
+    }
+  }
+  if (rule.permission !== null && !auth.permissions.includes(rule.permission)) {
+    return c.json({ code: 'FORBIDDEN', message: missingPermissionText([rule.permission]) }, 403);
+  }
+  return null;
+}

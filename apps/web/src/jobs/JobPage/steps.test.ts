@@ -645,6 +645,13 @@ describe('steps: one sentence and a badge per node', () => {
     expect(one(waiting, running).sentence).toBe('Waiting for a person, at most 3 days');
     const approved = { ...gate, branch: 'pass' as const, reason: 'Approval: approved by admin' };
     expect(one(approved, DONE).sentence).toBe('Approved by admin, so the finish steps went ahead');
+    const viaToken = {
+      ...approved,
+      reason: "Approval: approved by ada via token 'home-assistant'",
+    };
+    expect(one(viaToken, DONE).sentence).toBe(
+      "Approved by ada via token 'home-assistant', so the finish steps went ahead",
+    );
     const kept: StepContext = { ...DONE, state: 'kept_original', replacedTo: null };
     const rejected = { ...gate, branch: 'else' as const, reason: 'Approval: rejected by admin' };
     expect(one(rejected, kept).sentence).toBe('Rejected by admin, so the original was kept');

@@ -4,8 +4,8 @@ Transcoda keeps an audit log: one record of the security-relevant things people,
 
 ## Where to see it
 
-- **Settings → Audit log** (`/settings/audit-log`) in the web UI, for anyone signed in. Filter by action, by who did it and by time; the newest entries come first, 50 at a time.
-- `GET /api/v1/audit` with a session or an API token that holds the `audit:read` scope. The `read` scope is not enough.
+- **Settings → Audit log** (`/settings/audit-log`) in the web UI, for admins. Filter by action, by who did it and by time; the newest entries come first, 50 at a time.
+- `GET /api/v1/audit` with an admin's session or an API token that holds the `audit:read` scope (only an admin can give a token that scope). The `read` scope is not enough.
 - The `list_audit_log` [MCP tool](mcp.md), for a token with `audit:read`.
 
 Nothing in the UI, the API or MCP can change or delete an entry. The database refuses an update to an entry too; the only way entries go is the retention below.

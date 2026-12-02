@@ -6,7 +6,7 @@ import type {
   TokenCreateOutput,
   User,
 } from '@transcoda/contract';
-import { isTokenScope, type TokenScope } from '@transcoda/shared';
+import { isTokenScope, type TokenScope, tokenScopesOf } from '@transcoda/shared';
 import type { Database } from '../db/open.ts';
 import {
   findTokenByHash,
@@ -49,6 +49,14 @@ function clean(row: TokenRow): TokenRow {
   return { ...row, scopes: row.scopes.filter(isTokenScope) };
 }
 
+/** The token would hold a scope its owner's role does not grant. */
+export class TokenScopeNotAllowedError extends Error {
+  constructor(readonly scopes: TokenScope[]) {
+    super(`Your role can't give a token ${scopes.map((s) => `"${s}"`).join(', ')}`);
+    this.name = 'TokenScopeNotAllowedError';
+  }
+}
+
 export class InvalidTokenExpiryError extends Error {
   constructor(message = 'expiresAt must be a valid date in the future') {
     super(message);
@@ -70,7 +78,12 @@ export class TokenService {
     private readonly audit?: AuditService,
   ) {}
 
+  /** A new token; never with a scope beyond what the owner's role grants (`tokenScopesOf`). */
   create(userId: string, input: TokenCreateInput): TokenCreateOutput {
+    const owner = findUserById(this.db, userId);
+    const allowed = owner ? tokenScopesOf(owner.role) : [];
+    const beyond = input.scopes.filter((s) => !allowed.includes(s));
+    if (beyond.length > 0) throw new TokenScopeNotAllowedError(beyond);
     const now = this.now();
     let expiresAt: string | null = null;
     if (input.expiresAt) {
@@ -106,13 +119,14 @@ export class TokenService {
   }
 
   /**
-   * The token's user and scopes, or null. `use` says where it was used: the first successful use
-   * of a token is recorded in the audit log with it.
+   * The token's user and effective scopes, or null. Effective: the token's scopes that its owner's
+   * role grants now, so a user whose role narrows has narrower tokens at once. `use` says where it
+   * was used: the first successful use of a token is recorded in the audit log with it.
    */
   authenticate(
     bearer: string,
     use?: TokenUse,
-  ): { user: User; tokenId: string; scopes: TokenScope[] } | null {
+  ): { user: User; tokenId: string; tokenName: string; scopes: TokenScope[] } | null {
     if (!looksLikeToken(bearer)) return null;
     const found = findTokenByHash(this.db, hashToken(bearer));
     if (!found) return null;
@@ -136,6 +150,8 @@ export class TokenService {
     } else if (now.getTime() - Date.parse(row.lastUsedAt) > TOKEN_TOUCH_INTERVAL_MS) {
       touchTokenLastUsed(this.db, row.id, now);
     }
-    return { user, tokenId: row.id, scopes: row.scopes };
+    const granted = tokenScopesOf(user.role);
+    const scopes = row.scopes.filter((s) => granted.includes(s));
+    return { user, tokenId: row.id, tokenName: row.name, scopes };
   }
 }

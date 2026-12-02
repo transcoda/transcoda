@@ -1,14 +1,20 @@
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import type { Context } from 'hono';
-import { requestHost } from '../auth/request-info.ts';
 import type { AppDeps } from '../rpc/context.ts';
-import { sameOriginOk } from '../rpc/middleware.ts';
 import type { ResolvedAuth } from './auth-context.ts';
+import { guardRoute, type RouteRule } from './route-guard.ts';
 import { closeHandleQuietly, type OpenedHandle, openRegularFile } from './test-output.ts';
 
 /** Route of a job's poster thumbnail, under /api/v1 (outside the oRPC contract: it returns bytes). */
 export const JOB_POSTER_PATH = '/api/v1/jobs/:id/poster';
+
+/** Who may call it (docs/dev/server-api.md, "Auth"). */
+export const JOB_POSTER_RULE: RouteRule = {
+  permission: 'read',
+  humanOnly: 'Posters are shown in the UI',
+  sameOrigin: true,
+};
 
 const HEADERS = {
   'content-type': 'image/jpeg',
@@ -29,17 +35,8 @@ export async function jobPosterResponse(
   resolved: ResolvedAuth,
   remoteAddr: string,
 ): Promise<Response> {
-  const { auth } = resolved;
-  if (auth.kind === 'none') {
-    return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
-  }
-  if (auth.kind === 'token') {
-    return c.json({ code: 'FORBIDDEN', message: 'Posters are shown in the UI' }, 403);
-  }
-  const host = requestHost(c.req.raw, remoteAddr, deps.trustedProxies);
-  if (!sameOriginOk(c.req.raw, host, deps.allowedHosts())) {
-    return c.json({ code: 'CSRF_FAILED', message: 'Cross-site request refused' }, 403);
-  }
+  const refused = guardRoute(c, deps, resolved, remoteAddr, JOB_POSTER_RULE);
+  if (refused) return refused;
   // `?of=show`: the show's own poster the job's media names (show cards).
   const of = c.req.query('of') === 'show' ? 'show' : undefined;
   const thumb = await deps.engine.jobPoster(c.req.param('id') ?? '', of);

@@ -2,6 +2,7 @@ import { ORPCError } from '@orpc/client';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { WorkflowSummary } from '@transcoda/contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { authValue } from '../testing/auth.ts';
 import { renderAt } from '../testing/render.tsx';
 
 const mocks = vi.hoisted(() => ({
@@ -36,6 +37,7 @@ vi.mock('../api/client.ts', async () => {
   };
 });
 
+import { AuthContext } from '../auth/AuthProvider.tsx';
 import { resetCatalogCache } from '../hooks/use-catalog.ts';
 import { stylesCss } from '../styles/testing/css-source.ts';
 import { WorkflowsPage } from './WorkflowsPage.tsx';
@@ -429,6 +431,20 @@ describe('WorkflowsPage', () => {
     fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('link', { name: 'Movies' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('tells a role without workflows:write who can create the first workflow', async () => {
+    mocks.list.mockResolvedValue({ workflows: [] });
+    renderAt(
+      '/',
+      <AuthContext.Provider value={authValue({ role: 'operator' })}>
+        <WorkflowsPage />
+      </AuthContext.Provider>,
+    );
+    expect(await screen.findByRole('heading', { name: 'No workflows yet' })).toBeTruthy();
+    expect(screen.getByText('An editor or an admin can create the first one.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add a trigger' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Or start from an example' })).toBeNull();
   });
 
   it('shows the empty state with the screen copy when there are no workflows', async () => {

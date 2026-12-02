@@ -163,7 +163,15 @@ export function setupEditorPageMocks(m: EditorPageMocks) {
     mocks.deactivate.mockReset();
     mocks.jobsList.mockReset().mockResolvedValue({ jobs: [] });
     mocks.versions.mockReset().mockResolvedValue({
-      versions: [{ version: 3, note: null, createdBy: 'u1', createdAt: minutesAgo(2) }],
+      versions: [
+        {
+          version: 3,
+          note: null,
+          createdBy: 'u1',
+          by: { userId: 'u1', username: null, token: null },
+          createdAt: minutesAgo(2),
+        },
+      ],
     });
     mocks.nodesList.mockReset().mockResolvedValue({ nodes: nodesFixture });
     mocks.librariesList.mockReset().mockResolvedValue({ libraries: [], notices: [] });

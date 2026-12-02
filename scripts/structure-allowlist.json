@@ -20,9 +20,9 @@
     "apps/web/src/styles/design-doc-sync.test.ts"
   ],
   "softSizeLimit": {
-    "apps/server/src/engine/queue/queue-service.ts": 1076,
+    "apps/server/src/engine/queue/queue-service.ts": 1073,
     "apps/server/src/engine/walk/walk.ts": 966,
-    "apps/server/src/workflows/service.ts": 1123,
+    "apps/server/src/workflows/service.ts": 1110,
     "apps/web/src/jobs/JobPage/steps.ts": 916,
     "apps/web/src/styles/plugins.css": 835
   },

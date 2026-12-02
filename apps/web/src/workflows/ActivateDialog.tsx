@@ -1,4 +1,9 @@
-import { JOBS_LIST_MAX, type Library, type WorkflowSummary } from '@transcoda/contract';
+import {
+  JOBS_LIST_MAX,
+  type Library,
+  type WorkflowSummary,
+  type WorkflowVersionInfo,
+} from '@transcoda/contract';
 import {
   type Issue,
   libraryInputOf,
@@ -42,7 +47,7 @@ const errorsOf = (issues: Issue[] | null): Issue[] | null => {
   return errors.length > 0 ? errors : null;
 };
 
-type VersionRow = { version: number; note: string | null; createdBy: string; createdAt: string };
+type VersionRow = Pick<WorkflowVersionInfo, 'version' | 'note' | 'createdBy' | 'by' | 'createdAt'>;
 
 interface Loaded {
   versions: VersionRow[];

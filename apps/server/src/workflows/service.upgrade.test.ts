@@ -54,6 +54,7 @@ describe('WorkflowService', () => {
       version: 3,
       note: 'Updated Bump 1→2',
       createdBy: 'system:upgrade',
+      by: { userId: 'system:upgrade', username: null, token: null },
       createdAt: NOW.toISOString(),
     });
     expect(log.info).toHaveBeenCalledTimes(1);

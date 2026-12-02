@@ -152,6 +152,7 @@ export function jobDetail(over: Partial<JobDetail> = {}): JobDetail {
     testOutputNote: null,
     recycled: null,
     restore: null,
+    approvalAnswer: null,
     media: {
       kind: 'episode',
       title: 'Otter and Finch',

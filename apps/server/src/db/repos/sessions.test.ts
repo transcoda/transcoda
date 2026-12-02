@@ -17,7 +17,7 @@ describe('sessions', () => {
   });
 
   it('deleteExpiredSessions removes only expired', () => {
-    const u = createUser(db, { username: 'a', passwordHash: 'h' }, now);
+    const u = createUser(db, { username: 'a', passwordHash: 'h', role: 'admin' }, now);
     insertSession(db, { idHash: 'old', userId: u.id, now, expiresAt: later(-1000) });
     insertSession(db, { idHash: 'new', userId: u.id, now, expiresAt: later(1000) });
     expect(deleteExpiredSessions(db, now)).toBe(1);

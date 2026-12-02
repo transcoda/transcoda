@@ -122,7 +122,9 @@ export function createMcpHandler(opts: McpHandlerOptions): (c: Context) => Promi
       kind: 'token',
       user: found.user,
       tokenId: found.tokenId,
+      tokenName: found.tokenName,
       scopes: found.scopes,
+      permissions: found.scopes,
     };
     // `via: 'mcp'`: the audit log says a change came through MCP.
     const context: ServerContext = { req: c.req.raw, remoteAddr, auth, deps, via: 'mcp' };

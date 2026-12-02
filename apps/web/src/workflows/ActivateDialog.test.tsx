@@ -3,9 +3,10 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { JOBS_LIST_MAX, type WorkflowSummary } from '@transcoda/contract';
 import type { NodeInstance, WorkflowGraph } from '@transcoda/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthContext, type AuthValue } from '../auth/AuthProvider.tsx';
+import { AuthContext } from '../auth/AuthProvider.tsx';
 import { ToastProvider } from '../components/Toast.tsx';
 import { resetCatalogCache } from '../hooks/use-catalog.ts';
+import { authValue, testUser } from '../testing/auth.ts';
 import { nodesFixture } from '../testing/fixtures/catalog.ts';
 import { renderAt } from '../testing/render.tsx';
 
@@ -35,15 +36,9 @@ import { ActivateDialog } from './ActivateDialog.tsx';
 
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 
-const auth: AuthValue = {
-  status: 'authenticated',
-  user: { id: 'u1', username: 'jan', createdAt: minutesAgo(9999) },
-  blockedHost: null,
-  appearance: { theme: 'system', serverName: null },
-  setAppearance: () => {},
-  refresh: async () => {},
-  logout: async () => {},
-};
+const auth = authValue({
+  user: testUser({ username: 'jan', createdAt: minutesAgo(9999) }),
+});
 
 const workflow: WorkflowSummary = {
   id: 'wf1',
@@ -110,6 +105,7 @@ const versionList = [6, 5, 4, 3, 2, 1].map((v) => ({
   version: v,
   note: v === 4 ? 'Layout only' : v === 5 ? null : `note ${v}`,
   createdBy: v === 5 ? 'u2' : 'u1',
+  by: { userId: v === 5 ? 'u2' : 'u1', username: null, token: null },
   createdAt: minutesAgo(v * 10),
 }));
 

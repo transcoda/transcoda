@@ -111,9 +111,17 @@ describe('workflow repository', () => {
         version: 2,
         note: 'Updated X 1→2',
         createdBy: 'system:upgrade',
+        createdByTokenId: null,
         createdAt: later.toISOString(),
       },
-      { workflowId: 'w1', version: 1, note: null, createdBy: 'u1', createdAt: now.toISOString() },
+      {
+        workflowId: 'w1',
+        version: 1,
+        note: null,
+        createdBy: 'u1',
+        createdByTokenId: null,
+        createdAt: now.toISOString(),
+      },
     ]);
   });
 

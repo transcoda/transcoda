@@ -58,7 +58,13 @@ describe('WorkflowService', () => {
     expect(sub.settings).toEqual([]);
     expect(sub.usedBy).toEqual([]);
     expect(svc.versions(sub.id)).toEqual([
-      { version: 1, note: null, createdBy: USER, createdAt: NOW.toISOString() },
+      {
+        version: 1,
+        note: null,
+        createdBy: USER,
+        by: { userId: USER, username: null, token: null },
+        createdAt: NOW.toISOString(),
+      },
     ]);
     expect(svc.versions('nope')).toBeNull();
   });
