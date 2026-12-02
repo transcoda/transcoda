@@ -50,6 +50,11 @@ export function scriptHostPath(): string {
   return built(join(BUILD_DIR, 'script-host.js'));
 }
 
+/** The script host with its probe (script-host/testing/probe-host.ts). */
+export function scriptHostProbePath(): string {
+  return built(join(BUILD_DIR, 'fixtures', 'script-host-probe.js'));
+}
+
 export function fixturePluginPath(name: FixtureName): string {
   return built(join(BUILD_DIR, 'fixtures', `${name}-${FIXTURE_VERSION}.js`));
 }

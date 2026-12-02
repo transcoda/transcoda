@@ -12,8 +12,36 @@ import type { ScriptFailureKind, ScriptRunResult } from '@transcoda/shared';
 import type { QuickJSContext, QuickJSHandle, QuickJSWASMModule } from 'quickjs-emscripten-core';
 import type { ScriptRunLimits } from './protocol.ts';
 
-/** Makes a fresh WebAssembly instance of QuickJS (one per run). */
-export type ModuleFactory = () => Promise<QuickJSWASMModule>;
+/** A `WebAssembly.Memory`, as far as this code uses one (the server's TypeScript lib has no WebAssembly). */
+export interface WasmMemory {
+  readonly buffer: ArrayBuffer;
+}
+
+const WasmMemoryOf = (
+  globalThis as unknown as {
+    WebAssembly: { Memory: new (d: { initial: number; maximum: number }) => WasmMemory };
+  }
+).WebAssembly.Memory;
+
+/** Makes a fresh WebAssembly instance of QuickJS (one per run) on the memory it is given. */
+export type ModuleFactory = (wasmMemory: WasmMemory) => Promise<QuickJSWASMModule>;
+
+/** The build's initial WebAssembly memory (Emscripten's INITIAL_MEMORY: data, C stack, first heap). */
+const BASE_MEMORY_MB = 16;
+const PAGES_PER_MB = 16;
+
+/**
+ * The WebAssembly memory of one run: the build's initial 16 MiB, growing by at most `memoryMb`.
+ * This is what holds a run to its memory limit. QuickJS's own limit (`setMemoryLimit`) counts
+ * `malloc_usable_size` per allocation, which Emscripten does not have, so it adds only the fixed
+ * overhead and never stops a script; without a maximum here the memory grows to 2 GiB (#510).
+ */
+export function runMemory(memoryMb: number): WasmMemory {
+  return new WasmMemoryOf({
+    initial: BASE_MEMORY_MB * PAGES_PER_MB,
+    maximum: (BASE_MEMORY_MB + memoryMb) * PAGES_PER_MB,
+  });
+}
 
 export interface SandboxRun {
   script: string;
@@ -170,8 +198,9 @@ export async function runInSandbox(
   const { limits } = run;
   let log: string[] = [];
   try {
-    const module = await newModule();
+    const module = await newModule(runMemory(limits.memoryMb));
     const runtime = module.newRuntime();
+    // Still refuses any single allocation past the limit; runMemory caps the total.
     runtime.setMemoryLimit(limits.memoryMb * 1024 * 1024);
     runtime.setMaxStackSize(limits.stackKb * 1024);
     let deadline = now() + SETUP_MS;

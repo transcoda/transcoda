@@ -27,8 +27,9 @@ COPY . .
 # <version>-dev+<commit> (see apps/server/src/platform/build-version.ts). .git is not in the context.
 ARG TRANSCODA_RELEASE=false
 ARG TRANSCODA_COMMIT=
-# The fixtures flag also builds the sandbox denial plugin the image's CI job checks. `pnpm notices`
-# writes third-party.json and THIRD_PARTY_NOTICES.txt (fails on a licence outside the allow-list).
+# The fixtures flag also builds the sandbox denial plugin and the script host probe the image's CI
+# jobs check. `pnpm notices` writes third-party.json and THIRD_PARTY_NOTICES.txt (fails on a
+# licence outside the allow-list).
 RUN TRANSCODA_BUILD_FIXTURES=1 TRANSCODA_RELEASE=${TRANSCODA_RELEASE} TRANSCODA_COMMIT=${TRANSCODA_COMMIT} \
     pnpm build && pnpm notices
 
@@ -109,6 +110,7 @@ COPY --from=build /src/apps/server/dist/main.js /app/server/main.js
 COPY --from=build /src/apps/server/dist/plugin-host.js /app/server/plugin-host.js
 COPY --from=build /src/apps/server/dist/script-host.js /app/server/script-host.js
 COPY --from=build /src/apps/server/dist/fixtures/denial-0.1.0.js /app/server/fixtures/denial.js
+COPY --from=build /src/apps/server/dist/fixtures/script-host-probe.js /app/server/fixtures/script-host-probe.js
 COPY --from=build /src/apps/web/dist /app/web
 COPY --from=build /src/apps/server/third-party.json /src/apps/server/THIRD_PARTY_NOTICES.txt /app/
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/transcoda-entrypoint
