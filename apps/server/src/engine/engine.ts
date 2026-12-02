@@ -1,6 +1,6 @@
 // The engine facade in AppDeps: queueing, the scheduler with the pipeline, events, startup and
 // shutdown, and the read side the API serves (job detail, lists, stats, logs).
-import type { Capabilities, JobHistoryOutput } from '@transcoda/contract';
+import type { Actor, Capabilities, JobHistoryOutput } from '@transcoda/contract';
 import type { ProbeResult } from '@transcoda/sdk';
 import {
   isFinalState,
@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { encodeSlots, readEncodeDevice, readGpuOrder } from '../capabilities/devices.ts';
 import type { Exec } from '../capabilities/ffmpeg.ts';
 import type { Database } from '../db/open.ts';
+import { actorFor } from '../db/repos/actors.ts';
 import { fingerprintKey } from '../db/repos/files.ts';
 import {
   allTimeSaved,
@@ -23,6 +24,7 @@ import {
   countProblems,
   countSidecarsOnly,
   findApproval,
+  findApprovalAnswer,
   findJob,
   findJobListRow,
   findJobProbe,
@@ -39,6 +41,7 @@ import {
   listJobs,
   listTrace,
   type ReplaceJournal,
+  recordApprovalAnswer,
   updateJob,
   type WalkStep,
 } from '../db/repos/jobs/jobs.ts';
@@ -46,7 +49,7 @@ import { findLibrary, listLibraries } from '../db/repos/libraries.ts';
 import { listRecycledForJob, recycledTotalsByLibrary } from '../db/repos/recycled.ts';
 import { findActiveRestore } from '../db/repos/restores.ts';
 import { getSettingOr, SETTING_DEFAULTS, SETTING_KEYS } from '../db/repos/settings.ts';
-import { findUserById } from '../db/repos/users.ts';
+import { usernameOf } from '../db/repos/users.ts';
 import { findVersion } from '../db/repos/workflows.ts';
 import type { NodeRegistry } from '../nodes/registry.ts';
 import type { Config } from '../platform/config.ts';
@@ -74,7 +77,7 @@ import { type TestOutputRow, TestOutputStore } from './files/test-outputs.ts';
 import { contentHash } from './media/content-hash.ts';
 import { PosterStore, type Thumbnail } from './media/poster-store.ts';
 import { type JobProbe, jobProbeOf } from './media/probe.ts';
-import { ApprovalDesk, logPathFor, Pipeline } from './pipeline/pipeline.ts';
+import { type Answerer, ApprovalDesk, logPathFor, Pipeline } from './pipeline/pipeline.ts';
 import { ApprovalRoom } from './queue/approval-room.ts';
 import { LibraryCatchUp } from './queue/catch-up.ts';
 import { MediaPass } from './queue/media-pass.ts';
@@ -114,6 +117,8 @@ export interface EngineDeps {
   timeZone?: string;
 }
 
+export type { Answerer };
+
 /** Everything a job screen shows. */
 export interface JobDetail {
   job: JobListRow & { heldByRunHours: RunHoursHold | null };
@@ -136,6 +141,8 @@ export interface JobDetail {
   recycled: { path: string; keptUntil: string } | null;
   /** The restore in effect (`restoredBy` is the username); null when none. */
   restore: { restoredAt: string; restoredBy: string; outputPath: string | null } | null;
+  /** Who answered the job's Approval step, and through which API token; null when nobody did. */
+  approvalAnswer: { answer: 'approved' | 'rejected'; at: string; by: Actor } | null;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -303,14 +310,26 @@ export class EngineService {
 
   /**
    * A person's answer to a result an Approval step parked: `not-waiting` when the job has no
-   * result waiting (answered already, finished, or never parked).
+   * result waiting (answered already, finished, or never parked). Who answered is kept on the job
+   * (user and token ids) besides the trace's sentence.
    */
-  approve(jobId: string, by: string): 'ok' | 'not-waiting' {
-    return this.approvals.answer(jobId, { kind: 'approved', by }) ? 'ok' : 'not-waiting';
+  approve(jobId: string, by: Answerer): 'ok' | 'not-waiting' {
+    return this.answer(jobId, 'approved', by);
   }
 
-  reject(jobId: string, by: string): 'ok' | 'not-waiting' {
-    return this.approvals.answer(jobId, { kind: 'rejected', by }) ? 'ok' : 'not-waiting';
+  reject(jobId: string, by: Answerer): 'ok' | 'not-waiting' {
+    return this.answer(jobId, 'rejected', by);
+  }
+
+  private answer(jobId: string, kind: 'approved' | 'rejected', by: Answerer): 'ok' | 'not-waiting' {
+    if (!this.approvals.answer(jobId, { kind, by })) return 'not-waiting';
+    recordApprovalAnswer(this.db, jobId, {
+      answer: kind,
+      at: this.deps.now().toISOString(),
+      by: by.userId,
+      tokenId: by.tokenId,
+    });
+    return 'ok';
   }
 
   /**
@@ -435,6 +454,12 @@ export class EngineService {
     return emptyRecycle(this.db, this.deps.fs, libraryId, throughRecycledAt, this.deps.log);
   }
 
+  /** Who answered the job's Approval step (approvals.ts, `recordApprovalAnswer`). */
+  private approvalAnswerOf(id: string): JobDetail['approvalAnswer'] {
+    const a = findApprovalAnswer(this.db, id);
+    return a ? { answer: a.answer, at: a.at, by: actorFor(this.db, a.by, a.tokenId) } : null;
+  }
+
   /** The job's recycle facts for its page: the kept original, and the restore in effect. */
   private recycleFacts(id: string): Pick<JobDetail, 'recycled' | 'restore'> {
     const { db } = this;
@@ -452,7 +477,7 @@ export class EngineService {
       restore: active
         ? {
             restoredAt: active.restoredAt,
-            restoredBy: findUserById(db, active.restoredBy)?.username ?? 'a removed user',
+            restoredBy: usernameOf(db, active.restoredBy) ?? 'a removed user',
             outputPath:
               rows.find((r) => r.kind === 'restored-output' && r.restoreId === active.id)?.path ??
               null,
@@ -502,6 +527,7 @@ export class EngineService {
       testOutput: this.testOutputs.find(id),
       testOutputNote: this.testOutputs.note(id),
       ...this.recycleFacts(id),
+      approvalAnswer: this.approvalAnswerOf(id),
     };
   }
 

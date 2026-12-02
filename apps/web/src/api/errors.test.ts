@@ -1,6 +1,6 @@
 import { ORPCError } from '@orpc/client';
 import { describe, expect, it } from 'vitest';
-import { describeError } from './errors.ts';
+import { describeError, refusalOf } from './errors.ts';
 
 describe('describeError', () => {
   it('maps a defined VERSION_CONFLICT to its code', () => {
@@ -55,5 +55,27 @@ describe('describeError', () => {
       status: null,
       message: 'Could not reach the server',
     });
+  });
+});
+
+describe('a role refusal (FORBIDDEN)', () => {
+  const forbidden = new ORPCError('FORBIDDEN', {
+    defined: true,
+    status: 403,
+    message: 'Needs an admin',
+  });
+
+  it("describeError gives the server's message, not a generic one", () => {
+    expect(describeError(forbidden)).toEqual({
+      code: 'FORBIDDEN',
+      status: 403,
+      message: 'Needs an admin',
+    });
+  });
+
+  it('refusalOf gives that message, and null for any other failure', () => {
+    expect(refusalOf(forbidden)).toBe('Needs an admin');
+    expect(refusalOf(new ORPCError('NOT_FOUND', { status: 404, message: 'Not found' }))).toBeNull();
+    expect(refusalOf(new TypeError('fetch failed'))).toBeNull();
   });
 });

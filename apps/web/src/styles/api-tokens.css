@@ -327,6 +327,14 @@
   color: var(--text);
 }
 
+/* A scope the owner's role no longer grants: kept, but not in effect. */
+.scope-tag.is-inactive {
+  background: transparent;
+  border: 1px dashed var(--line-strong);
+  color: var(--faint);
+  text-decoration: line-through;
+}
+
 .is-revoked .scope-tag {
   background: transparent;
   border: 1px solid var(--line-strong);

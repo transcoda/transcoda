@@ -382,9 +382,14 @@ describe('job tools', () => {
     expect(rejected.structuredContent).toEqual({ ok: true, id });
     expect(text(rejected)).toBe(`Rejected job ${id}; the original is kept.`);
     await waiting;
+    // Answered as the token's user, through the token.
+    const viaToken = expect.objectContaining({
+      username: CREDS.username,
+      tokenName: expect.any(String),
+    });
     expect(answers).toEqual([
-      { kind: 'approved', by: CREDS.username },
-      { kind: 'rejected', by: CREDS.username },
+      { kind: 'approved', by: viaToken },
+      { kind: 'rejected', by: viaToken },
     ]);
   });
 

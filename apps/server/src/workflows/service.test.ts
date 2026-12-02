@@ -58,7 +58,13 @@ describe('WorkflowService', () => {
     expect(sub.settings).toEqual([]);
     expect(sub.usedBy).toEqual([]);
     expect(svc.versions(sub.id)).toEqual([
-      { version: 1, note: null, createdBy: USER, createdAt: NOW.toISOString() },
+      {
+        version: 1,
+        note: null,
+        createdBy: USER,
+        by: { userId: USER, username: null, token: null },
+        createdAt: NOW.toISOString(),
+      },
     ]);
     expect(svc.versions('nope')).toBeNull();
   });
@@ -448,10 +454,13 @@ describe('WorkflowService', () => {
     activate(parent, 2);
     save(parent, mainWith());
     expect(summary(a).usedBy).toEqual([{ id: parent, name: 'Parent' }]);
-    expect(svc.delete(a)).toEqual({ kind: 'in-use', usedBy: [{ id: parent, name: 'Parent' }] });
+    expect(svc.delete(a, { mayDeactivate: true })).toEqual({
+      kind: 'in-use',
+      usedBy: [{ id: parent, name: 'Parent' }],
+    });
     svc.deactivate(parent);
     expect(summary(a).usedBy).toEqual([]);
-    expect(svc.delete(a)).toEqual({ kind: 'ok' });
+    expect(svc.delete(a, { mayDeactivate: true })).toEqual({ kind: 'ok' });
   });
 
   it('delete refuses while a live parent whose active version is corrupt still mentions the sub-workflow', () => {
@@ -466,7 +475,10 @@ describe('WorkflowService', () => {
     db.prepare(
       'UPDATE workflows SET active_version = 2, activated_at = ?, activated_by = ? WHERE id = ?',
     ).run(NOW.toISOString(), USER, parent);
-    expect(svc.delete(a)).toEqual({ kind: 'in-use', usedBy: [{ id: parent, name: 'Parent' }] });
+    expect(svc.delete(a, { mayDeactivate: true })).toEqual({
+      kind: 'in-use',
+      usedBy: [{ id: parent, name: 'Parent' }],
+    });
   });
 
   it('activeState, activeVersionOf and loadForRun agree on the pointer', () => {
@@ -496,7 +508,7 @@ describe('WorkflowService', () => {
     expect(svc.activeVersionOf(sub)).toBe('missing');
     expect(svc.activeVersionOf('nope')).toBe('missing');
     svc.deactivate(id);
-    expect(svc.delete(id)).toEqual({ kind: 'ok' });
+    expect(svc.delete(id, { mayDeactivate: true })).toEqual({ kind: 'ok' });
     expect(svc.activeVersionOf(id)).toBe('missing');
   });
 
@@ -509,13 +521,16 @@ describe('WorkflowService', () => {
   it('delete refuses an in-use sub-workflow, deletes after the parent stops referencing it; get on deleted → null; parent then shows SUBWORKFLOW_MISSING', () => {
     const a = make('Sub A', 'subworkflow', childGraph());
     const parent = make('Parent', 'workflow', mainWith(run('run', a, 2)));
-    expect(svc.delete(a)).toEqual({ kind: 'in-use', usedBy: [{ id: parent, name: 'Parent' }] });
+    expect(svc.delete(a, { mayDeactivate: true })).toEqual({
+      kind: 'in-use',
+      usedBy: [{ id: parent, name: 'Parent' }],
+    });
 
     save(parent, mainWith());
-    expect(svc.delete(a)).toEqual({ kind: 'ok' });
+    expect(svc.delete(a, { mayDeactivate: true })).toEqual({ kind: 'ok' });
     expect(svc.get(a)).toBeNull();
     expect(svc.versions(a)).toBeNull();
-    expect(svc.delete(a)).toEqual({ kind: 'not-found' });
+    expect(svc.delete(a, { mayDeactivate: true })).toEqual({ kind: 'not-found' });
     expect(svc.list().map((w) => w.id)).toEqual([parent]);
     // the parent's older version still pins the deleted sub-workflow
     expect(codes(svc.get(parent, 2)?.issues ?? [])).toContain('error:SUBWORKFLOW_MISSING');
@@ -531,7 +546,7 @@ describe('WorkflowService', () => {
     expect(mismatched.valid).toBe(false);
     expect(codes(mismatched.issues)).toContain('error:SUBWORKFLOW_MISSING');
 
-    expect(svc.delete(a)).toEqual({ kind: 'ok' });
+    expect(svc.delete(a, { mayDeactivate: true })).toEqual({ kind: 'ok' });
     expect(codes(svc.validate(mainWith(run('run', a, 2))).issues)).toContain(
       'error:SUBWORKFLOW_MISSING',
     );
@@ -627,8 +642,11 @@ describe('WorkflowService', () => {
       parent,
       2,
     );
-    expect(svc.delete(a)).toEqual({ kind: 'in-use', usedBy: [{ id: parent, name: 'Parent' }] });
-    expect(svc.delete(b)).toEqual({ kind: 'ok' });
+    expect(svc.delete(a, { mayDeactivate: true })).toEqual({
+      kind: 'in-use',
+      usedBy: [{ id: parent, name: 'Parent' }],
+    });
+    expect(svc.delete(b, { mayDeactivate: true })).toEqual({ kind: 'ok' });
   });
 
   it('save: an override of a nested Run node is dropped and listed in changes', () => {
@@ -790,7 +808,7 @@ describe('resolvePinnedChild', () => {
       settings: { level: 1, label: 'over' },
     });
     expect(v2.resolvePinnedChild(child, 7, {})).toBeNull();
-    expect(v2.delete(child).kind).toBe('ok');
+    expect(v2.delete(child, { mayDeactivate: true }).kind).toBe('ok');
     expect(v2.resolvePinnedChild(child, 2, {})).toBeNull();
   });
 });

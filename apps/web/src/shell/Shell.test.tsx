@@ -9,6 +9,8 @@ const logout = vi.fn();
 const appearance = vi.hoisted(() => ({
   current: { theme: 'system', serverName: null } as { theme: string; serverName: string | null },
 }));
+/** What the signed-in role may do; null: everything. */
+const allowed = vi.hoisted(() => ({ current: null as string[] | null }));
 const jobsList = vi.hoisted(() => vi.fn());
 const pluginsList = vi.hoisted(() => vi.fn());
 const appUpdate = vi.hoisted(() => vi.fn());
@@ -32,7 +34,12 @@ vi.mock('../api/client.ts', () => ({
   },
 }));
 vi.mock('../auth/use-auth.ts', () => ({
-  useAuth: () => ({ user: { username: 'admin' }, logout, appearance: appearance.current }),
+  useAuth: () => ({
+    user: { username: 'admin' },
+    logout,
+    appearance: appearance.current,
+    can: (p: string) => allowed.current === null || allowed.current.includes(p),
+  }),
 }));
 
 import { resetAppUpdate } from '../hooks/use-app-update.ts';
@@ -80,6 +87,7 @@ afterEach(() => {
   cleanup();
   logout.mockReset();
   appearance.current = { theme: 'system', serverName: null };
+  allowed.current = null;
 });
 
 describe('Shell', () => {
@@ -224,6 +232,18 @@ describe('Shell', () => {
     expect(within(nav).getByRole('link', { name: 'Recycle folder' }).getAttribute('href')).toBe(
       '/recycle',
     );
+  });
+
+  it('leaves out Recycle folder and Plugins for a role that cannot manage them', () => {
+    allowed.current = ['read', 'metrics'];
+    render(<Shell>x</Shell>);
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    const names = within(nav)
+      .getAllByRole('link')
+      .map((l) => l.textContent?.trim());
+    expect(names).toEqual(expect.arrayContaining(['Workflows', 'Jobs', 'Libraries', 'Settings']));
+    expect(names).not.toContain('Recycle folder');
+    expect(names).not.toContain('Plugins');
   });
 
   it('starts with a skip link to the main content, in both layouts', () => {

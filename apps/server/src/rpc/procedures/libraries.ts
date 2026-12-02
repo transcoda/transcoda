@@ -41,7 +41,7 @@ import { jobProbeOf } from '../../engine/media/probe.ts';
 import { closedLibraries, runHoursHold } from '../../engine/queue/run-hours.ts';
 import { recordAudit } from '../audit.ts';
 import type { AppDeps } from '../context.ts';
-import { os, requireScope } from '../middleware.ts';
+import { os, requirePermission } from '../middleware.ts';
 import { toJob } from './jobs.ts';
 
 // Reads need `read`; changes need `jobs:manage` (no new scopes).
@@ -72,7 +72,7 @@ function serverClock(deps: { now(): Date; engine: { timeZone: string } }) {
   return { now: deps.now().toISOString(), timeZone: deps.engine.timeZone };
 }
 
-export const list = os.libraries.list.use(requireScope('read')).handler(({ context }) => {
+export const list = os.libraries.list.use(requirePermission('read')).handler(({ context }) => {
   const { db } = context.deps;
   const namers = listInactiveNamers(db);
   return {
@@ -84,7 +84,7 @@ export const list = os.libraries.list.use(requireScope('read')).handler(({ conte
 
 /** The upgrade notices (migration 0008) are read once and dismissed for everyone. */
 export const dismissNotices = os.libraries.dismissNotices
-  .use(requireScope('jobs:manage'))
+  .use(requirePermission('jobs:manage'))
   .handler(({ context }) => {
     clearMigrationNotices(context.deps.db);
     return { ok: true as const };
@@ -112,7 +112,7 @@ function replaceDamagedSteps(deps: AppDeps, feeds: Library['feeds']): string[] {
 }
 
 export const get = os.libraries.get
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context, input, errors }) => {
     const { db } = context.deps;
     const library = findLibrary(db, input.id);
@@ -128,7 +128,7 @@ export const get = os.libraries.get
   });
 
 export const browse = os.libraries.browse
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(async ({ context, input, errors }) => {
     const result = await context.deps.engine.queue.browse(input.id, input.path);
     if (result === 'not-found') throw errors.NOT_FOUND();
@@ -142,7 +142,7 @@ export const browse = os.libraries.browse
   });
 
 export const create = os.libraries.create
-  .use(requireScope('jobs:manage'))
+  .use(requirePermission('libraries:write'))
   .handler(async ({ context, input, errors }) => {
     const { name, path, defaultWorkflowId: _removed, ...options } = input;
     const result = await context.deps.engine.queue.createLibrary({
@@ -168,7 +168,7 @@ export const create = os.libraries.create
   });
 
 export const update = os.libraries.update
-  .use(requireScope('jobs:manage'))
+  .use(requirePermission('libraries:write'))
   .handler(({ context, input, errors }) => {
     const { id, defaultWorkflowId: _removed, ...patch } = input;
     const changes = defined(patch);
@@ -188,7 +188,7 @@ export const update = os.libraries.update
   });
 
 export const remove = os.libraries.delete
-  .use(requireScope('jobs:manage'))
+  .use(requirePermission('libraries:write'))
   .handler(({ context, input, errors }) => {
     const before = findLibrary(context.deps.db, input.id);
     const result = context.deps.engine.queue.deleteLibrary(input.id);
@@ -247,7 +247,7 @@ function liveLibrary(db: Database, id: string): boolean {
 }
 
 export const titles = os.libraries.titles
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context, input, errors }) => {
     const { db } = context.deps;
     if (!liveLibrary(db, input.id)) throw errors.NOT_FOUND();
@@ -274,7 +274,7 @@ export const titles = os.libraries.titles
   });
 
 export const seasons = os.libraries.seasons
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context, input, errors }) => {
     const { db } = context.deps;
     const show = parseShowKey(input.show);
@@ -289,7 +289,7 @@ export const seasons = os.libraries.seasons
   });
 
 export const files = os.libraries.files
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context, input, errors }) => {
     const { db } = context.deps;
     if (!liveLibrary(db, input.id)) throw errors.NOT_FOUND();
@@ -315,7 +315,7 @@ export const files = os.libraries.files
   });
 
 export const file = os.libraries.file
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context, input, errors }): LibraryFileDetail => {
     const { db } = context.deps;
     if (!liveLibrary(db, input.id)) throw errors.NOT_FOUND();
@@ -351,7 +351,7 @@ export const file = os.libraries.file
 
 /** What the library's files hold, from the probes already stored: nothing is read from disk. */
 export const stats = os.libraries.stats
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context, input, errors }) => {
     const { db } = context.deps;
     if (!liveLibrary(db, input.id)) throw errors.NOT_FOUND();
@@ -363,7 +363,7 @@ export const stats = os.libraries.stats
  * (not sub-workflows), the one that feeds the library first.
  */
 export const savings = os.libraries.savings
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context, input, errors }) => {
     const { db } = context.deps;
     if (!liveLibrary(db, input.id)) throw errors.NOT_FOUND();
@@ -381,7 +381,7 @@ export const savings = os.libraries.savings
 
 /** Starts the estimate in the background; the answer is its first state (running). */
 export const estimateSavings = os.libraries.estimateSavings
-  .use(requireScope('jobs:manage'))
+  .use(requirePermission('jobs:manage'))
   .handler(({ context, input, errors }) => {
     if (!liveLibrary(context.deps.db, input.id)) throw errors.NOT_FOUND();
     const started = context.deps.savings.start(input.id, input.workflowId);
@@ -394,7 +394,7 @@ export const estimateSavings = os.libraries.estimateSavings
 
 /** Stops the running estimate, if any (the last state stays readable, as canceled). */
 export const cancelSavings = os.libraries.cancelSavings
-  .use(requireScope('jobs:manage'))
+  .use(requirePermission('jobs:manage'))
   .handler(({ context, input, errors }) => {
     if (!liveLibrary(context.deps.db, input.id)) throw errors.NOT_FOUND();
     context.deps.savings.cancel(input.id);

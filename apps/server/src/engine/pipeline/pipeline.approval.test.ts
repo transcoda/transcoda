@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, type TestApp } from '../../app/testing/app.ts';
 import {
   findApproval,
+  findApprovalAnswer,
   findApprovalResume,
   findJobResult,
   listTrace,
@@ -14,6 +15,7 @@ import {
 } from '../../db/repos/jobs/jobs.ts';
 import { edge, mainGraph, node } from '../../workflows/testing.ts';
 import {
+  ALICE,
   caps,
   configDir,
   fakeExec,
@@ -100,23 +102,35 @@ describe('pipeline: approval', () => {
       'Approval: waiting for a person, at most 7 days',
     ]);
 
-    expect(t.deps.engine.approve(id, 'alice')).toBe('ok');
+    expect(t.deps.engine.approve(id, ALICE)).toBe('ok');
     const job = await settled(id);
     expect(job).toMatchObject({ state: 'done', reason: null });
     expect((await stat(file())).size).toBe(600);
     expect(findApproval(t.db, id)).toBeNull();
     expect(traceOf(id, 'ap').at(-1)).toEqual(['pass', 'Approval: approved by alice']);
+    expect(findApprovalAnswer(t.db, id)).toMatchObject({ answer: 'approved', tokenId: null });
     expect(await listAll(transcodeDir)).toEqual([]);
     // Answered once: a second answer finds nothing waiting.
-    expect(t.deps.engine.approve(id, 'alice')).toBe('not-waiting');
-    expect(t.deps.engine.reject(id, 'alice')).toBe('not-waiting');
+    expect(t.deps.engine.approve(id, ALICE)).toBe('not-waiting');
+    expect(t.deps.engine.reject(id, ALICE)).toBe('not-waiting');
   });
 
   it('Reject discards the result, keeps the original and runs only the steps behind Rejected', async () => {
     const id = await parked(workflow(withRejectedNotify()));
-    expect(t.deps.engine.reject(id, 'alice')).toBe('ok');
+    // Through an API token: the trace names it, and the job keeps who answered, structured.
+    const viaToken = { ...ALICE, tokenId: 't-ha', tokenName: 'home-assistant' };
+    expect(t.deps.engine.reject(id, viaToken)).toBe('ok');
     const job = await settled(id);
-    expect(job).toMatchObject({ state: 'kept_original', reason: 'rejected by alice' });
+    expect(job).toMatchObject({
+      state: 'kept_original',
+      reason: "rejected by alice via token 'home-assistant'",
+    });
+    expect(findApprovalAnswer(t.db, id)).toEqual({
+      answer: 'rejected',
+      at: expect.any(String),
+      by: 'u-alice',
+      tokenId: 't-ha',
+    });
     expect((await stat(file())).size).toBe(1000);
     expect(await listAll(transcodeDir)).toEqual([]);
     expect(findApproval(t.db, id)).toBeNull();
@@ -126,7 +140,10 @@ describe('pipeline: approval', () => {
       replacedTo: null,
     });
     expect(fetchMock.mock.calls.map((c) => String((c as unknown[])[0]))).toEqual([ELSE_URL]);
-    expect(traceOf(id, 'ap').at(-1)).toEqual(['else', 'Approval: rejected by alice']);
+    expect(traceOf(id, 'ap').at(-1)).toEqual([
+      'else',
+      "Approval: rejected by alice via token 'home-assistant'",
+    ]);
     // The walk now runs through Rejected.
     expect(row(id).walkPath?.map((s) => [s.nodeId, s.port])).toEqual([
       ['in', 'file'],
@@ -234,7 +251,7 @@ describe('pipeline: approval', () => {
         ['ro', 'file'],
       ]);
 
-      expect(t.deps.engine.approve(id, 'alice')).toBe('ok');
+      expect(t.deps.engine.approve(id, ALICE)).toBe('ok');
       const job = await settled(id);
       expect(job).toMatchObject({ state: 'done', reason: null });
       expect((await stat(file())).size).toBe(600);
@@ -253,7 +270,7 @@ describe('pipeline: approval', () => {
       });
       const id = await parked(workflow(withWaiting()));
       await until('waiting notify', () => waitingCalls().length === 1);
-      expect(t.deps.engine.approve(id, 'alice')).toBe('ok');
+      expect(t.deps.engine.approve(id, ALICE)).toBe('ok');
       // Still sending: nothing is written yet.
       await new Promise((r) => setTimeout(r, 20));
       expect((await stat(file())).size).toBe(1000);
@@ -309,7 +326,7 @@ describe('pipeline: approval', () => {
       await new Promise((r) => setTimeout(r, 20));
       expect(row(id)).toMatchObject({ state: 'verifying', reason: 'waiting for approval' });
       expect(findApproval(t.db, id)).not.toBeNull();
-      expect(t.deps.engine.reject(id, 'alice')).toBe('ok');
+      expect(t.deps.engine.reject(id, ALICE)).toBe('ok');
       const job = await settled(id);
       expect(job).toMatchObject({ state: 'kept_original', reason: 'rejected by alice' });
       expect(findJobResult(t.db, id)?.warnings).toEqual([
@@ -346,7 +363,7 @@ describe('pipeline: approval', () => {
       expect(waitingCalls()).toHaveLength(2);
       expect(row(id).state).toBe('verifying');
 
-      expect(t.deps.engine.approve(id, 'alice')).toBe('ok');
+      expect(t.deps.engine.approve(id, ALICE)).toBe('ok');
       await settled(id);
       t.clock.advance(3_600_000);
       expect(t.deps.engine.expireApprovals()).toBe(0);
@@ -451,7 +468,7 @@ describe('pipeline: approval', () => {
 
     it('keeps waiting without sending Waiting again; Approve writes the parked result', async () => {
       const { id, app } = await parkAndRestart(workflow(withNotifies()));
-      expect(app.deps.engine.approve(id, 'alice')).toBe('ok');
+      expect(app.deps.engine.approve(id, ALICE)).toBe('ok');
       const job = await settled(id);
       expect(job).toMatchObject({ state: 'done', reason: null });
       expect((await stat(file())).size).toBe(600);
@@ -474,7 +491,7 @@ describe('pipeline: approval', () => {
 
     it('Reject discards the parked result and runs the steps behind Rejected', async () => {
       const { id, app } = await parkAndRestart(workflow(withNotifies()));
-      expect(app.deps.engine.reject(id, 'alice')).toBe('ok');
+      expect(app.deps.engine.reject(id, ALICE)).toBe('ok');
       const job = await settled(id);
       expect(job).toMatchObject({ state: 'kept_original', reason: 'rejected by alice' });
       expect((await stat(file())).size).toBe(1000);
@@ -514,7 +531,7 @@ describe('pipeline: approval', () => {
       );
       fetchMock.mockImplementation(async () => new Response('ok'));
       const { app } = await parkAndRestart(null, id);
-      expect(app.deps.engine.reject(id, 'alice')).toBe('ok');
+      expect(app.deps.engine.reject(id, ALICE)).toBe('ok');
       expect(await settled(id)).toMatchObject({ state: 'kept_original' });
       expect(findJobResult(t.db, id)?.warnings).toEqual([
         'notify https://hooks.example.com/… answered 500',

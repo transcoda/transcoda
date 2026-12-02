@@ -20,6 +20,8 @@ export interface RunRow {
   testEncode: boolean;
   force: boolean;
   createdBy: string;
+  /** Started through this API token (who-did-what); null for a session or the server itself. */
+  createdByTokenId: string | null;
   /** `library`: the library's feeder chose the workflow (its run hours apply); else `manual`. */
   source: RunSource;
   note: string | null;
@@ -27,6 +29,15 @@ export interface RunRow {
 }
 
 export type RunSource = 'manual' | 'library';
+
+/** The source a run is stored with: `library` (its run hours apply) for a real library run. */
+export function storedRunSource(
+  source: 'library' | 'manual' | 'runHours',
+  dryRun: boolean,
+): RunSource {
+  if (source === 'runHours') return 'library';
+  return source === 'library' && !dryRun ? 'library' : 'manual';
+}
 
 export type RunCounts = Record<(typeof RUN_OUTCOME_KEYS)[number], number> & {
   total: number;
@@ -51,6 +62,7 @@ interface DbRun {
   test_encode: number;
   force: number;
   created_by: string;
+  created_by_token_id: string | null;
   source: RunSource;
   note: string | null;
   created_at: string;
@@ -66,6 +78,7 @@ const toRun = (r: DbRun): RunRow => ({
   testEncode: r.test_encode !== 0,
   force: r.force !== 0,
   createdBy: r.created_by,
+  createdByTokenId: r.created_by_token_id,
   source: r.source,
   note: r.note,
   createdAt: r.created_at,
@@ -73,7 +86,8 @@ const toRun = (r: DbRun): RunRow => ({
 
 export function insertRun(
   db: Database,
-  input: Omit<RunRow, 'createdAt' | 'note' | 'source'> & {
+  input: Omit<RunRow, 'createdAt' | 'note' | 'source' | 'createdByTokenId'> & {
+    createdByTokenId?: string | null | undefined;
     note?: string | null;
     /** Default `manual`. */
     source?: RunSource;
@@ -84,7 +98,8 @@ export function insertRun(
   const source = input.source ?? 'manual';
   db.prepare(
     `INSERT INTO runs (id, library_id, workflow_id, workflow_version, requested_path, dry_run, test_encode,
-       force, created_by, source, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       force, created_by, created_by_token_id, source, note, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     input.id,
     input.libraryId,
@@ -95,11 +110,18 @@ export function insertRun(
     input.testEncode ? 1 : 0,
     input.force ? 1 : 0,
     input.createdBy,
+    input.createdByTokenId ?? null,
     source,
     input.note ?? null,
     createdAt,
   );
-  return { ...input, source, note: input.note ?? null, createdAt };
+  return {
+    ...input,
+    createdByTokenId: input.createdByTokenId ?? null,
+    source,
+    note: input.note ?? null,
+    createdAt,
+  };
 }
 
 export function findRun(db: Database, id: string): RunRow | null {

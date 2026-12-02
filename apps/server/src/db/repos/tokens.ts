@@ -38,11 +38,13 @@ const fromRaw = (r: RawToken): TokenRow => ({
   revokedAt: r.revoked_at,
 });
 
-export function toApiToken(row: TokenRow): ApiToken {
+/** The token as the API shows it; `granted` is what its owner's role grants now. */
+export function toApiToken(row: TokenRow, granted: readonly TokenScope[]): ApiToken {
   return {
     id: row.id,
     name: row.name,
     scopes: row.scopes,
+    effectiveScopes: row.scopes.filter((s) => granted.includes(s)),
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
     lastUsedAt: row.lastUsedAt,
@@ -71,6 +73,11 @@ export function findTokenByHash(db: Database, tokenHash: string): TokenRow | nul
   const r = db.prepare('SELECT * FROM api_tokens WHERE token_hash = ?').get(tokenHash) as
     | RawToken
     | undefined;
+  return r ? fromRaw(r) : null;
+}
+
+export function findTokenById(db: Database, id: string): TokenRow | null {
+  const r = db.prepare('SELECT * FROM api_tokens WHERE id = ?').get(id) as RawToken | undefined;
   return r ? fromRaw(r) : null;
 }
 

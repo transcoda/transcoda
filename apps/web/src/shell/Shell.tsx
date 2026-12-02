@@ -138,7 +138,7 @@ export function Shell({
   children: ReactNode;
   rail?: boolean;
 }) {
-  const { user, logout, appearance } = useAuth();
+  const { user, logout, appearance, can } = useAuth();
   const serverName = appearance.serverName;
   const [error, setError] = useState<string | null>(null);
   // The TMDB terms ask for a notice wherever its data is used: shown while the plugin is installed.
@@ -206,20 +206,25 @@ export function Shell({
       <NavLink href="/libraries" icon="libraries" rail={rail}>
         Libraries
       </NavLink>
-      <NavLink href="/recycle" icon="trash" rail={rail}>
-        Recycle folder
-      </NavLink>
+      {/* What the role can't use is not in the nav (the server refuses it either way). */}
+      {can('recycle:manage') ? (
+        <NavLink href="/recycle" icon="trash" rail={rail}>
+          Recycle folder
+        </NavLink>
+      ) : null}
       {/* With updates waiting, the link lands on the Updates tab. */}
-      <NavLink
-        href={updates > 0 ? '/plugins?show=updates' : '/plugins'}
-        icon="plugins"
-        rail={rail}
-        section="/plugins"
-        count={updates}
-        countLabel={updates === 1 ? 'update available' : 'updates available'}
-      >
-        Plugins
-      </NavLink>
+      {can('plugins:manage') ? (
+        <NavLink
+          href={updates > 0 ? '/plugins?show=updates' : '/plugins'}
+          icon="plugins"
+          rail={rail}
+          section="/plugins"
+          count={updates}
+          countLabel={updates === 1 ? 'update available' : 'updates available'}
+        >
+          Plugins
+        </NavLink>
+      ) : null}
       <hr className="nav-sep" />
       <NavLink
         href={appUpdate ? '/settings/about' : '/settings'}

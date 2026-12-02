@@ -1,9 +1,10 @@
-import { InvalidTokenExpiryError } from '../../auth/tokens.ts';
+import { InvalidTokenExpiryError, TokenScopeNotAllowedError } from '../../auth/tokens.ts';
 import { findTokenName } from '../../db/repos/tokens.ts';
 import { recordAudit } from '../audit.ts';
 import { os, requireSession } from '../middleware.ts';
 
-// Token management is session-only: an API token can never create, list or revoke tokens.
+// Token management is session-only: an API token can never create, list or revoke tokens. Every
+// signed-in person manages their own; a token's scopes never go beyond the person's role.
 export const create = os.tokens.create.use(requireSession).handler(({ context, input, errors }) => {
   try {
     const created = context.deps.tokens.create(context.auth.user.id, input);
@@ -14,6 +15,7 @@ export const create = os.tokens.create.use(requireSession).handler(({ context, i
     return created;
   } catch (e) {
     if (e instanceof InvalidTokenExpiryError) throw errors.INVALID_EXPIRY({ message: e.message });
+    if (e instanceof TokenScopeNotAllowedError) throw errors.FORBIDDEN({ message: e.message });
     throw e;
   }
 });

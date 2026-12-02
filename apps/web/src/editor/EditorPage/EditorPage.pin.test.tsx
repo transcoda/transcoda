@@ -154,8 +154,20 @@ describe("EditorPage with a past job's file pinned (?job=)", () => {
   it('the versions panel and a past version keep the pin', async () => {
     mocks.versions.mockResolvedValue({
       versions: [
-        { version: 3, note: null, createdBy: 'u1', createdAt: minutesAgo(2) },
-        { version: 2, note: null, createdBy: 'u1', createdAt: minutesAgo(20) },
+        {
+          version: 3,
+          note: null,
+          createdBy: 'u1',
+          by: { userId: 'u1', username: null, token: null },
+          createdAt: minutesAgo(2),
+        },
+        {
+          version: 2,
+          note: null,
+          createdBy: 'u1',
+          by: { userId: 'u1', username: null, token: null },
+          createdAt: minutesAgo(20),
+        },
       ],
     });
     await loadedEditor('/workflows/wf1?job=j0');

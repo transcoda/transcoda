@@ -10,6 +10,7 @@ import { asSession, login, send } from '../../app/testing/http.ts';
 import { findApproval } from '../../db/repos/jobs/jobs.ts';
 import { edge, mainGraph, node } from '../../workflows/testing.ts';
 import {
+  ALICE,
   file,
   line,
   listAll,
@@ -74,7 +75,7 @@ describe('pipeline: room for results waiting for approval', () => {
     expect(row(second).approvalRoomBytes).toBe(1000);
 
     // The first result is approved: its room goes to the held job, which runs on its own.
-    expect(t.deps.engine.approve(first, 'alice')).toBe('ok');
+    expect(t.deps.engine.approve(first, ALICE)).toBe('ok');
     expect((await settled(first)).state).toBe('done');
     await until('spawn b', () => spawner.calls.length >= 3);
     expect(row(second).approvalRoomBytes).toBeNull();
@@ -104,7 +105,7 @@ describe('pipeline: room for results waiting for approval', () => {
     expect((await listAll(transcodeDir)).some((p) => p.includes(second))).toBe(false);
     expect((await stat(small)).size).toBe(500);
 
-    expect(t.deps.engine.reject(first, 'alice')).toBe('ok');
+    expect(t.deps.engine.reject(first, ALICE)).toBe('ok');
     expect((await settled(first)).state).toBe('kept_original');
     await until('spawn b again', () => spawner.calls.length >= 3);
     await spawner.complete({ bytes: 1000 });
@@ -174,7 +175,7 @@ describe('pipeline: room for results waiting for approval', () => {
     expect(spawner.calls).toHaveLength(1);
 
     // Approved: 1500 free covers the big one (1000) and then the small one (500).
-    expect(t.deps.engine.approve(first, 'alice')).toBe('ok');
+    expect(t.deps.engine.approve(first, ALICE)).toBe('ok');
     await until('both let go', () => row(big).approvalRoomBytes === null);
     expect(row(small).approvalRoomBytes).toBeNull();
     // One encode lane, either may go first; each result is its source's size and both fit.

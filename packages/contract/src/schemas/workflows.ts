@@ -7,6 +7,7 @@ import {
 } from '@transcoda/shared';
 import { z } from 'zod';
 import { LibraryRefSchema } from './libraries.ts';
+import { ActorSchema } from './user.ts';
 
 export const WorkflowRefSchema = z.object({ id: z.string(), name: z.string() });
 export const WorkflowActiveSchema = z
@@ -141,7 +142,10 @@ export const WorkflowRenameInputSchema = z.object({
 export const WorkflowVersionInfoSchema = z.object({
   version: z.number().int(),
   note: z.string().nullable(),
+  /** User id, or `system:upgrade` for a version the server's node upgrader wrote. */
   createdBy: z.string(),
+  /** Who saved it, and through which API token (null for a session). */
+  by: ActorSchema,
   createdAt: z.iso.datetime(),
 });
 export const WorkflowVersionsOutputSchema = z.object({

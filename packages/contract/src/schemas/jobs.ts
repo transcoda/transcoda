@@ -10,6 +10,7 @@ import {
 } from '@transcoda/shared';
 import { z } from 'zod';
 import { PathStringSchema, SeasonParamSchema } from './libraries.ts';
+import { ActorSchema } from './user.ts';
 
 /**
  * Where a verify stands. `checks`: the output probe, each stream end and each spot decode, `done`
@@ -288,6 +289,17 @@ export const JobDetailSchema = JobSchema.extend({
       restoredAt: z.iso.datetime(),
       restoredBy: z.string(),
       outputPath: z.string().nullable(),
+    })
+    .nullable(),
+  /**
+   * Who answered the job's Approval step and when, with the API token the answer came through
+   * (null for a session); null when nobody answered (yet, or it expired). The trace says it too.
+   */
+  approvalAnswer: z
+    .object({
+      answer: z.enum(['approved', 'rejected']),
+      at: z.iso.datetime(),
+      by: ActorSchema,
     })
     .nullable(),
 });

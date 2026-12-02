@@ -46,6 +46,7 @@ const detail: JobDetail = {
   testOutputNote: null,
   recycled: null,
   restore: null,
+  approvalAnswer: null,
   media: {
     kind: 'unknown',
     title: 'a',

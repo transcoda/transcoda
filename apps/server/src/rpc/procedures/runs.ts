@@ -1,19 +1,21 @@
-import { os, requireHumanSessionWith, requireScope } from '../middleware.ts';
+import { os, requireHumanPermission, requirePermission } from '../middleware.ts';
 
 export const list = os.runs.list
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context, input }) => ({ runs: context.deps.engine.queue.listRuns(input.limit) }));
 
-export const get = os.runs.get.use(requireScope('read')).handler(({ context, input, errors }) => {
-  const run = context.deps.engine.queue.runSummary(input.id);
-  if (!run) throw errors.NOT_FOUND();
-  return run;
-});
+export const get = os.runs.get
+  .use(requirePermission('read'))
+  .handler(({ context, input, errors }) => {
+    const run = context.deps.engine.queue.runSummary(input.id);
+    if (!run) throw errors.NOT_FOUND();
+    return run;
+  });
 
 // Session-only ("Process again" on the run page): any API token is refused and no MCP tool wraps
 // it; a token queues a file with force through jobs.queue instead.
 export const processAgain = os.runs.processAgain
-  .use(requireHumanSessionWith('Process again is a UI action'))
+  .use(requireHumanPermission('jobs:create', 'Process again is a UI action'))
   .handler(async ({ context, input, errors }) => {
     const { queue } = context.deps.engine;
     const result = await queue.processAgain(input.id, {

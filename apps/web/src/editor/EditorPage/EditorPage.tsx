@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { useLocation, useParams, useSearch } from 'wouter';
 import { api, safe } from '../../api/client.ts';
 import { describeError } from '../../api/errors.ts';
+import { useCan } from '../../auth/use-auth.ts';
 import { Icon } from '../../components/Icon.tsx';
 import { Loading } from '../../components/Loading.tsx';
 import { useToast } from '../../components/Toast.tsx';
@@ -157,7 +158,9 @@ function Editor({
       ),
     [versionList.load],
   );
-  const editable = ready && !state.readOnly && catalog !== null && !narrow;
+  // A role without `workflows:write` sees the workflow read-only.
+  const mayWrite = useCan()('workflows:write');
+  const editable = ready && !state.readOnly && catalog !== null && !narrow && mayWrite;
 
   // `?focus=palette` ("Add a trigger" on the empty list): once the palette is drawn, focus its
   // search and bring the Trigger section into view.

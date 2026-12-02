@@ -235,7 +235,7 @@ const actions: Action[] = [
   {
     name: 'deleting the sub-workflow the active version pins is refused',
     perform: () => {
-      const r = world.workflows.delete(subId);
+      const r = world.workflows.delete(subId, { mayDeactivate: true });
       expect(r).toMatchObject({ kind: 'in-use', usedBy: [{ id: flowId }] });
     },
   },
@@ -324,7 +324,10 @@ describe('a save never changes what runs', () => {
   it('deleting the active workflow soft-deletes it: nothing runs, no other version is used', async () => {
     expect(world.workflows.activate(flowId, 1, USER).kind).toBe('ok');
     save(v1Graph());
-    expect(world.workflows.delete(flowId)).toEqual({ kind: 'ok' });
+    // Deleting it stops it like deactivating: refused unless the caller may deactivate.
+    expect(world.workflows.delete(flowId, { mayDeactivate: false })).toEqual({ kind: 'active' });
+    expect(world.workflows.list().some((w) => w.id === flowId)).toBe(true);
+    expect(world.workflows.delete(flowId, { mayDeactivate: true })).toEqual({ kind: 'ok' });
     expect(world.workflows.list().some((w) => w.id === flowId)).toBe(false);
     expect((await queueReal()).kind).toBe('workflow-missing');
     expect(
@@ -444,7 +447,7 @@ describe('a Library input binds the active workflow to its library', () => {
     const a = workflow('Downsize', fromLibrary(shows));
     const b = workflow('Other', fromLibrary(shows));
     expect(world.workflows.activate(a, 1, USER).kind).toBe('ok');
-    expect(world.workflows.delete(a)).toEqual({ kind: 'ok' });
+    expect(world.workflows.delete(a, { mayDeactivate: true })).toEqual({ kind: 'ok' });
     expect(findWorkflow(db, a, { includeDeleted: true })?.activeLibraryId).toBe(shows);
     expect(world.workflows.activate(b, 1, USER).kind).toBe('ok');
     expect(findFeeder(db, shows)?.workflowId).toBe(b);

@@ -45,6 +45,7 @@ import {
   type RunFile,
   type RunRow,
   runCounts,
+  storedRunSource,
 } from '../../db/repos/runs.ts';
 import { findFeeder, findWorkflow } from '../../db/repos/workflows.ts';
 import { errorCode, type FsOps, nodeFsOps } from '../../platform/fs-ops.ts';
@@ -87,6 +88,8 @@ export interface QueueInput {
   realOnly?: boolean;
   priority: number;
   createdBy: string;
+  /** The API token the request came through (who-did-what); absent or null for a session. */
+  createdByTokenId?: string | null | undefined;
 }
 
 export type QueueResult =
@@ -113,6 +116,7 @@ export interface QueueFilesInput {
   /** 'now': a manual run, starts at once. 'runHours': held to the library's run hours (dry runs too). */
   start: 'now' | 'runHours';
   createdBy: string;
+  createdByTokenId?: string | null | undefined;
 }
 
 /** What `queueFiles` would do with the same files, without force. */
@@ -222,15 +226,6 @@ const DENIED = new Set(['EACCES', 'EPERM']);
 const MISSING = new Set(['ENOENT', 'ENOTDIR']);
 
 type Statement = ReturnType<Database['prepare']>;
-
-/** The source a run is stored with (see `writeRun`'s `source`). */
-function storedSource(
-  source: 'library' | 'manual' | 'runHours',
-  dryRun: boolean,
-): 'library' | 'manual' {
-  if (source === 'runHours') return 'library';
-  return source === 'library' && !dryRun ? 'library' : 'manual';
-}
 
 const RECYCLE_FOLDER_OUTSIDE = 'the recycle folder must be a folder inside the library root';
 
@@ -412,6 +407,7 @@ export class QueueService {
         force: input.force,
         priority: input.priority,
         createdBy: input.createdBy,
+        createdByTokenId: input.createdByTokenId,
       },
       newOnly: false,
     });
@@ -572,7 +568,8 @@ export class QueueService {
           note: workflow.note,
           force: input.force,
           createdBy: input.createdBy,
-          source: storedSource(args.source, workflow.dryRun),
+          createdByTokenId: input.createdByTokenId,
+          source: storedRunSource(args.source, workflow.dryRun),
         },
         now,
       );

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ThemeSchema } from './settings.ts';
-import { UserSchema } from './user.ts';
+import { PermissionSchema, UserSchema } from './user.ts';
 
 export const CredentialsSchema = z.object({
   username: z
@@ -20,6 +20,11 @@ export type Appearance = z.infer<typeof AppearanceSchema>;
 export const MeOutputSchema = z.object({
   setupRequired: z.boolean(),
   user: UserSchema.nullable(),
+  /**
+   * What this session may do: its role's permissions (`ROLES` in `@transcoda/shared`). Empty for
+   * an anonymous caller. The web hides what is not here; the server checks every call anyway.
+   */
+  permissions: z.array(PermissionSchema),
   csrfToken: z.string().nullable(),
   /** serverName is null for an anonymous caller. */
   appearance: AppearanceSchema,

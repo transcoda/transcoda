@@ -8,11 +8,23 @@ export const SYSTEM_UPGRADE = 'system:upgrade';
 const SYSTEM_MIGRATION = 'system:migration';
 
 type Me = { id: string; username: string } | null;
+type Actor = WorkflowVersionInfo['by'];
 
 /** Who saved a version: "you", "automatic update" for the upgrader, else "another user" (never the raw id). */
 export function versionAuthor(createdBy: string, me: Me): string {
   if (createdBy === SYSTEM_UPGRADE) return 'automatic update';
   return me !== null && createdBy === me.id ? 'you' : 'another user';
+}
+
+/**
+ * Who saved a version, from its `by` actor: "you", the user's name ("another user" when it is
+ * gone), "automatic update" for the upgrader, and " via token 'ci'" when it went through an API
+ * token (the token's id when the token is gone). Never a raw user id.
+ */
+export function actorText(by: Actor, me: Me): string {
+  if (by.userId === SYSTEM_UPGRADE) return 'automatic update';
+  const who = me !== null && by.userId === me.id ? 'you' : (by.username ?? 'another user');
+  return by.token === null ? who : `${who} via token '${by.token.name ?? by.token.id}'`;
 }
 
 /** Who activated a version: as `versionAuthor`, and "the upgrade" for the migration. */
@@ -32,20 +44,18 @@ export function activateLabel(active: WorkflowSummary['active'], version: number
 
 /**
  * One version as the versions panel and the activate dialog both show it: "v2 · saved by you
- * 2 min ago", "v8 · Layout only · saved by another user 3 h ago", "v6 · Updated … · automatic
- * update on 12 Oct 2026". Never a raw user id.
+ * 2 min ago", "v8 · Layout only · saved by ada via token 'ci' 3 h ago", "v6 · Updated … ·
+ * automatic update on 12 Oct 2026". Never a raw user id.
  */
 export function versionLine(
-  v: Pick<WorkflowVersionInfo, 'version' | 'note' | 'createdBy' | 'createdAt'>,
+  v: Pick<WorkflowVersionInfo, 'version' | 'note' | 'createdBy' | 'by' | 'createdAt'>,
   me: Me,
   now: Date = new Date(),
 ): string {
   const by =
-    v.createdBy === SYSTEM_UPGRADE
+    v.createdBy === SYSTEM_UPGRADE || v.by.userId === SYSTEM_UPGRADE
       ? 'automatic update'
-      : me !== null && v.createdBy === me.id
-        ? 'saved by you'
-        : 'saved by another user';
+      : `saved by ${actorText(v.by, me)}`;
   const ago = fmtAgo(v.createdAt, now);
   const when = ago === 'just now' || ago.endsWith(' ago') ? ago : `on ${ago}`;
   return `v${v.version} · ${v.note ? `${v.note} · ` : ''}${by} ${when}`;

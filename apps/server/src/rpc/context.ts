@@ -1,6 +1,6 @@
 import type { BlockList } from 'node:net';
 import type { Capabilities, User } from '@transcoda/contract';
-import type { TokenScope } from '@transcoda/shared';
+import type { Permission, TokenScope } from '@transcoda/shared';
 import type { Database } from 'better-sqlite3';
 import type { AuditService } from '../auth/audit.ts';
 import type { LoginRateLimiter } from '../auth/rate-limit.ts';
@@ -20,10 +20,22 @@ import type { AppUpdateChecker } from '../system/app-update.ts';
 import type { HealthService } from '../system/health.ts';
 import type { WorkflowService } from '../workflows/service.ts';
 
+/**
+ * The caller. `permissions` is what it may do: a session's role's permissions, or a token's
+ * effective scopes (its scopes that the owner's role grants now; `scopes` is the same list).
+ */
 export type AuthContext =
   | { kind: 'none' }
-  | { kind: 'session'; user: User; sessionIdHash: string }
-  | { kind: 'token'; user: User; tokenId: string; scopes: TokenScope[] };
+  | { kind: 'session'; user: User; sessionIdHash: string; permissions: readonly Permission[] }
+  | {
+      kind: 'token';
+      user: User;
+      tokenId: string;
+      /** The token's name, for records that say "via token '<name>'". */
+      tokenName: string;
+      scopes: TokenScope[];
+      permissions: readonly Permission[];
+    };
 
 // Single definition; later tasks add fields (capabilities). Built by `createAppDeps` (app/deps.ts).
 export interface AppDeps {
@@ -81,4 +93,9 @@ export interface ServerContext {
   deps: AppDeps;
   /** Set when the call comes from an MCP tool (`mcp/handler.ts`); the audit log says "via MCP". */
   via?: 'mcp';
+}
+
+/** The API token a call came through, for a record's who-did-what; null for a session. */
+export function tokenIdOf(auth: AuthContext): string | null {
+  return auth.kind === 'token' ? auth.tokenId : null;
 }

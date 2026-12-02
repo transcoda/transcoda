@@ -85,6 +85,7 @@ function settledRun(): RunDetail {
       force: false,
       note: null,
       createdBy: 'u1',
+      createdByTokenId: null,
       createdAt: '2026-10-16T18:00:00.000Z',
     },
     workflowName: 'TV cleanup',

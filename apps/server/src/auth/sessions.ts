@@ -59,6 +59,16 @@ export class SessionService {
     return { userId: row.userId, idHash };
   }
 
+  /**
+   * The owner of a session that is still live, by its hash, or null. Unlike `verify` it never slides
+   * the expiry: an open event stream checks its session with it (rpc/recheck.ts).
+   */
+  ownerOf(idHash: string): string | null {
+    const row = findSession(this.db, idHash);
+    if (!row || row.expiresAt <= this.now().toISOString()) return null;
+    return row.userId;
+  }
+
   revoke(id: string): void {
     deleteSession(this.db, hashSessionId(id));
   }

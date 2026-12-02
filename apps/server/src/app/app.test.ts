@@ -15,7 +15,8 @@ import { createTestApp } from './testing/app.ts';
 
 function makeApp(overrides: Partial<Config> = {}, opts: { withUser?: boolean } = {}) {
   const { app, db, clock } = createTestApp({ config: overrides });
-  if (opts.withUser) createUser(db, { username: 'admin', passwordHash: 'x' }, clock.now());
+  if (opts.withUser)
+    createUser(db, { username: 'admin', passwordHash: 'x', role: 'admin' }, clock.now());
   return app;
 }
 
@@ -116,7 +117,7 @@ describe('app', () => {
 
     it('stays public but behind the host check', async () => {
       const t = deepApp();
-      createUser(t.db, { username: 'admin', passwordHash: 'x' }, t.clock.now());
+      createUser(t.db, { username: 'admin', passwordHash: 'x', role: 'admin' }, t.clock.now());
       const ok = await t.app.request('/api/v1/system/health?deep=1', {
         headers: { host: 'localhost:8080' },
       });
@@ -396,7 +397,7 @@ describe('app', () => {
         config: { trustedProxies: ['10.0.0.0/8'] },
         remoteAddr: '10.0.0.2',
       });
-      createUser(t.db, { username: 'admin', passwordHash: 'x' }, t.clock.now());
+      createUser(t.db, { username: 'admin', passwordHash: 'x', role: 'admin' }, t.clock.now());
       const req = (xfh: string) =>
         t.app.request('/api/v1/system/health', {
           headers: { host: 'localhost:8080', 'x-forwarded-host': xfh },
@@ -424,7 +425,7 @@ describe('app', () => {
 
   it('treats a corrupt allowed_hosts setting as empty', () => {
     const db = createTestDb();
-    createUser(db, { username: 'admin', passwordHash: 'x' }, new Date());
+    createUser(db, { username: 'admin', passwordHash: 'x', role: 'admin' }, new Date());
     db.prepare(
       "INSERT INTO settings (key, value, updated_at) VALUES ('allowed_hosts', '{bad', 'x')",
     ).run();

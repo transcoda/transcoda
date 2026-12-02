@@ -1,5 +1,6 @@
 import { ORPCError } from '@orpc/client';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { permissionsOf } from '@transcoda/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hostGuardInterceptor } from './api/host-guard.ts';
 
@@ -139,7 +140,8 @@ describe('App', () => {
 
     mocks.me.mockResolvedValue({
       setupRequired: false,
-      user: { id: 'u1', username: 'admin' },
+      user: { id: 'u1', username: 'admin', role: 'admin' },
+      permissions: permissionsOf('admin'),
       csrfToken: 't',
       appearance,
     });
@@ -162,7 +164,8 @@ describe('App', () => {
   ])('signed in, %s shows the %s inside the shell', async (path, text, rail) => {
     mocks.me.mockResolvedValue({
       setupRequired: false,
-      user: { id: 'u1', username: 'admin' },
+      user: { id: 'u1', username: 'admin', role: 'admin' },
+      permissions: permissionsOf('admin'),
       csrfToken: 't',
       appearance,
     });
@@ -180,7 +183,8 @@ describe('App', () => {
   it('keeps one shell while navigating (the job counts are not fetched per page)', async () => {
     mocks.me.mockResolvedValue({
       setupRequired: false,
-      user: { id: 'u1', username: 'admin' },
+      user: { id: 'u1', username: 'admin', role: 'admin' },
+      permissions: permissionsOf('admin'),
       csrfToken: 't',
       appearance,
     });
@@ -205,7 +209,8 @@ describe('App', () => {
   it('another file remounts the library file page instead of keeping the last file on screen', async () => {
     mocks.me.mockResolvedValue({
       setupRequired: false,
-      user: { id: 'u1', username: 'admin' },
+      user: { id: 'u1', username: 'admin', role: 'admin' },
+      permissions: permissionsOf('admin'),
       csrfToken: 't',
       appearance,
     });
@@ -224,7 +229,8 @@ describe('App', () => {
   describe('settings routes', () => {
     const signedIn = {
       setupRequired: false,
-      user: { id: 'u1', username: 'admin' },
+      user: { id: 'u1', username: 'admin', role: 'admin' },
+      permissions: permissionsOf('admin'),
       csrfToken: 't',
       appearance: { theme: 'system', serverName: null },
     };
@@ -307,7 +313,8 @@ describe('App', () => {
     it('names the browser tab after the server once signed in', async () => {
       mocks.me.mockResolvedValue({
         setupRequired: false,
-        user: { id: 'u1', username: 'admin' },
+        user: { id: 'u1', username: 'admin', role: 'admin' },
+        permissions: permissionsOf('admin'),
         csrfToken: 't',
         appearance: { theme: 'system', serverName: 'Basement' },
       });

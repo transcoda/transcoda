@@ -21,7 +21,7 @@ describe('auth router', () => {
   });
 
   it('wraps the user as { user }', () => {
-    const user = { id: 'u1', username: 'admin', createdAt: '2026-01-01T00:00:00Z' };
+    const user = { id: 'u1', username: 'admin', role: 'admin', createdAt: '2026-01-01T00:00:00Z' };
     expect(AuthUserOutputSchema.safeParse({ user }).success).toBe(true);
     expect(AuthUserOutputSchema.safeParse(user).success).toBe(false);
     for (const proc of [contract.auth.setup, contract.auth.login]) {
@@ -32,7 +32,7 @@ describe('auth router', () => {
   });
 
   it('auth.me carries the appearance', () => {
-    const base = { setupRequired: false, user: null, csrfToken: null };
+    const base = { setupRequired: false, user: null, permissions: [], csrfToken: null };
     expect(MeOutputSchema.safeParse(base).success).toBe(false);
     expect(
       MeOutputSchema.safeParse({ ...base, appearance: { theme: 'system', serverName: null } })
@@ -42,6 +42,17 @@ describe('auth router', () => {
       MeOutputSchema.safeParse({ ...base, appearance: { theme: 'blue', serverName: null } })
         .success,
     ).toBe(false);
+  });
+
+  it('a user carries a known role, and auth.me known permissions', () => {
+    const user = { id: 'u1', username: 'ada', role: 'viewer', createdAt: '2026-01-01T00:00:00Z' };
+    const appearance = { theme: 'system', serverName: null };
+    const me = { setupRequired: false, user, permissions: ['read'], csrfToken: 'c', appearance };
+    expect(MeOutputSchema.safeParse(me).success).toBe(true);
+    expect(MeOutputSchema.safeParse({ ...me, user: { ...user, role: 'owner' } }).success).toBe(
+      false,
+    );
+    expect(MeOutputSchema.safeParse({ ...me, permissions: ['everything'] }).success).toBe(false);
   });
 
   it('a new password follows the setup rule', () => {

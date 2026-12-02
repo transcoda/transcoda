@@ -55,7 +55,7 @@ This is a warning, not a guarantee: an agent can still be misled. Give a token o
 
 ## Create a token
 
-Open the UI, go to **Settings → API tokens** (`/settings/api-tokens`) and create a token. The token is shown once; copy it then. Scopes unlock tools as follows:
+Open the UI, go to **Settings → API tokens** (`/settings/api-tokens`) and create a token. The token is shown once; copy it then. A token can only hold scopes your [role](users.md) has, and it loses any your role no longer has. Scopes unlock tools as follows:
 
 | Use | Scopes | Unlocks |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ Open the UI, go to **Settings → API tokens** (`/settings/api-tokens`) and crea
 | Approve | `read`, `jobs:approve` | listing the results waiting for approval, and approving or rejecting them |
 | Audit | `audit:read` | reading the audit log |
 
-Scopes are exact and do not imply each other: a token that writes workflows also needs `read` to list or open them. `jobs:create` is accepted for `dry_run` but gives nothing more over MCP; outside MCP it is the scope a plugin trigger (`POST` or `PUT /api/triggers/<plugin>/<trigger>`, such as the [Sonarr and Radarr import triggers](plugins.md#sonarr)) needs, sent as the Basic auth password, in the trigger's own header or as a Bearer token. Triggers have no secret of their own. `jobs:approve` is a scope of its own, not part of `jobs:manage`: approving lets a result replace the original, so a token that manages jobs cannot answer the approvals of the files it queues unless you give it `jobs:approve` too. Outside MCP it unlocks `POST /api/v1/jobs/{id}/approve` and `/reject`. `audit:read` is a scope of its own too: `read` does not show who did what. Outside MCP it unlocks `GET /api/v1/audit`. `metrics` is for [Prometheus and Home Assistant](metrics.md) and unlocks no tool. A tool the token's scopes do not allow is absent from the tool list. Revoke a token on the same page.
+Scopes are exact and do not imply each other: a token that writes workflows also needs `read` to list or open them. `jobs:create` is accepted for `dry_run` but gives nothing more over MCP; outside MCP it is the scope a plugin trigger (`POST` or `PUT /api/triggers/<plugin>/<trigger>`, such as the [Sonarr and Radarr import triggers](plugins.md#sonarr)) needs, sent as the Basic auth password, in the trigger's own header or as a Bearer token. Triggers have no secret of their own. `jobs:approve` is a scope of its own, not part of `jobs:manage`: approving lets a result replace the original, so a token that manages jobs cannot answer the approvals of the files it queues unless you give it `jobs:approve` too. Outside MCP it unlocks `POST /api/v1/jobs/{id}/approve` and `/reject`. `audit:read` is a scope of its own too: `read` does not show who did what. Outside MCP it unlocks `GET /api/v1/audit`. `metrics` is for [Prometheus and Home Assistant](metrics.md) and unlocks no tool, and so is `libraries:write` (adding, changing and removing libraries over the REST API). A tool the token's scopes do not allow is absent from the tool list. Revoke a token on the same page.
 
 ## Claude Code
 
@@ -132,7 +132,7 @@ The same rules as for the API apply: set `TRANSCODA_TRUSTED_PROXIES` for your pr
 | `save_workflow` | `workflows:write` | Save a new version from `baseVersion`; a stale base is refused. A save never changes what runs; activating is human-only in the UI. |
 | `duplicate_workflow` | `workflows:write` | Copy a workflow under a new name. Webhook URLs are dropped and the affected node ids reported. |
 | `rename_workflow` | `workflows:write` | Rename a workflow. |
-| `delete_workflow` | `workflows:write` | Delete a workflow; a sub-workflow that other workflows use is refused (`IN_USE`). |
+| `delete_workflow` | `workflows:write` | Delete a workflow; a sub-workflow that other workflows use is refused (`IN_USE`), and so is an active workflow (`FORBIDDEN`: deactivating is an admin's, in the UI). |
 | `list_plugins` | `read` | The installed plugins with version, state (and why one does not run, quoted in the text), node types, any update on offer and whether it is an unsigned development plugin. Never settings, and no tool turns plugin developer mode on. |
 | `list_libraries` | `read` | Libraries with id, name, root path, recycle folder and `feeds`: the active workflow that takes files from the library through its Library input (`workflowId`, `name`, `version`), or null. |
 | `browse_library` | `read` | Folders and files under a library path; every returned path can be given to `dry_run`. |

@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { Redirect } from 'wouter';
+import { useCan } from '../auth/use-auth.ts';
 import { Icon } from '../components/Icon.tsx';
 import { NotFound } from '../components/NotFound.tsx';
 import { GuardedLink } from '../lib/navigation.tsx';
@@ -48,7 +49,7 @@ function SectionBody({
 /**
  * Settings: a sub-nav beside the current section (640 px and wider). On a phone `/settings` is the
  * list of sections and each section has a way back to it. `/settings` on a wider window opens the
- * first section; an unknown section goes back to `/settings`. A sub-page
+ * first section the role may use; an unknown section goes back to `/settings`. A sub-page
  * (`/settings/about/licenses`) replaces its section's body and keeps the section current; an
  * unknown one goes back to the section.
  */
@@ -60,8 +61,11 @@ export function SettingsPage({
   sub?: string | undefined;
 }) {
   const phone = usePhone();
-  const current = SETTINGS_SECTIONS.find((s) => s.id === section);
-  const first = SETTINGS_SECTIONS[0];
+  const can = useCan();
+  // A section the role can't use is not listed, and its URL is not found.
+  const sections = SETTINGS_SECTIONS.filter((s) => !s.permission || can(s.permission));
+  const current = sections.find((s) => s.id === section);
+  const first = sections[0];
   const subPage = current?.subs?.find((p) => p.id === sub);
   usePageTitle(current ? current.title : 'Settings');
 
@@ -81,7 +85,7 @@ export function SettingsPage({
           <h1>Settings</h1>
         </div>
         <ul className="settings-list" aria-label="Settings">
-          {SETTINGS_SECTIONS.map((s) => (
+          {sections.map((s) => (
             <li key={s.id} className="settings-list-item">
               <GuardedLink href={hrefOf(s)} className="settings-list-link">
                 <Icon name={s.icon} />
@@ -122,7 +126,7 @@ export function SettingsPage({
       </div>
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings">
-          {SETTINGS_SECTIONS.map((s) => {
+          {sections.map((s) => {
             const here = s.id === current.id;
             return (
               <GuardedLink
