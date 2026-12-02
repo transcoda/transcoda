@@ -106,6 +106,33 @@ describe('FetchProxy', () => {
     expect(bad).toMatchObject({ ok: false, error: { kind: 'failed' } });
   });
 
+  it('hands a non-2xx answer that is not JSON to the plugin as text with its status', async () => {
+    setHandler((_req, res) => {
+      res.statusCode = 401;
+      res.setHeader('Content-Type', 'text/plain');
+      res.end('Access token is invalid or expired.');
+    });
+    expect(await proxy().fetch(input(`${origin}/x`))).toEqual({
+      ok: true,
+      response: {
+        status: 401,
+        headers: { 'content-type': 'text/plain', 'content-length': '35' },
+        body: 'Access token is invalid or expired.',
+      },
+    });
+  });
+
+  it('still fails a 2xx answer that is not JSON when JSON was asked for', async () => {
+    setHandler((_req, res) => {
+      res.statusCode = 201;
+      res.end('<html>not json</html>');
+    });
+    expect(await proxy().fetch(input(`${origin}/x`))).toEqual({
+      ok: false,
+      error: { kind: 'failed', message: 'response is not valid JSON' },
+    });
+  });
+
   it('returns non-2xx responses as ok results', async () => {
     setHandler((_req, res) => {
       res.statusCode = 404;
