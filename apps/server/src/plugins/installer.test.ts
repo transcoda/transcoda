@@ -21,6 +21,10 @@ import { signText } from './testing/sign.ts';
 
 const SDK = '1.0.0-rc.1';
 const BUNDLE = Buffer.from('export default {};\n');
+/** A declarative document (the worked example): what the host reads as data. */
+const DOCUMENT = readFileSync(
+  new URL('../../../../examples/plugins/larchlight.plugin.json', import.meta.url),
+);
 const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 
 function manifest(over: Record<string, unknown> = {}): string {
@@ -48,6 +52,7 @@ describe('Installer', () => {
   beforeAll(async () => {
     server = createServer((req, res) => {
       if (req.url === '/b.js') res.end(BUNDLE);
+      else if (req.url === '/doc.js') res.end(DOCUMENT);
       else if (req.url === '/chunked.js') {
         res.write(Buffer.alloc(8));
         res.write(Buffer.alloc(8));
@@ -206,6 +211,50 @@ describe('Installer', () => {
       reason: 'manifest',
     });
     expect(readdirSync(pluginsDir)).toEqual([]);
+  });
+
+  it('a declarative claim must match the catalog entry; an entry that does not say drops it', async () => {
+    const i = installer();
+    manifestBody = manifest({ declarative: true });
+    expect(await i.fetchManifest(req({ declarative: true }), SDK)).toMatchObject({
+      ok: true,
+      manifest: { declarative: true },
+    });
+    expect(await i.fetchManifest(req({ declarative: false }), SDK)).toEqual({
+      ok: false,
+      reason: 'manifest',
+      message: 'the manifest says the plugin is declarative, but the catalog entry does not',
+    });
+    // An older catalog: the claim is not confirmed, so it is not kept and nothing shows it.
+    const unconfirmed = await i.fetchManifest(req(), SDK);
+    expect(unconfirmed.ok && unconfirmed.manifest).not.toHaveProperty('declarative');
+    manifestBody = manifest();
+    expect(await i.fetchManifest(req({ declarative: true }), SDK)).toEqual({
+      ok: false,
+      reason: 'manifest',
+      message: 'the catalog entry says the plugin is declarative, but its manifest does not',
+    });
+    expect(await i.fetchManifest(req({ declarative: false }), SDK)).toMatchObject({ ok: true });
+    expect(() => readdirSync(pluginsDir)).toThrow();
+  });
+
+  it('a declarative claim installs only a document: JavaScript that claims it is refused', async () => {
+    const i = installer();
+    manifestBody = manifest({ declarative: true });
+    const doc = { url: `${base}/doc.js`, sha256: sha(DOCUMENT), size: DOCUMENT.length };
+    const ok = await i.download(req({ ...doc, declarative: true }), SDK);
+    expect(ok).toMatchObject({ ok: true, manifest: { declarative: true } });
+    await i.remove('example', '1.0.0');
+    // The catalog and the manifest agree, but the bytes are code.
+    expect(await i.download(req({ declarative: true }), SDK)).toEqual({
+      ok: false,
+      reason: 'manifest',
+      message: 'the manifest says the plugin is declarative, but its bundle is JavaScript',
+    });
+    expect(readdirSync(pluginsDir)).toEqual([]);
+    // Without the claim, code installs as code.
+    manifestBody = manifest();
+    expect(await i.download(req({ declarative: false }), SDK)).toMatchObject({ ok: true });
   });
 
   it('fetchManifest stops when its signal aborts: the request is cancelled, not left running', async () => {

@@ -30,6 +30,7 @@ import {
   type PathMapping,
   PathMappingSchema,
   type PluginLimitsSchema,
+  type PluginManifest,
   PROTOCOL_VERSION,
   parseServerMessage,
   SECRET_PLACEHOLDER,
@@ -284,6 +285,13 @@ function loadDeclarative(): TranscodaPlugin | null {
   return declarativePlugin(JSON.parse(source));
 }
 
+/** The plugin's manifest, `declarative` only for a document the host read as data. */
+function manifestOf(p: TranscodaPlugin, asDocument: boolean): PluginManifest {
+  const manifest = pluginManifest(p);
+  delete manifest.declarative;
+  return asDocument ? { ...manifest, declarative: true } : manifest;
+}
+
 async function init(msg: Extract<ServerMessage, { type: 'init' }>): Promise<void> {
   limits = msg.limits;
   // Before the plugin's own top-level code runs, so it cannot capture the real fetch.
@@ -294,6 +302,10 @@ async function init(msg: Extract<ServerMessage, { type: 'init' }>): Promise<void
   } catch (e) {
     return fatal(`could not load the declarative plugin: ${text(e)}`);
   }
+  // Decided by how the file was read, never by what the plugin says: a bundle that exports a
+  // `declarativePlugin(...)` is still code. The server holds a stored claim to this and to the
+  // bytes it verified (plugins-host.md, "Declarative plugins").
+  const asDocument = loaded !== null;
   if (loaded === null) {
     let mod: { default?: unknown };
     try {
@@ -318,7 +330,7 @@ async function init(msg: Extract<ServerMessage, { type: 'init' }>): Promise<void
       v: PROTOCOL_VERSION,
       id: msg.id,
       type: 'ready',
-      manifest: pluginManifest(plugin),
+      manifest: manifestOf(plugin, asDocument),
       nodes: plugin.nodes.map((n) => toJson(nodeMetadata(n))),
       integration: plugin.integration
         ? {

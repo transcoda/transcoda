@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
+import { PluginManifestSchema } from '@transcoda/shared';
 import { describe, expect, it } from 'vitest';
 import { declarativePlugin, isDeclarativeText } from './declarative.ts';
 import type { FinishRunContext } from './engine.ts';
 import { integrationMetadata, secretPaths } from './integration.ts';
 import { nodeMetadata } from './node.ts';
-import { pluginManifest } from './plugin.ts';
+import { definePlugin, pluginManifest } from './plugin.ts';
 import {
   fakeHookContext,
   fakePluginContext,
@@ -62,6 +63,17 @@ function withRequest(change: Record<string, unknown>, at = 1): Record<string, un
 }
 
 describe('declarativePlugin, the worked example', () => {
+  it('claims declarative in its manifest; a code plugin never does', () => {
+    expect(pluginManifest(plugin).declarative).toBe(true);
+    // The same plugin rebuilt by hand (what a JavaScript bundle could export) makes no claim.
+    const copy = definePlugin({ ...plugin });
+    expect(pluginManifest(copy)).not.toHaveProperty('declarative');
+    expect(PluginManifestSchema.parse(pluginManifest(plugin)).declarative).toBe(true);
+    // How a core that predates a manifest key reads it: dropped, not refused.
+    const later = PluginManifestSchema.parse({ ...pluginManifest(plugin), laterKey: true });
+    expect(later).not.toHaveProperty('laterKey');
+  });
+
   it('is an ordinary plugin: manifest, network, secrets, migrations', () => {
     const m = pluginManifest(plugin);
     expect(m).toMatchObject({

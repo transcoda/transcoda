@@ -367,10 +367,17 @@ export class FetchProxy {
     let body: FetchOutput['body'] = null;
     if (accept === 'text') body = raw.body.toString('utf8');
     else if (accept === 'json' && raw.body.length > 0) {
+      const text = raw.body.toString('utf8');
       try {
-        body = JSON.parse(raw.body.toString('utf8')) as JsonValue;
+        body = JSON.parse(text) as JsonValue;
       } catch {
-        return fail('failed', 'response is not valid JSON');
+        // Many services answer an error (a 401 for a wrong key, a 404) in plain text. The plugin
+        // still gets the status, with the body as text, so it can tell those apart; only a
+        // success that is not the JSON asked for is a failed request.
+        if (raw.status >= 200 && raw.status < 300) {
+          return fail('failed', 'response is not valid JSON');
+        }
+        body = text;
       }
     }
     return { ok: true, response: { status: raw.status, headers, body } };
