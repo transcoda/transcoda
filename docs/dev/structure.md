@@ -66,7 +66,7 @@ db/              open, migrate, backups; testing.ts (createTestDb)
     recycled.ts  the recycle index
 capabilities/    ffmpeg and GPU probes
 auth/            sessions, tokens, CSRF, cookies, passwords, rate limits, host-check, request-info,
-                 the audit log service
+                 the audit log service, accounts (invite and reset links, roles, disabling)
 nodes/           registry, remote nodes, availability, the CoreTools interface; core/ (the core nodes)
 workflows/       the workflow service, upgrade, subworkflow settings, webhook URLs
   validate/      validate.ts (entry), nodes, outputs, graph, paths, subworkflows, issues, types;
@@ -109,7 +109,8 @@ rpc/             context, middleware, router, handlers, redaction
   procedures/    one file per contract router, same names
 http/            plain Hono routes only
 mcp/             the MCP server; tools/ (registered in index.ts)
-app/             the composition root: app, bootstrap, deps, exit code; testing/ (createTestApp, send)
+app/             the composition root: app, bootstrap, deps, exit code, the --reset-admin command;
+                 testing/ (createTestApp, send)
 main.ts          the process entry
 ```
 
@@ -118,7 +119,7 @@ main.ts          the process entry
 ```
 main.tsx, App.tsx   providers and routes
 shell/              app chrome: Shell, ActivityButton, AuthLayout
-auth/               the auth provider, use-auth, LoginPage, SetupPage, HostNotAllowedPage
+auth/               the auth provider, use-auth, LoginPage, SetupPage, InvitePage, HostNotAllowedPage
 workflows/          WorkflowsPage, NewWorkflowPage, EmptyWorkflows, the bundled examples,
                     activation (ActivateDialog, ActivationControl)
 editor/             EditorPage/, model/ (pure), flow/ (React Flow, on-node rows), ui/, trace/;
@@ -165,7 +166,7 @@ jobs/JobPage/
 
 ## One name per router
 
-The contract's routers set the vocabulary: `auth`, `tokens`, `audit`, `settings`, `system`, `fs`, `nodes`, `workflows`, `libraries`, `jobs`, `queue`, `runs`, `recycle`, `events`, `plugins`. A procedure file, a repository file, an MCP tool file and a web feature folder that serve one router use its name, and a split test uses it as its first part (`jobs.history.test.ts`).
+The contract's routers set the vocabulary: `auth`, `tokens`, `audit`, `users`, `settings`, `system`, `fs`, `nodes`, `workflows`, `libraries`, `jobs`, `queue`, `runs`, `recycle`, `events`, `plugins`. A procedure file, a repository file, an MCP tool file and a web feature folder that serve one router use its name, and a split test uses it as its first part (`jobs.history.test.ts`).
 
 | Contract router | Server procedure | Server implementation | Web |
 | --- | --- | --- | --- |
@@ -174,7 +175,7 @@ The contract's routers set the vocabulary: `auth`, `tokens`, `audit`, `settings`
 | `libraries` | `rpc/procedures/libraries.ts` | `engine/queue/` (scan, catch-up), `engine/savings/`, `db/repos/libraries.ts`, `db/repos/library-files.ts`, `db/repos/library-savings.ts` | `libraries/` |
 | `recycle` | `rpc/procedures/recycle.ts` | `engine/files/` | `recycle/` |
 | `plugins` | `rpc/procedures/plugins.ts` | `plugins/` | `plugins/` |
-| `settings`, `tokens`, `audit`, `system`, `fs` | same names | `settings.ts`, `auth/` (`auth/audit.ts` for the audit log), `system/` | `settings/` |
+| `settings`, `tokens`, `audit`, `users`, `system`, `fs` | same names | `settings.ts`, `auth/` (`auth/audit.ts` for the audit log, `auth/accounts.ts` for users), `system/` | `settings/` |
 
 ## File size
 

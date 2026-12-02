@@ -13,6 +13,7 @@ import * as runs from './procedures/runs.ts';
 import * as settings from './procedures/settings.ts';
 import * as system from './procedures/system.ts';
 import * as tokens from './procedures/tokens.ts';
+import * as users from './procedures/users.ts';
 import * as workflows from './procedures/workflows.ts';
 
 export function createRouter() {
@@ -40,6 +41,8 @@ export function createRouter() {
       logout: auth.logout,
       me: auth.me,
       changePassword: auth.changePassword,
+      linkInfo: auth.linkInfo,
+      acceptLink: auth.acceptLink,
     },
     tokens: {
       create: tokens.create,
@@ -48,6 +51,14 @@ export function createRouter() {
     },
     audit: {
       list: audit.list,
+    },
+    users: {
+      list: users.list,
+      invite: users.invite,
+      issueLink: users.issueLink,
+      setRole: users.setRole,
+      disable: users.disable,
+      enable: users.enable,
     },
     nodes: {
       list: nodes.list,

@@ -1,3 +1,4 @@
+import type { User } from '@transcoda/contract';
 import type { Permission, RoleId } from '@transcoda/shared';
 import { useContext } from 'react';
 import { AuthContext, type AuthValue } from './AuthProvider.tsx';
@@ -22,4 +23,9 @@ export function useCan(): (permission: Permission) => boolean {
 /** The signed-in person's role; null outside an AuthProvider or before sign-in. */
 export function useRole(): RoleId | null {
   return useContext(AuthContext)?.user?.role ?? null;
+}
+
+/** The signed-in person's account; null outside an AuthProvider or before sign-in. */
+export function useCurrentUser(): User | null {
+  return useContext(AuthContext)?.user ?? null;
 }

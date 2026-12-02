@@ -15,6 +15,16 @@ export const AUDIT_ACTIONS = [
   'token.created',
   'token.revoked',
   'token.first_used',
+  // Accounts: invites, roles, disabling, and the one-time links that set a password.
+  'user.invited',
+  'user.link_issued',
+  'user.role_changed',
+  'user.disabled',
+  'user.enabled',
+  'user.invite_used',
+  'user.password_reset',
+  'user.reset_via_cli',
+  'user.tokens_revoked',
   // Workflows. Script text changes (Script nodes) will be `workflow.script_changed`, here.
   'workflow.created',
   'workflow.saved',

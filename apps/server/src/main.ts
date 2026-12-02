@@ -4,6 +4,7 @@ import { serve } from '@hono/node-server';
 import { createApp } from './app/app.ts';
 import { createDeps } from './app/bootstrap.ts';
 import { exitCodeFor } from './app/exit-code.ts';
+import { runResetAdmin } from './app/reset-admin.ts';
 import { ConfigError, loadConfig } from './platform/config.ts';
 import { createLogger } from './platform/logger.ts';
 import { installProcessGuards } from './platform/process-guards.ts';
@@ -81,7 +82,11 @@ async function main(): Promise<void> {
 }
 
 // `--check-plugin` is a one-shot: no config, no database, no ffmpeg probe, no secret key.
-if (process.argv.includes('--check-plugin')) {
+// `--reset-admin` is one too: the configuration and the database only (docs/users.md).
+if (process.argv.includes('--reset-admin')) {
+  // exitCode, not exit(): the printed link must reach a piped stdout before the process ends.
+  process.exitCode = runResetAdmin(process.argv.slice(2), process.env);
+} else if (process.argv.includes('--check-plugin')) {
   runCheckPlugin(process.argv.slice(2), process.env).then(
     (code) => process.exit(code),
     () => process.exit(1),

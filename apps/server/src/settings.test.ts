@@ -466,6 +466,22 @@ describe('updateSettings', () => {
     ).toEqual({ value: '30' });
   });
 
+  it('writes how long new invite and reset links stay valid, 7 days by default', () => {
+    expect(readSettings(deps).users.linkDays).toEqual({
+      value: 7,
+      default: 7,
+      source: { kind: 'default' },
+    });
+    expect(updateSettings(deps, { userLinkDays: 3 }).users.linkDays).toEqual({
+      value: 3,
+      default: 7,
+      source: { kind: 'database' },
+    });
+    expect(db.prepare("SELECT value FROM settings WHERE key = 'users.linkDays'").get()).toEqual({
+      value: '3',
+    });
+  });
+
   it('writes the test-encode retention and logs the field name', () => {
     const lines: unknown[] = [];
     const d = { ...deps, log: { info: (e: unknown) => void lines.push(e), warn() {}, error() {} } };

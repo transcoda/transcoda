@@ -10,6 +10,7 @@ import { PluginsSection } from './PluginsSection.tsx';
 import { QueueSection } from './QueueSection.tsx';
 import { RecycleSection } from './RecycleSection.tsx';
 import { TokensSection } from './TokensSection.tsx';
+import { UsersSection } from './UsersSection/UsersSection.tsx';
 
 /** A page inside a section (`/settings/<section>/<id>`): the sub-nav keeps its section current. */
 export interface SettingsSubPage {
@@ -30,7 +31,7 @@ export interface SettingsSection {
 }
 
 /**
- * The sections, in the design's order: General, Queue and engine, Recycle, Plugins, Account,
+ * The sections, in the design's order: General, Queue and engine, Recycle, Plugins, Users, Account,
  * API tokens, Audit log, About. `/settings` opens the first one.
  */
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
@@ -61,6 +62,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     icon: 'plugins',
     Component: PluginsSection,
     permission: 'plugins:manage',
+  },
+  {
+    id: 'users',
+    title: 'Users',
+    icon: 'users',
+    Component: UsersSection,
+    permission: 'users:manage',
   },
   { id: 'account', title: 'Account', icon: 'user', Component: AccountSection },
   { id: 'api-tokens', title: 'API tokens', icon: 'key', Component: TokensSection },

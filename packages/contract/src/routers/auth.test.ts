@@ -5,7 +5,9 @@ import {
   CredentialsSchema,
   contract,
   MeOutputSchema,
+  UserLinkUseInputSchema,
 } from '../index.ts';
+import { errorsOf, route } from './testing.ts';
 
 describe('auth router', () => {
   it('rejects short passwords and usernames with spaces', () => {
@@ -68,5 +70,32 @@ describe('auth router', () => {
       ChangePasswordInputSchema.safeParse({ currentPassword: 'x', newPassword: 'a'.repeat(12) })
         .success,
     ).toBe(true);
+  });
+
+  it('a link token is tcl_ and 43 base64url characters, and its password follows the setup rule', () => {
+    const token = `tcl_${'A'.repeat(42)}-`;
+    const ok = (t: string, password = 'a'.repeat(12)) =>
+      UserLinkUseInputSchema.safeParse({ token: t, password }).success;
+    expect(ok(token)).toBe(true);
+    expect(ok(token, 'a'.repeat(11))).toBe(false);
+    for (const bad of [
+      '',
+      `tcd_${'A'.repeat(43)}`,
+      `tcl_${'A'.repeat(42)}`,
+      `tcl_${'A'.repeat(42)}=`,
+    ]) {
+      expect(ok(bad), bad).toBe(false);
+    }
+  });
+
+  it('the link procedures are public, same-origin POSTs that raise one error for every bad link', () => {
+    expect(route(contract.auth.linkInfo)).toMatchObject({
+      method: 'POST',
+      path: '/auth/link/check',
+    });
+    expect(route(contract.auth.acceptLink)).toMatchObject({ method: 'POST', path: '/auth/link' });
+    for (const p of [contract.auth.linkInfo, contract.auth.acceptLink]) {
+      expect(errorsOf(p).sort()).toEqual(['CSRF_FAILED', 'LINK_INVALID', 'RATE_LIMITED']);
+    }
   });
 });

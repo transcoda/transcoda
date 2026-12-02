@@ -32,6 +32,22 @@ function defaultWords(row: HTMLElement): string {
 }
 
 describe('PlanView', () => {
+  it('hides Activate and Dry run another file when the role can use neither (null handlers)', () => {
+    render(
+      <PlanView
+        plan={mapleLanePlan()}
+        probe={mapleLaneProbe()}
+        result={mapleLaneResult()}
+        workflow={workflow}
+        onActivate={null}
+        onTryAnother={null}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /^Activate/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Dry run another file' })).toBeNull();
+    expect(screen.getByText('Nothing on disk changed')).toBeTruthy();
+  });
+
   it('PlanView renders the eyebrow, tiles, audio rows with ORIGINAL tag and default no → yes / yes → gone, subtitles, video line and buttons', () => {
     const onActivate = vi.fn();
     const onTryAnother = vi.fn();

@@ -62,6 +62,9 @@ vi.mock('./settings/RecycleSection.tsx', () => ({
 vi.mock('./settings/PluginsSection.tsx', () => ({
   PluginsSection: () => <p>plugins section</p>,
 }));
+vi.mock('./settings/UsersSection/UsersSection.tsx', () => ({
+  UsersSection: () => <p>users section</p>,
+}));
 vi.mock('./settings/AccountSection.tsx', () => ({
   AccountSection: () => <p>account section</p>,
 }));
@@ -154,6 +157,31 @@ describe('App', () => {
     mocks.me.mockRejectedValue(new Error('network'));
     renderApp();
     expect(await screen.findByLabelText('Password')).toBeTruthy();
+  });
+
+  it.each([
+    ['signed out', null],
+    ['signed in', { id: 'u1', username: 'admin', role: 'admin' }],
+  ])('%s, /invite opens the link page, not sign-in or the shell', async (_, user) => {
+    mocks.me.mockResolvedValue({
+      setupRequired: false,
+      user,
+      permissions: user ? permissionsOf('admin') : [],
+      csrfToken: user ? 't' : null,
+      appearance,
+    });
+    window.history.pushState(null, '', '/invite');
+    try {
+      const { container } = renderApp();
+      expect(await screen.findByRole('heading', { name: 'Choose a password' })).toBeTruthy();
+      // No secret in the address: the link can't be used, and the page says only that.
+      expect(screen.getByRole('alert').textContent).toBe(
+        'This link is no longer valid. Ask an admin for a new one.',
+      );
+      expect(container.querySelector('.shell')).toBeNull();
+    } finally {
+      window.history.pushState(null, '', '/');
+    }
   });
 
   it.each([

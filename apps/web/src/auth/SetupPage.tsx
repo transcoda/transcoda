@@ -39,7 +39,7 @@ export function SetupPage() {
       <CredentialsForm
         eyebrow="First run"
         title="Create the admin account"
-        intro="This is the only account on this server. Nothing else opens until it exists."
+        intro="The first account administers this server. Nothing else opens until it exists; you can invite others later from Settings → Users."
         submitLabel="Create account and sign in"
         minPasswordLength={12}
         error={error}

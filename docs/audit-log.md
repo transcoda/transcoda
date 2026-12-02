@@ -13,7 +13,7 @@ Nothing in the UI, the API or MCP can change or delete an entry. The database re
 ## What an entry says
 
 - **When**, in UTC (the page shows it in your browser's time zone).
-- **Who:** a person (their user name), an API token (its name and the user it belongs to), or "Not signed in" for a failed sign-in.
+- **Who:** a person (their user name), an API token (its name and the user it belongs to), "Not signed in" for a failed sign-in, or Transcoda itself (the `--reset-admin` command).
 - **How:** the web UI (`session`), the REST API with a token (`api`), or MCP (`mcp`). A change an AI agent made over MCP says "via MCP".
 - **From where:** the client's IP address. Behind a reverse proxy this is the forwarded address, when the proxy is in `TRANSCODA_TRUSTED_PROXIES` ([env.md](env.md)).
 - **What and on what:** the action and its target (a workflow, a plugin, a library, a token, a file), with a few details such as the version a workflow was saved as or the fields a setting changed.
@@ -23,6 +23,7 @@ Nothing in the UI, the API or MCP can change or delete an entry. The database re
 | Area | Actions |
 | --- | --- |
 | Sign-in | The first account created (setup), sign-ins, failed sign-ins, sign-outs, password changes. A failed sign-in names the account only when that account exists, so a password typed into the name field is never stored. |
+| Users | Accounts invited (with the role), sign-in links issued (an invite or a password reset, and whether it revokes the API tokens), roles changed (from and to), accounts disabled and enabled, invites accepted, passwords reset with a link, resets from the command line, and an account's API tokens revoked by a reset (with how many) ([users.md](users.md#locked-out)). A link's secret is never recorded. |
 | API tokens | Created (with its scopes and expiry), revoked, and used for the first time (with its scopes, and whether through the API or MCP). |
 | Workflows | Created, saved (the new version), duplicated, renamed, activated, deactivated, deleted. |
 | Plugins | Installed, updated (from and to which version), removed, enabled, disabled, catalogs added or removed, and integration settings changed. For settings, only the names of the fields that changed are kept: a secret such as an API key is named when it changes, never its value. |

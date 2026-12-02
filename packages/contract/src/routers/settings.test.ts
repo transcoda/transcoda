@@ -38,6 +38,9 @@ describe('settings router', () => {
       { auditRetentionDays: 0 },
       { auditRetentionDays: 3651 },
       { auditRetentionDays: 1.5 },
+      { userLinkDays: 0 },
+      { userLinkDays: 31 },
+      { userLinkDays: 2.5 },
     ];
     for (const input of refused) {
       expect(SettingsUpdateInputSchema.safeParse(input).success, JSON.stringify(input)).toBe(false);
@@ -53,6 +56,8 @@ describe('settings router', () => {
       { testEncodeKeepHours: 72 },
       { auditRetentionDays: 1 },
       { auditRetentionDays: 3650 },
+      { userLinkDays: 1 },
+      { userLinkDays: 30 },
     ];
     for (const input of accepted) {
       expect(SettingsUpdateInputSchema.safeParse(input).success, JSON.stringify(input)).toBe(true);
