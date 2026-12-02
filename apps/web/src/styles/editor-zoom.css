@@ -96,10 +96,6 @@
   inset: -5px 0;
 }
 
-.tc-toolbar-btn:not(.tc-toolbar-try):not(.has-text) {
-  padding: 0;
-}
-
 @media (hover: hover) {
   .tc-toolbar-btn:hover:not(:disabled) {
     background: var(--line-strong);
@@ -114,6 +110,10 @@
 .tc-toolbar-btn.is-on {
   background: var(--line-strong);
   color: var(--accent-text);
+}
+
+.tc-toolbar-btn:not(.tc-toolbar-try):not(.has-text) {
+  padding: 0;
 }
 
 .tc-toolbar-delete {

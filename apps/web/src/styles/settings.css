@@ -46,16 +46,6 @@
   color: var(--accent-text);
 }
 
-.settings-nav-item:focus-visible,
-.settings-list-link:focus-visible,
-.settings-back:focus-visible,
-.about-caps summary:focus-visible,
-.about-link:focus-visible,
-.licence-entry summary:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
 .settings-section {
   display: flex;
   flex-direction: column;
@@ -131,6 +121,16 @@
   font-weight: 600;
   text-decoration: none;
   border-radius: var(--r-sm);
+}
+
+.settings-nav-item:focus-visible,
+.settings-list-link:focus-visible,
+.settings-back:focus-visible,
+.about-caps summary:focus-visible,
+.about-link:focus-visible,
+.licence-entry summary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 @media (hover: hover) {

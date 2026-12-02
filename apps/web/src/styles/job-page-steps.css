@@ -34,12 +34,6 @@
   height: 32px;
 }
 
-.job-step-main:focus-visible,
-.job-step-more:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
 .job-steps-list {
   margin: 0;
   padding: var(--sp-2) 0;
@@ -164,6 +158,12 @@
   cursor: pointer;
 }
 
+/* Before the pressed row below, whose inset ring wins over the focus ring. */
+.job-step-main:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 @media (hover: hover) {
   .job-step-main:hover {
     background: var(--raised);
@@ -255,6 +255,11 @@
   background: transparent;
   color: var(--faint);
   cursor: pointer;
+}
+
+.job-step-more:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 @media (hover: hover) {

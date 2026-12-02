@@ -72,8 +72,7 @@
   margin: var(--sp-4);
 }
 
-.canvas .react-flow__controls-button,
-.canvas .react-flow__controls.horizontal .react-flow__controls-button {
+.canvas .react-flow__controls-button {
   width: var(--target-min);
   height: var(--target-min);
   padding: 0;
@@ -98,6 +97,16 @@
   background: var(--xy-controls-button-background-color);
   color: var(--faint);
   cursor: not-allowed;
+}
+
+/* React Flow's horizontal rule outranks the size above, so it is set again at that weight (after the
+   disabled state, which Biome's noDescendingSpecificity wants first). */
+.canvas .react-flow__controls.horizontal .react-flow__controls-button {
+  width: var(--target-min);
+  height: var(--target-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
 }
 
 .canvas .react-flow__attribution a {
