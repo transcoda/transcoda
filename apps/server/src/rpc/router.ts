@@ -59,6 +59,7 @@ export function createRouter() {
       save: workflows.save,
       validate: workflows.validate,
       activate: workflows.activate,
+      acceptScripts: workflows.acceptScripts,
       deactivate: workflows.deactivate,
       rename: workflows.rename,
       delete: workflows.remove,

@@ -1,6 +1,6 @@
 // What the engine lends a core node: the tools on `ctx.core` and the shapes of their answers.
 // Declared here, where the nodes use them; the engine implements them (engine/pipeline-prepare.ts).
-import type { JsonValue } from '@transcoda/shared';
+import type { JsonValue, ScriptFacts, ScriptRunResult } from '@transcoda/shared';
 import type { CropDetectResult } from '../engine/media/crop-detect.ts';
 
 export type { CropDetectResult } from '../engine/media/crop-detect.ts';
@@ -30,6 +30,18 @@ export interface AlreadyProcessedAnswer {
   findings: Record<string, JsonValue>;
 }
 
+/** What the Script node hands the sandbox: its code, the facts and its parameters' values. */
+export interface ScriptRunInput {
+  script: string;
+  facts: ScriptFacts;
+  params: Record<string, JsonValue>;
+}
+
+/** Runs Script node code in the sandbox (script-host/script-host.ts); never throws. */
+export interface ScriptRunner {
+  run(input: ScriptRunInput): Promise<ScriptRunResult>;
+}
+
 /**
  * Engine tools a core node may use from its hook context (`ctx.core`, server-side only: never sent
  * to a plugin). The pipeline binds them to the job's file, probe and cancel signal.
@@ -46,4 +58,11 @@ export interface CoreTools {
    * probe index (engine/media/crop-detect.ts). A dry run runs it too, so its plan names the crop.
    */
   detectCrop(streamIndex: number): Promise<CropDetectResult>;
+  /**
+   * The Script node's run in the sandbox (docs/dev/scripts.md); absent where scripts cannot run
+   * (an estimate without a script host): the node then takes its error output.
+   */
+  runScript?: ScriptRunner['run'];
+  /** The library the job's file is in, for the Script node's facts; null when none. */
+  library?: { id: string; name: string } | null;
 }

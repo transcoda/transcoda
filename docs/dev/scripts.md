@@ -1,0 +1,56 @@
+# Script nodes: the sandbox and the gate
+
+The rules for `core:script` (#477). User docs: [script-node.md](../script-node.md). The threat model is [plugins-threat-model.md](plugins-threat-model.md#the-script-sandbox).
+
+## Where the code is
+
+| What | Where |
+| --- | --- |
+| Header parser, limits, facts type, `nodeOutputsOf`, `scriptChanges` | `packages/shared/src/workflows/script.ts` |
+| The node (`decide`, `scriptFacts`) | `apps/server/src/nodes/core/script.ts` |
+| The steps before it (`facts.steps`) | `apps/server/src/engine/walk/script-steps.ts` |
+| Validation (empty code, header, parameters, no linked code) | `apps/server/src/workflows/validate/scripts.ts` |
+| The child process: entry and one run | `apps/server/src/script-host/main.ts`, `sandbox.ts`, `protocol.ts` |
+| The server side: start, queue, recycle | `apps/server/src/script-host/script-host.ts` (`ScriptHost`, `deps.scripts`) |
+| Save gate, audit, version marker | `apps/server/src/rpc/script-gate.ts` |
+| Acceptance (hashes) | `apps/server/src/workflows/scripts.ts`, `db/repos/scripts.ts`, migration `0034_script_acceptance.ts` |
+| Editor | `apps/web/src/editor/ui/ScriptInspector.tsx`; ports through `nodeDef` (`hooks/use-catalog.ts`) |
+
+## Two layers of isolation
+
+1. **QuickJS in WebAssembly, fresh per run.** `sandbox.ts` makes a new WebAssembly instance of QuickJS (`quickjs-emscripten-core` with the single-file release-sync variant, pinned exactly) for every run, so nothing a run changed (globals, prototypes, memory) exists for the next one. It sets the memory limit, the stack size and an interrupt handler with the CPU deadline. No host function is handed in: `console` is JavaScript inside the sandbox that fills a private capped list. `facts` and `params` go in as JSON text and are parsed and deep-frozen inside. The prelude takes `JSON`, `Object.freeze` and the string and array methods it needs before the script runs, so a script that replaces them changes only its own copies. Answers are read back as strings of bounded length. Promises are never run (no pending-job loop); a promise answer is an error. A runtime is never disposed: QuickJS asserts on a runtime that ended in an error, so the whole instance is dropped instead.
+2. **The script host process.** `script-host/main.ts` runs as a plugin host does (`forkHost` in `plugins/runtime/process.ts`, `bundlePath: null`): `setpriv` to a plugin user from the same `HostUids` range as plugin hosts (shared through `PluginSupervisor.hostUsers`), no capabilities, `no_new_privs`, niced, first for the OOM killer; only `PATH` and `NODE_ENV` in its environment; the framed fd 3 channel. Node runs with `--permission`, a read grant for its own file only, `--disallow-code-generation-from-strings` and a 96 MB V8 heap. Once QuickJS is loaded the host drops even that read grant and exits if the file is still readable. The server checks its identity (`isolationViolation`) before the first run.
+
+How it differs from the plugin host, and why:
+
+- No bundle and no `init`: the host loads nothing but itself, and says `ready` once QuickJS is warm.
+- No fetch proxy, no settings, no secrets: a script gets data, never a capability.
+- One process, runs one at a time (`ScriptHost.run` queues). A run takes milliseconds; a pool would only add processes.
+- Replaced after `RECYCLE_AFTER_RUNS` (200) runs, after a run that needed a host-level recovery (`recycle: true`, such as a stack overflow inside the WebAssembly engine), after a bad frame or message, after a crash, and after the watchdog (CPU limit plus 2 s) fired. A plugin host lives as long as its plugin is enabled.
+
+`TRANSCODA_SCRIPTS=false` creates no `ScriptHost` and makes `nodeAvailability` report the node unavailable, so validation refuses it (`NODE_UNAVAILABLE`) and activation fails.
+
+## Limits
+
+`SCRIPT_LIMITS` in `packages/shared/src/workflows/script.ts` is the one source: 1 s CPU (QuickJS interrupt), 32 MB QuickJS memory, 256 KB stack (below the WebAssembly engine's own, so QuickJS reports the overflow), 20,000 characters of code, 8 outputs, 16 parameters, 20 console lines of 500 characters, a 300-character reason, a 4 KB answer. The server checks the answer against the header again (`decide` in `nodes/core/script.ts`): an id that is not a declared output leaves by Error.
+
+## Outputs come from the header
+
+A Script node's outputs are its header's `@output` lines, then its own Error. Everything that asks for a node's outputs goes through `nodeOutputsOf(type, outputs, settings)` (server: validation, finish order; web: `nodeDef`), so a header change redraws the ports and an edge from an output that is no longer declared is `UNKNOWN_PORT`. Script code can't follow a shared value and a parent's Run node can't override it (`NOT_OVERRIDABLE`): code changes only on its own node, where the gate sees it.
+
+## The save gate
+
+`workflows.create` and `workflows.save` compare the Script node code of the new graph with the base version (create: with nothing) by node id, byte for byte (`scriptChanges`). Added or changed code needs `workflows:scripts`; `workflows:write` never implies it. A session without it gets "Adding or changing Script node code needs an admin (the "workflows:scripts" permission)", a token `... the token needs the "workflows:scripts" scope`. Removed code and unchanged code need nothing more. MCP tools call the same procedures, so they get the same gate.
+
+A save with any change records `script_changes` (`{ added, changed, removed }`) on the version, shown as "script changed" in the version history, and a `workflow.script_changed` audit entry (the actor and token come from `recordAudit`).
+
+## Acceptance
+
+`accepted_scripts` holds SHA-256 hashes of accepted code. A save that writes code (by someone with `workflows:scripts`) accepts it; `workflows.create` with a graph (an import, an API or MCP create) does not. `workflows.activate` refuses with `SCRIPTS_NOT_ACCEPTED` while any code in the version, or in a sub-workflow version it pins (any depth), is not accepted; the error carries the code to review. `workflows.acceptScripts` (admin session only, `requireHumanPermission('workflows:scripts', …)`) accepts everything in a version and records `workflow.scripts_accepted`. The activation dialog shows the code and calls it before activating.
+
+## Tests
+
+- `script-host/sandbox.test.ts`: escapes (no host globals, no `Function` or `eval` from strings, no module loader, frozen facts, prototype changes that do not outlive a run, a replaced `console` or `JSON`), every limit.
+- `script-host/script-host.test.ts`: the real process (built by the vitest global setup), timeouts, recycling, a dead host, the identity check and the flags, with a fake fork.
+- `rpc/script-gate.test.ts`: the gate through a session, a token and MCP, the audit entries and version marker, acceptance and the off switch.
+- `engine/pipeline/pipeline.script.test.ts`: a dry run decided by a real script host.

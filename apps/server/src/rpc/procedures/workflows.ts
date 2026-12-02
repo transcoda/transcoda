@@ -1,11 +1,21 @@
 import type { AuditTarget } from '@transcoda/contract';
+import { scriptChanges } from '@transcoda/shared';
 import type { Database } from '../../db/open.ts';
+import { acceptScripts as acceptScriptHashes } from '../../db/repos/scripts.ts';
 import { findWorkflow, NotFoundError, VersionConflictError } from '../../db/repos/workflows.ts';
+import { type ResolveChild, scriptHash, scriptsIn, unaccepted } from '../../workflows/scripts.ts';
 import { KindMismatchError } from '../../workflows/service.ts';
 import { recordAudit } from '../audit.ts';
+import type { ServerContext } from '../context.ts';
 import { tokenIdOf } from '../context.ts';
-import { os, requireHumanSession, requirePermission } from '../middleware.ts';
+import {
+  os,
+  requireHumanPermission,
+  requireHumanSession,
+  requirePermission,
+} from '../middleware.ts';
 import { redactGraph, redactSettings, restoreRedacted } from '../redact.ts';
+import { recordScriptChanges, scriptWriteRefusal } from '../script-gate.ts';
 
 // Reads (and validate, which stores nothing) need `read`; changes need `workflows:write`.
 // A CorruptGraphError from the service is not mapped: it surfaces as a 500 (logged once by the handlers).
@@ -52,16 +62,22 @@ export const create = os.workflows.create
       }
       graph = restored.graph;
     }
+    const changes = scriptChanges(null, graph ?? { nodes: [] });
+    const refusal = scriptWriteRefusal(context.auth, changes);
+    if (refusal !== null) throw errors.FORBIDDEN({ message: refusal });
     try {
       const detail = context.deps.workflows.create(
         { ...input, graph },
         context.auth.user.id,
         tokenIdOf(context.auth),
       );
+      const target: AuditTarget = { kind: 'workflow', id: detail.id, name: detail.name };
       recordAudit(context, 'workflow.created', {
-        target: { kind: 'workflow', id: detail.id, name: detail.name },
+        target,
         details: { kind: detail.kind, version: detail.version },
       });
+      // A graph sent whole (an import) waits for an admin to accept its code before activation.
+      recordScriptChanges(context, { ...detail, target }, changes, { accept: false });
       return {
         ...detail,
         graph: redactGraph(detail.graph),
@@ -113,16 +129,27 @@ export const save = os.workflows.save
       if (context.deps.workflows.versions(input.id) === null) throw errors.NOT_FOUND();
       throw errors.HIDDEN_URL_UNKNOWN({ data: { nodeIds: unresolved } });
     }
+    // Compared with the base version; one that cannot be read counts every script as new.
+    const before = context.deps.workflows.get(input.id, input.baseVersion)?.graph ?? null;
+    const changes = scriptChanges(before, graph);
+    const refusal = scriptWriteRefusal(context.auth, changes);
+    if (refusal !== null) throw errors.FORBIDDEN({ message: refusal });
     try {
-      const saved = context.deps.workflows.save(
-        { ...input, graph },
-        context.auth.user.id,
-        tokenIdOf(context.auth),
-      );
-      recordAudit(context, 'workflow.saved', {
-        target: workflowTarget(context.deps.db, input.id),
-        details: { version: saved.version, baseVersion: input.baseVersion },
-      });
+      const saved = context.deps.db.transaction(() => {
+        const out = context.deps.workflows.save(
+          { ...input, graph },
+          context.auth.user.id,
+          tokenIdOf(context.auth),
+        );
+        const target = workflowTarget(context.deps.db, input.id);
+        recordAudit(context, 'workflow.saved', {
+          target,
+          details: { version: out.version, baseVersion: input.baseVersion },
+        });
+        const at = { id: input.id, version: out.version, graph, target };
+        recordScriptChanges(context, at, changes, { accept: true });
+        return out;
+      })();
       return saved;
     } catch (e) {
       if (e instanceof NotFoundError) throw errors.NOT_FOUND();
@@ -142,6 +169,10 @@ export const validate = os.workflows.validate
 export const activate = os.workflows.activate
   .use(requireHumanSession)
   .handler(({ context, input, errors }) => {
+    // Code no admin accepted (an import's) keeps the version from running for real. With Script
+    // nodes turned off, validation refuses the version anyway.
+    const waiting = context.deps.config.scripts === false ? [] : scriptsToAccept(context, input);
+    if (waiting.length > 0) throw errors.SCRIPTS_NOT_ACCEPTED({ data: { scripts: waiting } });
     const result = context.deps.workflows.activate(input.id, input.version, context.auth.user.id);
     if (result.kind === 'not-found') {
       throw errors.NOT_FOUND({
@@ -172,6 +203,43 @@ export const activate = os.workflows.activate
       details: { version: input.version },
     });
     return result.summary;
+  });
+
+/** The Script node code in a version (and the sub-workflows it pins) that waits for an admin. */
+function scriptsToAccept(context: ServerContext, at: { id: string; version: number }) {
+  const { workflows, db } = context.deps;
+  const detail = workflows.get(at.id, at.version);
+  if (!detail) return [];
+  const resolve: ResolveChild = (id, v) => workflows.resolvePinnedChild(id, v, {});
+  return unaccepted(db, scriptsIn({ ...detail, version: at.version }, resolve));
+}
+
+// An admin's session only: accepting code is a decision to read it first, never a token's.
+export const acceptScripts = os.workflows.acceptScripts
+  .use(requireHumanPermission('workflows:scripts', 'Accepting Script node code is a UI action'))
+  .handler(({ context, input, errors }) => {
+    const { workflows, db } = context.deps;
+    const detail = workflows.get(input.id, input.version);
+    if (!detail) throw errors.NOT_FOUND();
+    const resolve: ResolveChild = (id, v) => workflows.resolvePinnedChild(id, v, {});
+    const refs = scriptsIn({ ...detail, version: input.version }, resolve);
+    const accepted = acceptScriptHashes(
+      db,
+      refs.map((r) => scriptHash(r.script)),
+      { userId: context.auth.user.id, tokenId: null },
+      context.deps.now(),
+    );
+    recordAudit(context, 'workflow.scripts_accepted', {
+      target: { kind: 'workflow', id: detail.id, name: detail.name },
+      details: {
+        version: input.version,
+        accepted,
+        nodes: refs.map((r) =>
+          r.workflowId === detail.id ? r.nodeId : `${r.workflowName} v${r.version}: ${r.nodeId}`,
+        ),
+      },
+    });
+    return { accepted };
   });
 
 export const deactivate = os.workflows.deactivate

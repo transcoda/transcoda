@@ -1,5 +1,11 @@
 import { type AnyNodeDefinition, nodeMetadata, type PortSpec } from '@transcoda/sdk';
-import { type Edge, type Issue, type NodeInstance, RENDER_TYPE } from '@transcoda/shared';
+import {
+  type Edge,
+  type Issue,
+  type NodeInstance,
+  nodeOutputsOf,
+  RENDER_TYPE,
+} from '@transcoda/shared';
 import { MOVE_COPY_TYPE, SIZE_GATE_TYPE } from '../../nodes/availability.ts';
 import { defOf, error, title } from './issues.ts';
 import type { NodeState } from './types.ts';
@@ -86,7 +92,12 @@ export function checkSharedOutputs(
     const fromId = (shared[0] as Edge).from.node;
     const from = byId.get(fromId);
     const def = defOf(states.get(fromId));
-    const out = def?.outputs.find((p) => p.id === (shared[0] as Edge).from.port);
+    const out =
+      def && from
+        ? nodeOutputsOf(def.type, def.outputs, from.settings).find(
+            (p) => p.id === (shared[0] as Edge).from.port,
+          )
+        : undefined;
     if (!from || !def || out?.type !== 'file') continue;
     const where = `${title(from, def)}\u2019s output ${out.label}`;
     const targets = shared.flatMap((e) => {

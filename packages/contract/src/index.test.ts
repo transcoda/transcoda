@@ -49,6 +49,7 @@ describe('contract', () => {
       'save',
       'validate',
       'activate',
+      'acceptScripts',
       'deactivate',
       'rename',
       'delete',

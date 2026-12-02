@@ -12,7 +12,7 @@ import {
   type WorkflowGraph,
   type WorkflowKind,
 } from '@transcoda/shared';
-import type { Catalog, PortSpec, PortType } from '../../hooks/use-catalog.ts';
+import { type Catalog, nodeDef, type PortSpec, type PortType } from '../../hooks/use-catalog.ts';
 import { shownOutputs } from './hidden-ports.ts';
 
 export type ConnectionCheck = { ok: true } | { ok: false; reason: string };
@@ -25,7 +25,7 @@ function portOf(
 ): PortSpec | string {
   const node = g.nodes.find((n) => n.id === ref.node);
   if (!node) return 'That node no longer exists';
-  const def = catalog.byType.get(node.type);
+  const def = nodeDef(catalog, node);
   if (!def) return `Unknown node type ${node.type}`;
   return def[side].find((p) => p.id === ref.port) ?? 'That port does not exist';
 }

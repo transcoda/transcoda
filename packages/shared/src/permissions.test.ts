@@ -42,11 +42,16 @@ describe('roles and permissions', () => {
     expect(permissionsOf('editor')).toEqual([...permissionsOf('operator'), 'workflows:write']);
   });
 
-  it('keeps libraries, the audit log and every session-only permission with admins', () => {
+  it('keeps script code, libraries, the audit log and every session-only permission with admins', () => {
     const adminOnly = PERMISSIONS.filter((p) =>
       ROLE_IDS.every((id) => id === 'admin' || !permissionsOf(id).includes(p)),
     );
-    expect(adminOnly).toEqual(['libraries:write', 'audit:read', ...SESSION_PERMISSIONS]);
+    expect(adminOnly).toEqual([
+      'workflows:scripts',
+      'libraries:write',
+      'audit:read',
+      ...SESSION_PERMISSIONS,
+    ]);
   });
 
   it('grants nothing for an unknown role, and only known ids are roles', () => {

@@ -352,6 +352,15 @@ describe('TokensSection', () => {
     });
   });
 
+  it('warns when the workflows:scripts scope is picked', async () => {
+    render(<TokensSection />);
+    await screen.findByText('ci-bot');
+    expect(screen.getByText(/write and change Script node code/)).toBeTruthy();
+    expect(screen.queryByText(/This token can write code that runs on your files/)).toBeNull();
+    fireEvent.click(screen.getByLabelText('workflows:scripts'));
+    expect(screen.getByText(/This token can write code that runs on your files/)).toBeTruthy();
+  });
+
   it('offers the audit:read scope with its hint and sends it alone', async () => {
     mocks.create.mockResolvedValue({ ...row, token: 'tcd_x' });
     render(<TokensSection />);

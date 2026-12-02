@@ -12,6 +12,7 @@ import { renderAt } from '../testing/render.tsx';
 
 const mocks = vi.hoisted(() => ({
   activate: vi.fn(),
+  acceptScripts: vi.fn(),
   versions: vi.fn(),
   get: vi.fn(),
   jobsList: vi.fn(),
@@ -22,7 +23,12 @@ vi.mock('../api/client.ts', async () => {
   const orpc = await import('@orpc/client');
   return {
     api: {
-      workflows: { activate: mocks.activate, versions: mocks.versions, get: mocks.get },
+      workflows: {
+        activate: mocks.activate,
+        acceptScripts: mocks.acceptScripts,
+        versions: mocks.versions,
+        get: mocks.get,
+      },
       jobs: { list: mocks.jobsList },
       nodes: { list: mocks.nodesList },
       libraries: { list: mocks.librariesList },
@@ -367,6 +373,62 @@ describe('ActivateDialog', () => {
     expect(screen.getByRole('alert').textContent).toBe(TAKEN);
     expect(primary('Activate v6').disabled).toBe(true);
     expect(screen.queryByText('Could not activate, try again')).toBeNull();
+  });
+
+  describe('imported Script node code', () => {
+    const waiting = () =>
+      new ORPCError('SCRIPTS_NOT_ACCEPTED', {
+        defined: true,
+        status: 409,
+        data: {
+          scripts: [
+            {
+              workflowId: 'wf1',
+              workflowName: 'TV cleanup',
+              version: 6,
+              nodeId: 's',
+              title: 'Size check',
+              script: '// @output big\nfunction decide() { return "big"; }',
+            },
+          ],
+        },
+      });
+
+    it('shows the code and, once accepted, activates', async () => {
+      mocks.activate.mockRejectedValueOnce(waiting()).mockResolvedValueOnce(workflow);
+      mocks.acceptScripts.mockResolvedValue({ accepted: 1 });
+      const { onActivated } = renderDialog();
+      await waitFor(() => expect(primary('Activate v6').disabled).toBe(false));
+      fireEvent.click(primary('Activate v6'));
+      await screen.findByText('Script code to accept');
+      expect(screen.getByText(/function decide\(\)/)).toBeTruthy();
+      expect(screen.getByText('Size check')).toBeTruthy();
+      fireEvent.click(primary('Accept code and activate'));
+      await waitFor(() => expect(onActivated).toHaveBeenCalled());
+      expect(mocks.acceptScripts).toHaveBeenCalledWith({ id: 'wf1', version: 6 });
+    });
+
+    it('a person without workflows:scripts is told to ask an admin', async () => {
+      mocks.activate.mockRejectedValue(waiting());
+      renderAt(
+        '/',
+        <AuthContext.Provider value={authValue({ permissions: ['read', 'workflows:activate'] })}>
+          <ActivateDialog
+            open
+            workflow={workflow}
+            version={6}
+            issues={null}
+            onClose={() => {}}
+            onActivated={() => {}}
+          />
+        </AuthContext.Provider>,
+      );
+      await waitFor(() => expect(primary('Activate v6').disabled).toBe(false));
+      fireEvent.click(primary('Activate v6'));
+      await screen.findByText(/Ask an admin to activate it/);
+      expect(primary('Accept code and activate').disabled).toBe(true);
+      expect(mocks.acceptScripts).not.toHaveBeenCalled();
+    });
   });
 
   it('a server LIBRARY_MISSING says the library no longer exists', async () => {

@@ -15,6 +15,7 @@ import type { Config } from '../platform/config.ts';
 import type { Logger } from '../platform/logger.ts';
 import type { PluginDiscoveryService } from '../plugins/discovery/discovery.ts';
 import type { PluginService } from '../plugins/service/service.ts';
+import type { ScriptHost } from '../script-host/script-host.ts';
 import type { SettingsDeps } from '../settings.ts';
 import type { AppUpdateChecker } from '../system/app-update.ts';
 import type { HealthService } from '../system/health.ts';
@@ -74,6 +75,8 @@ export interface AppDeps {
   savings: SavingsService;
   /** Installed plugins: started by bootstrap (tests start it themselves), stopped at shutdown. */
   plugins: PluginService;
+  /** The Script node sandbox process (docs/dev/scripts.md); null when TRANSCODA_SCRIPTS=false. */
+  scripts?: ScriptHost | null;
   /** Auto-discover for plugin integrations: one search at a time, rate-limited per user. */
   discovery: PluginDiscoveryService;
   /** Deep health check for monitors (`GET /system/health?deep=1`), cached for 10 s. */

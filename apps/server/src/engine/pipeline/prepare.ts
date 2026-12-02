@@ -224,7 +224,7 @@ export async function runPrepare(
     (e) => {
       lastBuildNode = { workflowPath: [...e.workflowPath], nodeId: e.nodeId };
     },
-    coreTools(core, job, ctl, realPath, probe, fp, sourceHash),
+    coreTools(core, job, ctl, realPath, probe, fp, sourceHash, library),
   );
   const walkInput: WalkInput = {
     graph: loaded.graph,
@@ -514,6 +514,7 @@ function coreTools(
   probe: ProbeResult,
   fp: Fingerprint,
   sourceHash: string | null,
+  library: { id: string; name: string },
 ): CoreTools {
   // A real job hashed its source already; a dry run hashes it once, when a node first asks.
   let hashed: Promise<string | null> | null =
@@ -522,7 +523,10 @@ function coreTools(
     hashed ??= core.hashOf(job, ctl, realPath);
     return hashed;
   };
+  const scripts = core.deps.scripts;
   return {
+    library: { id: library.id, name: library.name },
+    ...(scripts ? { runScript: (input) => scripts.run(input) } : {}),
     alreadyProcessed: (q) =>
       alreadyProcessed(
         {

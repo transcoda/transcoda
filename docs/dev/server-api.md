@@ -77,6 +77,7 @@ Today's rules for the server outside the encode engine. The engine is in [engine
 - A save always creates a new version. It never changes which version runs for real.
 - Only `setActiveVersion` and `clearActiveVersion` (`db/repos/workflows.ts`) write the active version. `workflows.activate` and `deactivate` are human-only and need `workflows:activate` (`requireHumanSession`, refusal "Activation is a UI action").
 - Webhook URLs are redacted in every output (`rpc/redact.ts`). A redacted URL sent back keeps the stored one.
+- Script node code has its own gate on create and save, `workflows:scripts`, compared byte for byte with the base version (`rpc/script-gate.ts`), and activation refuses code no admin accepted (`SCRIPTS_NOT_ACCEPTED`, `workflows.acceptScripts`): [scripts.md](scripts.md).
 
 ## MCP server
 
@@ -90,6 +91,7 @@ Today's rules for the server outside the encode engine. The engine is in [engine
 ## Audit log
 
 - One append-only table, `audit_log` (migration `0031_audit_log.ts`): time, action, the actor (kind, user id and name, token id and name, copied in so an entry outlives them), how the call came in (`session`, `api`, `mcp`), the client IP (`clientIp`, so behind a trusted proxy the forwarded one), the target (kind, id, name) and a small JSON `details`. A trigger refuses every `UPDATE`; only the retention prune deletes.
+- Script node code: a save that adds, changes or removes it records `workflow.script_changed` with the node ids, and accepting code records `workflow.scripts_accepted` ([scripts.md](scripts.md)).
 - The actions are `AUDIT_ACTIONS` in `packages/shared/src/audit.ts`, `<area>.<what happened>`, grouped by area. A new action goes there in its area's group; the web page's words for it (`AUDIT_ACTION_WORDS` in `apps/web/src/settings/audit-words.ts`) are keyed by the list, so the type check asks for them.
 - Everything is written through `AuditService.record` (`auth/audit.ts`, `deps.audit`), which also logs each entry as one `audit` line (no details) and never fails the action: a write that fails is a warning. A procedure records with `recordAudit(context, action, { target, details })` from `rpc/audit.ts` after the change succeeded; it finds the actor, `via` and IP from the context. Sign-in and setup pass the account as `actor`. An MCP call carries `via: 'mcp'` on its `ServerContext` (`mcp/handler.ts`). A token's first use is recorded by `TokenService.authenticate`, which every bearer path calls with where it was used (`TokenUse`).
 - Never a secret in an entry: no password, token, secret setting value or webhook URL. A plugin settings save records the names of the fields that changed (`changedFields`, comparing the stored, sealed values). A URL is kept as scheme, host and path (`urlForAudit`). A failed sign-in names the account only when it exists. A media file name only where the action is about that file (approve, reject, restore, delete from the recycle folder).

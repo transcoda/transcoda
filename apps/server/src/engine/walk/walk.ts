@@ -40,6 +40,7 @@ import { type AutoPick, modelChanges, modelFromProbe } from '../model/model.ts';
 import { branchOutputs, type FinishOrderDeps, fileOutputs, finishOrder } from './finish-order.ts';
 import { picksOf, pluginGuard } from './model-diff.ts';
 import { nodeSettings } from './node-settings.ts';
+import { scriptContext, title } from './script-steps.ts';
 import { traceInput } from './trace-input.ts';
 import type {
   DamagedBranch,
@@ -164,10 +165,6 @@ function sourceField(source: Source | undefined): { source?: Source } {
   return source === undefined ? {} : { source };
 }
 
-function title(n: NodeInstance, def: AnyNodeDefinition): string {
-  return n.label ?? def.title;
-}
-
 class Walker {
   /** The path so far, for a failure. */
   steps: NodeRef[] = [];
@@ -266,10 +263,12 @@ class Walker {
     return {
       // Server-side only: a plugin node pinned to an older version is migrated by its host.
       nodeVersion: n.typeVersion,
-      // Server-side only too (wireContext strips it): the engine's tools for core nodes.
+      // Server-side only too (wireContext strips them): the engine's tools for core nodes, and a
+      // Script node's steps so far (script-steps.ts).
       ...(this.deps.core && this.deps.registry.get(n.type)?.source.kind === 'core'
         ? { core: this.deps.core }
         : {}),
+      ...scriptContext(n, this.steps, this.deps.registry),
       probe: this.input.probe,
       file: this.input.file,
       data,

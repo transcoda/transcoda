@@ -89,6 +89,27 @@ export const errorDefs = {
     message: 'Library input: no library with this id',
     data: z.object({ libraryId: z.string() }),
   },
+  /**
+   * Activation: the version (or a sub-workflow it pins) holds Script node code no admin has
+   * accepted yet, as after an import (docs/script-node.md). `scripts` carries the code to review.
+   */
+  SCRIPTS_NOT_ACCEPTED: {
+    status: 409,
+    message:
+      'An admin must accept the Script node code in this workflow before it can be activated',
+    data: z.object({
+      scripts: z.array(
+        z.object({
+          workflowId: z.string(),
+          workflowName: z.string(),
+          version: z.number().int(),
+          nodeId: z.string(),
+          title: z.string(),
+          script: z.string(),
+        }),
+      ),
+    }),
+  },
   NO_FEEDING_WORKFLOW: {
     status: 400,
     message: 'No workflow given and no active workflow takes files from this library',

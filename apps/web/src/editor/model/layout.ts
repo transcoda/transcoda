@@ -4,7 +4,7 @@ import {
   SUBWORKFLOW_START_TYPE,
   type WorkflowGraph,
 } from '@transcoda/shared';
-import type { Catalog } from '../../hooks/use-catalog.ts';
+import { type Catalog, nodeDef } from '../../hooks/use-catalog.ts';
 import { GROUP_PADDING, NODE_SIZE, type OpResult, type Position, type Size } from './graph-ops.ts';
 
 /**
@@ -180,7 +180,7 @@ export function tidyUp(g: WorkflowGraph, opts: TidyOptions = {}): OpResult {
   const isLead = (n: NodeInstance) =>
     n.type === SUBWORKFLOW_START_TYPE || catalog?.byType.get(n.type)?.kind === 'trigger';
   const portIndex = (n: NodeInstance, port: string) => {
-    const i = catalog?.byType.get(n.type)?.outputs.findIndex((p) => p.id === port) ?? -1;
+    const i = nodeDef(catalog, n)?.outputs.findIndex((p) => p.id === port) ?? -1;
     return i < 0 ? Number.MAX_SAFE_INTEGER : i;
   };
   const cardItem = (n: NodeInstance): Item => ({

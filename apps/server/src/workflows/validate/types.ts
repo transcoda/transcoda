@@ -15,6 +15,8 @@ export interface ValidationContext {
   capabilities: Capabilities;
   /** Configured output roots (`TRANSCODA_OUTPUT_ROOTS`); `core:move-copy` must use one of them. */
   outputRoots: string[];
+  /** TRANSCODA_SCRIPTS: false makes every Script node unavailable (absent: on). */
+  scripts?: boolean | undefined;
   /** null when the id is unknown, soft-deleted, not kind 'subworkflow', or the version does not exist / is corrupt. */
   resolveSubworkflow(id: string, version: number): SubworkflowRef | null;
   /** The saved workflow being validated (self-reference cycles). */

@@ -1,0 +1,242 @@
+import {
+  type JsonValue,
+  type NodeInstance,
+  parseScriptHeader,
+  SCRIPT_FACT_FIELDS,
+  SCRIPT_LIMITS,
+  SCRIPT_TEMPLATE,
+  type ScriptParam,
+} from '@transcoda/shared';
+import { useEffect, useId, useRef } from 'react';
+import { Disclosure } from '../../components/Disclosure.tsx';
+import { Icon } from '../../components/Icon.tsx';
+import { ListboxSelect } from '../../components/ListboxSelect.tsx';
+import { setSettings } from '../model/graph-ops.ts';
+import type { NodeState } from '../model/issues.ts';
+import type { InspectorDispatch } from './Inspector.tsx';
+
+/** Script's settings, read leniently (no zod on settings in the browser). */
+export interface ScriptSettings {
+  script: string;
+  params: Record<string, JsonValue>;
+}
+
+export function readScriptSettings(settings: JsonValue): ScriptSettings {
+  const s =
+    settings !== null && typeof settings === 'object' && !Array.isArray(settings) ? settings : {};
+  const params = s.params;
+  return {
+    script: typeof s.script === 'string' ? s.script : '',
+    params:
+      params !== null && typeof params === 'object' && !Array.isArray(params)
+        ? (params as Record<string, JsonValue>)
+        : {},
+  };
+}
+
+/**
+ * Script's settings (docs/script-node.md): the code, the outputs and parameters its header
+ * declares, the parameters' values and the facts it gets. Without `workflows:scripts`
+ * (`mayWrite` false) the code is shown read-only: the server refuses a save that changes it.
+ */
+export function ScriptInspector({
+  instance,
+  state,
+  readOnly,
+  mayWrite,
+  dispatch,
+  focusField = null,
+}: {
+  instance: NodeInstance;
+  state: NodeState;
+  readOnly: boolean;
+  /** Whether the signed-in person may add or change code (`workflows:scripts`). */
+  mayWrite: boolean;
+  dispatch: InspectorDispatch;
+  focusField?: string | null;
+}) {
+  const fieldId = useId();
+  const codeRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (focusField === 'script') codeRef.current?.focus();
+  }, [focusField]);
+  const id = instance.id;
+  const settings = readScriptSettings(instance.settings);
+  const header = parseScriptHeader(settings.script);
+  const codeLocked = readOnly || !mayWrite;
+
+  const write = (next: ScriptSettings, key: string) =>
+    dispatch((g) => setSettings(g, id, { script: next.script, params: next.params }), {
+      coalesce: 'settings',
+      key: `${id}:${key}`,
+    });
+  const setParam = (p: ScriptParam, value: JsonValue | undefined) => {
+    const params = { ...settings.params };
+    if (value === undefined) delete params[p.id];
+    else params[p.id] = value;
+    write({ ...settings, params }, `params.${p.id}`);
+  };
+  const scriptIssue = state.fieldIssues.get('script')?.[0] ?? null;
+
+  return (
+    <div className="node-form script-inspector">
+      <div className={scriptIssue ? 'tc-field has-issue' : 'tc-field'} data-field="script">
+        <div className="tc-field-head">
+          <label htmlFor={`${fieldId}-code`} className="tc-field-label">
+            Code
+          </label>
+          {settings.script === '' && !codeLocked && (
+            <button
+              type="button"
+              className="tc-field-clear"
+              onClick={() => write({ ...settings, script: SCRIPT_TEMPLATE }, 'script')}
+            >
+              Start from the example
+            </button>
+          )}
+        </div>
+        <textarea
+          ref={codeRef}
+          id={`${fieldId}-code`}
+          className="input tc-input script-code"
+          value={settings.script}
+          readOnly={codeLocked}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          rows={14}
+          maxLength={SCRIPT_LIMITS.maxScriptChars}
+          aria-describedby={`${fieldId}-hint`}
+          aria-invalid={scriptIssue ? true : undefined}
+          placeholder={'// @output large Large\nfunction decide(facts, params) { … }'}
+          onChange={(e) => write({ ...settings, script: e.target.value }, 'script')}
+        />
+        <span id={`${fieldId}-hint`} className="tc-field-hint">
+          {!mayWrite && !readOnly
+            ? 'Only an admin can change the code (the workflows:scripts permission)'
+            : 'decide(facts, params) returns the id of an output. “Try this node” on the canvas runs it on a file in a dry run.'}
+        </span>
+        {scriptIssue && (
+          <p className="tc-field-issue">
+            <Icon name="alert" size={14} round />
+            {scriptIssue.message}
+          </p>
+        )}
+      </div>
+
+      <div className="tc-field">
+        <div className="tc-field-head">
+          <span className="tc-field-label">Outputs</span>
+        </div>
+        <ul className="script-outputs">
+          {header.outputs.map((o) => (
+            <li key={o.id}>
+              <span>{o.label}</span> <code>{o.id}</code>
+            </li>
+          ))}
+          <li>
+            <span>Error</span>{' '}
+            <span className="tc-field-hint">a throw, a timeout or a bad answer</span>
+          </li>
+        </ul>
+      </div>
+
+      {header.params.map((p) => (
+        <ParamField
+          key={p.id}
+          param={p}
+          value={settings.params[p.id]}
+          issue={state.fieldIssues.get(`params.${p.id}`)?.[0]?.message ?? null}
+          readOnly={readOnly}
+          onChange={(v) => setParam(p, v)}
+        />
+      ))}
+
+      <Disclosure title="Facts the script gets" className="inspector-section">
+        <dl className="script-facts">
+          {SCRIPT_FACT_FIELDS.map((f) => (
+            <div key={f.path}>
+              <dt>
+                <code>{f.path}</code> <span className="tc-field-notset">{f.type}</span>
+              </dt>
+              <dd>{f.about}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="tc-field-hint">
+          Read only. Limits per run: {SCRIPT_LIMITS.cpuMs} ms, {SCRIPT_LIMITS.memoryMb} MB,{' '}
+          {SCRIPT_LIMITS.maxLogLines} console lines.
+        </p>
+      </Disclosure>
+    </div>
+  );
+}
+
+function ParamField({
+  param,
+  value,
+  issue,
+  readOnly,
+  onChange,
+}: {
+  param: ScriptParam;
+  value: JsonValue | undefined;
+  issue: string | null;
+  readOnly: boolean;
+  onChange: (value: JsonValue | undefined) => void;
+}) {
+  const fieldId = useId();
+  return (
+    <div className={issue ? 'tc-field has-issue' : 'tc-field'} data-field={`params.${param.id}`}>
+      <div className="tc-field-head">
+        <label id={`${fieldId}-label`} htmlFor={fieldId} className="tc-field-label">
+          {param.label}
+        </label>
+        <span className="tc-field-notset">
+          <code>params.{param.id}</code>
+        </span>
+      </div>
+      {param.type === 'boolean' ? (
+        <ListboxSelect
+          label={param.label}
+          labelledBy={`${fieldId}-label`}
+          variant="field"
+          value={value === true ? 'yes' : value === false ? 'no' : ''}
+          options={[
+            { value: '', label: 'Not set' },
+            { value: 'yes', label: 'Yes' },
+            { value: 'no', label: 'No' },
+          ]}
+          disabled={readOnly}
+          invalid={issue !== null}
+          onChange={(v) => onChange(v === '' ? undefined : v === 'yes')}
+        />
+      ) : (
+        <input
+          id={fieldId}
+          className="input tc-input"
+          type={param.type === 'number' ? 'number' : 'text'}
+          {...(param.type === 'number' ? { inputMode: 'decimal' as const } : {})}
+          value={typeof value === 'number' || typeof value === 'string' ? value : ''}
+          placeholder="Not set"
+          readOnly={readOnly}
+          aria-invalid={issue ? true : undefined}
+          onChange={(e) => {
+            const raw = e.target.value;
+            if (raw === '') onChange(undefined);
+            else if (param.type === 'number') {
+              const n = Number(raw);
+              onChange(Number.isFinite(n) ? n : raw);
+            } else onChange(raw);
+          }}
+        />
+      )}
+      {issue && (
+        <p className="tc-field-issue">
+          <Icon name="alert" size={14} round />
+          {issue}
+        </p>
+      )}
+    </div>
+  );
+}

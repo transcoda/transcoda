@@ -63,6 +63,7 @@ async function main(): Promise<void> {
       .catch((err: unknown) => {
         log.error(`engine stop failed: ${err instanceof Error ? err.message : 'unknown error'}`);
       })
+      .then(() => deps.scripts?.stop())
       .then(() => deps.plugins.stop())
       .catch((err: unknown) => {
         log.error(`plugins stop failed: ${err instanceof Error ? err.message : 'unknown error'}`);

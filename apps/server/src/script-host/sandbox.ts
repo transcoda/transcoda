@@ -1,0 +1,233 @@
+// The inner layer of the Script node's sandbox (docs/dev/scripts.md): one run of a script in a
+// QuickJS runtime compiled to WebAssembly. A fresh WebAssembly module per run, so no memory,
+// global or prototype a run changed is there for the next one, and nothing is ever freed by hand
+// (QuickJS asserts on a runtime that ended in an error: the module is dropped whole instead).
+//
+// No host function is handed to the script. `console` is plain JavaScript inside the sandbox that
+// fills a private, capped list; `facts` and `params` go in as JSON text and are parsed and frozen
+// inside. What comes out is read through handles taken before the script ran, as text of bounded
+// length, and checked again by the server.
+
+import type { ScriptFailureKind, ScriptRunResult } from '@transcoda/shared';
+import type { QuickJSContext, QuickJSHandle, QuickJSWASMModule } from 'quickjs-emscripten-core';
+import type { ScriptRunLimits } from './protocol.ts';
+
+/** Makes a fresh WebAssembly instance of QuickJS (one per run). */
+export type ModuleFactory = () => Promise<QuickJSWASMModule>;
+
+export interface SandboxRun {
+  script: string;
+  facts: string;
+  params: string;
+  limits: ScriptRunLimits;
+  /** The clock for the CPU deadline (tests). */
+  now?: () => number;
+}
+
+/** A run's answer, and whether the host should be replaced (its engine itself failed). */
+export interface SandboxAnswer {
+  result: ScriptRunResult;
+  recycle: boolean;
+}
+
+/** Extra time the sandbox's own bookkeeping (reading the log, the answer) may take after a run. */
+const READ_BACK_MS = 100;
+/** Time the sandbox's own prelude may take before the script starts; the script's clock starts after it. */
+const SETUP_MS = 1_000;
+
+// Evaluated before the script, in the same context. Everything it needs is taken from the
+// built-ins now, so a script that replaces JSON, Object.freeze or String.prototype.slice afterwards
+// changes only its own copy of them. It returns the three functions the host keeps handles to.
+const PRELUDE = `(() => {
+  'use strict';
+  const parse = JSON.parse, stringify = JSON.stringify, freeze = Object.freeze;
+  const isArray = Array.isArray, keys = Object.keys, toStr = String;
+  const slice = Function.prototype.call.bind(String.prototype.slice);
+  const push = Function.prototype.call.bind(Array.prototype.push);
+  const MAX_LINES = __MAX_LINES__, MAX_CHARS = __MAX_CHARS__, MAX_REASON = __MAX_REASON__;
+  const lines = [];
+  const deepFreeze = (v) => {
+    if (v !== null && typeof v === 'object') {
+      for (const k of keys(v)) deepFreeze(v[k]);
+      freeze(v);
+    }
+    return v;
+  };
+  const text = (v) => {
+    try {
+      if (typeof v === 'string') return v;
+      if (v !== null && typeof v === 'object' && typeof v.message === 'string') {
+        return (typeof v.name === 'string' && v.name !== '' ? v.name + ': ' : '') + v.message;
+      }
+      return toStr(v);
+    } catch (e) {
+      return '(unprintable)';
+    }
+  };
+  const log = (...args) => {
+    if (lines.length >= MAX_LINES) return;
+    let line = '';
+    for (let i = 0; i < args.length && line.length < MAX_CHARS; i++) {
+      line += (i > 0 ? ' ' : '') + slice(text(args[i]), 0, MAX_CHARS);
+    }
+    push(lines, slice(line, 0, MAX_CHARS));
+  };
+  globalThis.console = freeze({ log, info: log, warn: log, error: log, debug: log });
+  const run = (factsJson, paramsJson) => {
+    const facts = deepFreeze(parse(factsJson));
+    const params = deepFreeze(parse(paramsJson));
+    if (typeof decide !== 'function') {
+      throw new Error('the script defines no decide(facts, params) function');
+    }
+    const answer = decide(facts, params);
+    if (answer !== null && typeof answer === 'object' && typeof answer.then === 'function') {
+      throw new Error('decide returned a promise: it must return an output id');
+    }
+    if (typeof answer === 'string') return stringify({ output: answer, reason: null });
+    if (answer !== null && typeof answer === 'object' && !isArray(answer)) {
+      const output = answer.output, reason = answer.reason;
+      if (typeof output !== 'string') throw new Error('decide returned an object without output');
+      if (reason !== undefined && reason !== null && typeof reason !== 'string') {
+        throw new Error('decide returned a reason that is not text');
+      }
+      return stringify({ output, reason: reason == null ? null : slice(reason, 0, MAX_REASON) });
+    }
+    throw new Error('decide must return an output id, got ' + (answer === null ? 'null' : typeof answer));
+  };
+  const takeLog = () => stringify(lines);
+  const describe = (e) => slice(text(e), 0, MAX_REASON);
+  return { run, takeLog, describe };
+})()`;
+
+function prelude(limits: ScriptRunLimits): string {
+  return PRELUDE.replace('__MAX_LINES__', String(limits.maxLogLines))
+    .replace('__MAX_CHARS__', String(limits.maxLogLineChars))
+    .replace('__MAX_REASON__', String(limits.maxReasonChars));
+}
+
+/** A string handle's text when it is a string of at most `max` characters, else null. */
+function boundedString(ctx: QuickJSContext, h: QuickJSHandle, max: number): string | null {
+  if (ctx.typeof(h) !== 'string') return null;
+  const length = ctx.getNumber(ctx.getProp(h, 'length'));
+  if (!(length <= max)) return null;
+  return ctx.getString(h);
+}
+
+function errorKind(message: string): ScriptFailureKind {
+  if (/\binterrupted\b/.test(message)) return 'timeout';
+  if (/out of memory/i.test(message)) return 'memory';
+  return 'error';
+}
+
+function failureText(kind: ScriptFailureKind, message: string, cpuMs: number): string {
+  if (kind === 'timeout') return `the script ran out of time (${cpuMs} ms)`;
+  if (kind === 'memory') return 'the script ran out of memory';
+  return message;
+}
+
+/**
+ * Runs `decide(facts, params)` of `script` once. Never throws: a failure of the script is a
+ * failed result; a failure of the engine itself (the WebAssembly instance aborted) is one too,
+ * with `recycle` set.
+ */
+export async function runInSandbox(
+  newModule: ModuleFactory,
+  run: SandboxRun,
+): Promise<SandboxAnswer> {
+  const now = run.now ?? Date.now;
+  const started = now();
+  const ms = () => Math.max(0, now() - started);
+  const { limits } = run;
+  let log: string[] = [];
+  try {
+    const module = await newModule();
+    const runtime = module.newRuntime();
+    runtime.setMemoryLimit(limits.memoryMb * 1024 * 1024);
+    runtime.setMaxStackSize(limits.stackKb * 1024);
+    let deadline = now() + SETUP_MS;
+    // Whether the script itself ran into its CPU deadline: that is a timeout whatever message
+    // the interrupted error carries (describing it may itself be cut short on a busy machine).
+    let inScript = false;
+    let timedOut = false;
+    runtime.setInterruptHandler(() => {
+      if (now() <= deadline) return false;
+      if (inScript) timedOut = true;
+      return true;
+    });
+    const ctx = runtime.newContext();
+    const helpers = ctx.evalCode(prelude(limits), 'prelude.js');
+    if (helpers.error) throw new Error('the sandbox prelude failed');
+    const fns = helpers.value;
+    const runFn = ctx.getProp(fns, 'run');
+    const takeLog = ctx.getProp(fns, 'takeLog');
+    const describe = ctx.getProp(fns, 'describe');
+
+    const readLog = (): string[] => {
+      deadline = now() + READ_BACK_MS;
+      const r = ctx.callFunction(takeLog, ctx.undefined);
+      if (r.error) return [];
+      const maxChars = (limits.maxLogLineChars + 2) * 6 * (limits.maxLogLines + 1);
+      const json = boundedString(ctx, r.value, maxChars);
+      if (json === null) return [];
+      const parsed: unknown = JSON.parse(json);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((l): l is string => typeof l === 'string')
+        .slice(0, limits.maxLogLines)
+        .map((l) => l.slice(0, limits.maxLogLineChars));
+    };
+    const failed = (error: QuickJSHandle): SandboxAnswer => {
+      inScript = false;
+      deadline = now() + READ_BACK_MS;
+      const d = ctx.callFunction(describe, ctx.undefined, error);
+      const message =
+        (d.error ? null : boundedString(ctx, d.value, limits.maxReasonChars)) ??
+        'the script failed';
+      const kind = timedOut ? 'timeout' : errorKind(message);
+      log = readLog();
+      return {
+        result: { ok: false, kind, error: failureText(kind, message, limits.cpuMs), log, ms: ms() },
+        recycle: false,
+      };
+    };
+
+    deadline = now() + limits.cpuMs;
+    inScript = true;
+    const evaluated = ctx.evalCode(run.script, 'script.js');
+    if (evaluated.error) return failed(evaluated.error);
+    const answer = ctx.callFunction(
+      runFn,
+      ctx.undefined,
+      ctx.newString(run.facts),
+      ctx.newString(run.params),
+    );
+    if (answer.error) return failed(answer.error);
+    inScript = false;
+    // The answer is JSON our prelude built; a script that tampered with it only spoils its own run.
+    const json = boundedString(ctx, answer.value, limits.maxResultBytes);
+    log = readLog();
+    if (json === null) {
+      return {
+        result: { ok: false, kind: 'error', error: 'the answer is too large', log, ms: ms() },
+        recycle: false,
+      };
+    }
+    const parsed = JSON.parse(json) as { output?: unknown; reason?: unknown };
+    if (typeof parsed.output !== 'string') throw new Error('the answer has no output');
+    const reason =
+      typeof parsed.reason === 'string' ? parsed.reason.slice(0, limits.maxReasonChars) : null;
+    return { result: { ok: true, output: parsed.output, reason, log, ms: ms() }, recycle: false };
+  } catch (e) {
+    // The WebAssembly instance itself failed (an abort, the engine's own stack): the instance is
+    // dropped with this run, and the host is replaced to be sure.
+    const message = e instanceof Error ? e.message : String(e);
+    const memory = /out of memory|out of bounds memory|cannot enlarge memory/i.test(message);
+    const kind: ScriptFailureKind = memory ? 'memory' : 'error';
+    const error = memory
+      ? 'the script ran out of memory'
+      : /call stack/i.test(message)
+        ? 'the script went too deep (stack overflow)'
+        : 'the script sandbox failed';
+    return { result: { ok: false, kind, error, log, ms: ms() }, recycle: true };
+  }
+}

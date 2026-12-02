@@ -78,7 +78,7 @@ function refusedWhileStopping(err: unknown): InstallResult {
 export class PluginService {
   private readonly installer: Installer;
   private readonly catalogs: PluginCatalogs;
-  private readonly supervisor: PluginSupervisor;
+  readonly supervisor: PluginSupervisor; // public for its plugin users (the script host shares them)
   private readonly triggerDedup = new TriggerDedup(); // in memory: a restart clears it
   private readonly limits: SupervisorLimits;
   private readonly sdkVersion: string;

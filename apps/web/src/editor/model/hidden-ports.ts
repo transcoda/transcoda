@@ -1,6 +1,6 @@
 import type { NodeInfo } from '@transcoda/contract';
 import { type Edge, type NodeInstance, portShown, type WorkflowGraph } from '@transcoda/shared';
-import type { Catalog, PortSpec } from '../../hooks/use-catalog.ts';
+import { type Catalog, nodeDef, type PortSpec } from '../../hooks/use-catalog.ts';
 
 /**
  * The outputs a node shows for its settings: an output with `shownWhen` exists only while its
@@ -16,7 +16,7 @@ export function hiddenPortEdges(g: WorkflowGraph, catalog: Catalog): Edge[] {
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
   return g.edges.filter((e) => {
     const node = byId.get(e.from.node);
-    const def = node && catalog.byType.get(node.type);
+    const def = node && nodeDef(catalog, node);
     const port = def?.outputs.find((p) => p.id === e.from.port);
     return node !== undefined && port !== undefined && !portShown(port, node.settings);
   });
@@ -45,7 +45,7 @@ export function removedNotice(
   const labels = new Set<string>();
   for (const e of removed) {
     const node = g.nodes.find((n) => n.id === e.from.node);
-    const def = node && catalog.byType.get(node.type);
+    const def = node && nodeDef(catalog, node);
     labels.add(def?.outputs.find((p) => p.id === e.from.port)?.label ?? e.from.port);
   }
   const from = [...labels].join(' and ');

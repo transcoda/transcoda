@@ -54,6 +54,7 @@ const EXPECTED: Record<string, string> = {
   'workflows.save': 'workflows:write',
   'workflows.validate': 'read',
   'workflows.activate': 'workflows:activate (human)',
+  'workflows.acceptScripts': 'workflows:scripts (human)',
   'workflows.deactivate': 'workflows:activate (human)',
   'workflows.rename': 'workflows:write',
   'workflows.delete': 'workflows:write',

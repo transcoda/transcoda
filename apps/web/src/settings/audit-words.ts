@@ -3,8 +3,8 @@ import type { AuditAction, AuditArea } from '@transcoda/shared';
 import { fmtBytes } from '../lib/bytes.ts';
 
 /**
- * How the audit log page words each action. Keyed by `AUDIT_ACTIONS`, so a new action (a future
- * `workflow.script_changed`, say) does not type-check until it has its words here.
+ * How the audit log page words each action. Keyed by `AUDIT_ACTIONS`, so a new action (such as
+ * `workflow.script_changed`) does not type-check until it has its words here.
  */
 export const AUDIT_ACTION_WORDS: Record<AuditAction, string> = {
   'auth.setup': 'Created the first account',
@@ -22,6 +22,8 @@ export const AUDIT_ACTION_WORDS: Record<AuditAction, string> = {
   'workflow.activated': 'Activated a workflow',
   'workflow.deactivated': 'Deactivated a workflow',
   'workflow.deleted': 'Deleted a workflow',
+  'workflow.script_changed': 'Changed script code',
+  'workflow.scripts_accepted': 'Accepted script code',
   'plugin.installed': 'Installed a plugin',
   'plugin.updated': 'Updated a plugin',
   'plugin.removed': 'Removed a plugin',

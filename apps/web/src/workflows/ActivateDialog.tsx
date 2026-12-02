@@ -29,6 +29,16 @@ export function libraryTakenText(library: string, workflow: string, version: num
   return `${library} is fed by ${workflow} v${version}. Deactivate it or point this Library input elsewhere.`;
 }
 
+/** Script node code waiting for an admin (SCRIPTS_NOT_ACCEPTED), as the dialog shows it. */
+type WaitingScript = {
+  workflowId: string;
+  workflowName: string;
+  version: number;
+  nodeId: string;
+  title: string;
+  script: string;
+};
+
 export const LIBRARY_MISSING_TEXT =
   'The Library input names a library that no longer exists. Pick a library first.';
 
@@ -101,6 +111,9 @@ export function ActivateDialog({
   const [binding, setBinding] = useState<Binding | null>(null);
   /** The server's LIBRARY_TAKEN / LIBRARY_MISSING, as the sentence that replaces the library line. */
   const [libraryRefused, setLibraryRefused] = useState<string | null>(null);
+  /** Imported Script node code no admin has accepted yet (docs/script-node.md, "Import"). */
+  const [scripts, setScripts] = useState<WaitingScript[] | null>(null);
+  const mayAccept = useContext(AuthContext)?.can('workflows:scripts') ?? true;
 
   const { id, name } = workflow;
   const active = workflow.active;
@@ -120,6 +133,7 @@ export function ActivateDialog({
     setJobs(null);
     setBinding(null);
     setLibraryRefused(null);
+    setScripts(null);
     // This version's graph names its library and, with the active one, feeds the diff.
     const own = safe(api.workflows.get({ id, version }));
     void (async () => {
@@ -191,18 +205,31 @@ export function ActivateDialog({
       ? libraryTakenText(binding.name, feeds.name, feeds.version)
       : null;
   const libraryBlock = libraryRefused ?? takenBy;
-  const blocked = errors !== null || libraryBlock !== null;
+  const blocked = errors !== null || libraryBlock !== null || (scripts !== null && !mayAccept);
 
   async function activate() {
     if (!settled || pending || blocked) return;
     setPending(true);
     setFailed(false);
+    // The person read the code shown and accepts it first (an admin's session only).
+    if (scripts !== null) {
+      const [aErr] = await safe(api.workflows.acceptScripts({ id, version }));
+      if (aErr) {
+        setPending(false);
+        setFailed(true);
+        return;
+      }
+    }
     const [err, result] = await safe(api.workflows.activate({ id, version, confirm: true }));
     setPending(false);
     if (err) {
       if (isDefinedError(err) && err.code === 'LIBRARY_TAKEN') {
         const { library, workflow: feeder } = err.data;
         setLibraryRefused(libraryTakenText(library.name, feeder.name, feeder.version));
+        return;
+      }
+      if (isDefinedError(err) && err.code === 'SCRIPTS_NOT_ACCEPTED') {
+        setScripts(err.data.scripts);
         return;
       }
       if (isDefinedError(err) && err.code === 'LIBRARY_MISSING') {
@@ -243,7 +270,7 @@ export function ActivateDialog({
             aria-busy={pending}
             onClick={() => void activate()}
           >
-            {activateLabel(active, version)}
+            {scripts !== null ? 'Accept code and activate' : activateLabel(active, version)}
           </button>
         </>
       }
@@ -319,6 +346,25 @@ export function ActivateDialog({
             </div>
           )}
         </>
+      )}
+      {scripts !== null && (
+        <section className="activate-scripts" aria-labelledby="activate-scripts-title">
+          <h3 id="activate-scripts-title">Script code to accept</h3>
+          <p>
+            {mayAccept
+              ? 'This version runs code nobody here has accepted yet (an import, or a copy of one). Read it before it runs on your files.'
+              : 'This version runs code an admin has not accepted yet. Ask an admin to activate it.'}
+          </p>
+          {scripts.map((s) => (
+            <figure key={`${s.workflowId}@${s.version}:${s.nodeId}`}>
+              <figcaption>
+                {s.title}
+                {s.workflowId === id ? '' : ` · in ${s.workflowName} v${s.version}`}
+              </figcaption>
+              <pre className="activate-script-code">{s.script}</pre>
+            </figure>
+          ))}
+        </section>
       )}
       {failed && (
         <div className="alert alert-danger" role="alert">
