@@ -1,6 +1,6 @@
 import type { Job, JobDetail } from '@transcoda/contract';
 import { JobResultSchema } from '@transcoda/contract';
-import { branchWord, JobStateSchema } from '@transcoda/shared';
+import { branchWord, JobStateSchema, type JsonValue } from '@transcoda/shared';
 import { z } from 'zod';
 import { OUTSIDE_TEXT, quoted } from '../tool.ts';
 
@@ -125,6 +125,18 @@ const NodeReasonText = z
     `The node's own reason. For a plugin node (source plugin) the plugin wrote it, a finish step's answer included; for a Script node (source script) its code wrote it; a core node's reason can quote file names and media tags. ${OUTSIDE_TEXT}`,
   );
 
+const ScriptValuesSchema = z
+  .record(z.string(), z.unknown())
+  .describe(
+    `A Script node's decision only (source script): the values its code returned for later steps, by the id its header declares, checked against the declared types. Written by its code from the file's facts (they can quote file names and media tags): ${OUTSIDE_TEXT}`,
+  );
+
+/** A Script node's values in its decide entry's findings (nodes/core/script.ts), else undefined. */
+function scriptValuesOf(e: JobDetail['trace'][number]): Record<string, JsonValue> | undefined {
+  const v = e.source === 'script' ? e.findings.values : undefined;
+  return v !== null && typeof v === 'object' && !Array.isArray(v) ? v : undefined;
+}
+
 export const JobReportShape = {
   ...JobBriefShape,
   failingNode: z
@@ -157,6 +169,7 @@ export const JobReportShape = {
       port: z.string().nullable(),
       reason: NodeReasonText,
       source: SourceSchema,
+      values: ScriptValuesSchema.optional(),
     }),
   ),
   result: JobResultSchema.nullable().describe(
@@ -261,6 +274,7 @@ export function jobReport(detail: JobDetail, titles: Titles): JobReport {
       port: e.port,
       reason: e.reason,
       source: e.source ?? 'core',
+      ...(scriptValuesOf(e) ? { values: scriptValuesOf(e) } : {}),
     })),
     result: detail.result,
     plan: detail.plan && {
@@ -347,6 +361,29 @@ export function jobReportText(r: JobReport): string {
     if (d.phase !== 'finish' || d.attempt !== lastAttempt) continue;
     const prev = finish.get(d.nodeId);
     if (!prev || d.seq > prev.seq) finish.set(d.nodeId, d);
+  }
+  // Each Script node's values of the last attempt: its code wrote them, so text is quoted.
+  const valued = new Map<string, JobReport['decisions'][number]>();
+  for (const d of r.decisions) {
+    if (d.values && d.attempt === lastAttempt) valued.set(nodeKey(d.nodeId, d.workflowPath), d);
+  }
+  if (valued.size > 0) {
+    const text = (v: JsonValue): string => {
+      fromScript = true;
+      return typeof v === 'string' ? quoted(v) : quoted(JSON.stringify(v));
+    };
+    const shown = (v: JsonValue): string =>
+      v === null || typeof v === 'number' || typeof v === 'boolean' ? String(v) : text(v);
+    lines.push(
+      `Script values: ${[...valued.values()]
+        .map(
+          (d) =>
+            `${titled(d.title, d.source)} — ${Object.entries(d.values ?? {})
+              .map(([id, v]) => `${id} ${shown(v as JsonValue)}`)
+              .join(', ')}`,
+        )
+        .join('; ')}`,
+    );
   }
   if (finish.size > 0) {
     const list = [...finish.values()].sort((a, b) => a.seq - b.seq);

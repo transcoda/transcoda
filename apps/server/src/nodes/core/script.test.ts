@@ -1,4 +1,4 @@
-import type { ScriptFacts, ScriptRunResult } from '@transcoda/shared';
+import type { JsonValue, ScriptFacts, ScriptRunResult } from '@transcoda/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { probeOf } from '../../engine/testing/builders.ts';
 import type { CoreTools, ScriptRunInput } from '../core-tools.ts';
@@ -29,13 +29,30 @@ function withRunner(answer: (input: ScriptRunInput) => ScriptRunResult) {
   return { ctx, runScript };
 }
 
-const ok = (output: string, reason: string | null = null): ScriptRunResult => ({
+const ok = (
+  output: string | null,
+  reason: string | null = null,
+  values: Record<string, JsonValue> | null = null,
+): ScriptRunResult => ({
   ok: true,
   output,
   reason,
+  values,
   log: ['hello'],
   ms: 3.4,
 });
+
+const VALUES = `// @output big Big
+// @output small Small
+// @value language language Original language
+// @value tier low|high? Tier
+// @value gb number Size (GB)
+function decide(facts) { return 'big'; }
+`;
+
+const COMPUTE = `// @value language language Original language
+function compute(facts) { return { language: 'eng' }; }
+`;
 
 describe('core:script', () => {
   it('takes the output the script returns, with the facts and the parameters', async () => {
@@ -59,6 +76,56 @@ describe('core:script', () => {
     expect(input.facts.video).toHaveLength(1);
     expect(input.facts.streams).toHaveLength(3);
     expect(input.facts.audio[0]).toMatchObject({ codec: 'aac', language: 'eng' });
+    expect(input.entry).toBe('decide');
+  });
+
+  it('keeps the values the script returns, checked against the header', async () => {
+    const { ctx } = withRunner(() => ok('small', null, { language: 'fra', gb: 2.5 }));
+    expect(await decide(script, ctx, { script: VALUES })).toEqual({
+      port: 'small',
+      reason: 'decided → Small',
+      // The nullable tier, left out, is null.
+      findings: {
+        output: 'small',
+        values: { language: 'fra', tier: null, gb: 2.5 },
+        log: ['hello'],
+        ms: 3,
+      },
+    });
+  });
+
+  it('runs compute for a script with values and no output, and leaves by Next', async () => {
+    const { ctx, runScript } = withRunner(() => ok(null, null, { language: 'eng' }));
+    expect(await decide(script, ctx, { script: COMPUTE })).toEqual({
+      port: 'next',
+      reason: 'computed language "eng" → Next',
+      findings: { output: 'next', values: { language: 'eng' }, log: ['hello'], ms: 3 },
+    });
+    expect(runScript).toHaveBeenCalledWith(expect.objectContaining({ entry: 'compute' }));
+  });
+
+  it('leaves by Error when a value does not check, naming it', async () => {
+    const cases: [Record<string, unknown> | null, string][] = [
+      [null, 'value language is missing (declare its type with a trailing ? if it may be)'],
+      [
+        { language: 'english', gb: 1 },
+        'value language must be a language code such as eng, got "english"',
+      ],
+      [{ language: 'eng', gb: '4' }, 'value gb must be a number, got "4"'],
+      [{ language: 'eng', gb: 1, tier: 'mid' }, 'value tier must be one of low, high, got "mid"'],
+      [
+        { language: 'eng', gb: 1, extra: true },
+        'the script returned a value "extra" it does not declare (language, tier, gb)',
+      ],
+    ];
+    for (const [values, reason] of cases) {
+      const { ctx } = withRunner(() => ok('big', null, values as never));
+      expect(await decide(script, ctx, { script: VALUES }), reason).toEqual({
+        port: 'error',
+        reason,
+        findings: { log: ['hello'], ms: 3 },
+      });
+    }
   });
 
   it('leaves by Error for a failure, an unknown output, a bad header or no sandbox', async () => {
@@ -84,7 +151,8 @@ describe('core:script', () => {
     const never = withRunner(() => ok('big'));
     expect(await decide(script, never.ctx, { script: 'function decide() {}' })).toMatchObject({
       port: 'error',
-      reason: 'the header: declare at least one output with // @output <id>',
+      reason:
+        'the header: declare at least one output with // @output <id>, or a value with // @value <id> <type>',
     });
     expect(await decide(script, never.ctx, { script: '  ' })).toMatchObject({
       reason: 'the script is empty',

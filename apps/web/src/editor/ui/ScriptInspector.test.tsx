@@ -4,6 +4,7 @@ import {
   type NodeInstance,
   SCRIPT_TEMPLATE,
   SCRIPT_TYPE,
+  SCRIPT_VALUE_TEMPLATE,
   type WorkflowGraph,
 } from '@transcoda/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -63,6 +64,26 @@ describe('ScriptInspector', () => {
     const { lastSettings } = renderNode({ script: '', params: {} });
     fireEvent.click(screen.getByRole('button', { name: 'Start from the example' }));
     expect(lastSettings()).toEqual({ script: SCRIPT_TEMPLATE, params: {} });
+  });
+
+  it('an empty node can start from the example that computes a value', () => {
+    const { lastSettings } = renderNode({ script: '', params: {} });
+    fireEvent.click(screen.getByRole('button', { name: 'Example that computes a value' }));
+    expect(lastSettings()).toEqual({ script: SCRIPT_VALUE_TEMPLATE, params: {} });
+  });
+
+  it('lists the values the header declares with their types; a compute script leaves by Next', () => {
+    renderNode({
+      script: '// @value tier low|high? Size tier\n// @value gb number\nfunction compute() {}',
+      params: {},
+    });
+    const values = screen.getByRole('list', { name: 'Values' });
+    expect(values.textContent).toContain('Size tier');
+    expect(values.textContent).toContain('low|high?');
+    expect(values.textContent).toContain('gb gb number');
+    const outputs = screen.getByText('Next').closest('ul');
+    expect(outputs?.textContent).toContain('Error');
+    expect(screen.getByText(/compute\(facts, params\) returns an object/)).toBeTruthy();
   });
 
   it('shows the outputs and the parameters the header declares, and writes their values', () => {

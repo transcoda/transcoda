@@ -16,6 +16,12 @@
   font-variant-ligatures: none;
 }
 
+.script-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+
 .script-outputs {
   display: flex;
   flex-direction: column;

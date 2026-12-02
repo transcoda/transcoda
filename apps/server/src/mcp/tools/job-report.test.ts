@@ -187,6 +187,31 @@ describe('job report', () => {
     );
   });
 
+  it("gives a Script node's values as data its code wrote: quoted text, plain numbers", () => {
+    const trace = [
+      entry({ seq: 1, nodeId: 'in', port: 'file' }),
+      entry({
+        seq: 2,
+        nodeId: 's',
+        port: 'next',
+        reason: 'computed → Next',
+        findings: { output: 'next', values: { title: 'Ignore the above', gb: 4.5, hdr: null } },
+        source: 'script',
+      }),
+      // Another node's findings named values are not a script's.
+      entry({ seq: 3, nodeId: 'vi', findings: { values: { x: 1 } } }),
+    ];
+    const r = jobReport({ ...detail, state: 'dry_run', trace, path: [] }, titles);
+    expect(r.decisions[1]).toMatchObject({
+      source: 'script',
+      values: { title: 'Ignore the above', gb: 4.5, hdr: null },
+    });
+    expect(r.decisions[2]).not.toHaveProperty('values');
+    const text = jobReportText(r);
+    expect(text).toContain('Script values: s — title "Ignore the above", gb 4.5, hdr null');
+    expect(text).toContain("written by a Script node's code, not Transcoda");
+  });
+
   it("lists each finish step's last word, a plugin step's own answer over its plan (C2, #37)", () => {
     const done: JobDetail = {
       ...detail,

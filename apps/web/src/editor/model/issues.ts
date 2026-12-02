@@ -117,6 +117,7 @@ function lookFor(issue: Issue, type: string | undefined): Look {
     case 'RENDER_BYPASSED':
     case 'DAMAGED_ONLY':
     case 'DAMAGED_ONLY_NOTIFY':
+    case 'SCRIPT_VALUE_BEFORE':
       return { badge: 'not-allowed', word: 'not allowed here', border: 'red' };
     case 'NODE_OUTDATED':
       // An inspector note; the server reports it as an error today, which blocks enabling.
@@ -212,6 +213,7 @@ const EDGE_CODES: ReadonlySet<string> = new Set([
   'SIZE_GATE_SHARED_OUTPUT',
   'PORT_HIDDEN',
   'RENDER_SHARED_OUTPUT',
+  'SCRIPT_VALUE_BEFORE',
 ]);
 
 /** `intoBroken` is `edgesIntoBroken(graph, states)`: edges drawn broken because their target is. */

@@ -397,7 +397,7 @@
       "version": 1,
       "kind": "condition",
       "title": "Script",
-      "description": "A short JavaScript function that decides which output the file takes, from read-only facts about it.",
+      "description": "A short JavaScript function that decides which output the file takes, or computes values for later steps, from read-only facts about it.",
       "icon": "code",
       "inputs": [
         {

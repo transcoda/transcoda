@@ -1,4 +1,5 @@
 import type { JsonValue } from '../json.ts';
+import { parseScriptValueType, type ScriptValue, scriptValuePortType } from './script-values.ts';
 
 /**
  * The Script node (`core:script`, docs/script-node.md): a short JavaScript function that decides
@@ -9,6 +10,8 @@ import type { JsonValue } from '../json.ts';
 export const SCRIPT_TYPE = 'core:script';
 /** The output a script that throws, times out, runs out of memory or answers badly leaves by. */
 export const SCRIPT_ERROR_PORT = 'error';
+/** The one file output of a script that only computes values (its header declares no output). */
+export const SCRIPT_NEXT_PORT = 'next';
 
 /** The bounds every run and every script text is held to (docs/script-node.md, "Limits"). */
 export const SCRIPT_LIMITS = {
@@ -20,15 +23,16 @@ export const SCRIPT_LIMITS = {
   memoryMb: 32,
   /** The QuickJS stack, well below the WebAssembly engine's own. */
   stackKb: 256,
-  /** Declared outputs (the error output aside) and parameters. */
+  /** Declared outputs (the error output aside), parameters and values. */
   maxOutputs: 8,
   maxParams: 16,
+  maxValues: 8,
   /** `console` lines kept per run, and characters per line. */
   maxLogLines: 20,
   maxLogLineChars: 500,
   /** Characters of the reason a script returns, and of an error message. */
   maxReasonChars: 300,
-  /** Bytes of the JSON a script returns (its answer, before it is checked). */
+  /** Bytes of the JSON a script returns (its answer and values, before they are checked). */
   maxResultBytes: 4_096,
 } as const;
 
@@ -53,6 +57,8 @@ export interface ScriptParam {
 export interface ScriptHeader {
   outputs: ScriptOutput[];
   params: ScriptParam[];
+  /** The values the script computes for later nodes (`script-values.ts`). */
+  values: ScriptValue[];
   /** What is wrong with the header, one sentence each; the node is invalid while any is left. */
   problems: string[];
 }
@@ -66,15 +72,19 @@ const DIRECTIVE = /^\s*\/\/\s*@([a-z]+)\b(.*)$/;
  * // @output big Big file
  * // @output small Small file
  * // @param minGb number Minimum size (GB)
+ * // @value tier low|high Size tier
  * ```
  *
  * `@output <id> [label]` declares an output (the label defaults to the id); `@param <id> <type>
- * [label]` a parameter of type number, text or boolean that the node's settings fill in. Other
- * comment lines are left alone. Nothing here runs the script.
+ * [label]` a parameter of type number, text or boolean that the node's settings fill in; `@value
+ * <id> <type> [label]` a value the script returns for later nodes. A header with values and no
+ * output is a script that only computes: its file leaves by Next. Other comment lines are left
+ * alone. Nothing here runs the script.
  */
 export function parseScriptHeader(text: string): ScriptHeader {
   const outputs: ScriptOutput[] = [];
   const params: ScriptParam[] = [];
+  const values: ScriptValue[] = [];
   const problems: string[] = [];
   const ids = new Set<string>();
   for (const line of text.split('\n')) {
@@ -125,22 +135,75 @@ export function parseScriptHeader(text: string): ScriptHeader {
         type: type as ScriptParamType,
         label: (label.join(' ') || id).slice(0, LABEL_MAX),
       });
+    } else if (directive === 'value') {
+      const [id = '', type = '', ...label] = words;
+      if (!SCRIPT_ID_PATTERN.test(id)) {
+        problems.push(
+          `@value needs an id of letters, digits and _ that starts with a letter, got "${id}"`,
+        );
+        continue;
+      }
+      if (id === SCRIPT_ERROR_PORT || id === SCRIPT_NEXT_PORT) {
+        problems.push(`"${id}" is the name of a script's own output; pick another id`);
+        continue;
+      }
+      const parsed = parseScriptValueType(type);
+      if (typeof parsed === 'string') {
+        problems.push(`@value ${id} ${parsed}`);
+        continue;
+      }
+      if (ids.has(id)) {
+        problems.push(`"${id}" is declared twice`);
+        continue;
+      }
+      ids.add(id);
+      values.push({ id, ...parsed, label: (label.join(' ') || id).slice(0, LABEL_MAX) });
     } else {
-      problems.push(`unknown header line @${directive}: use @output or @param`);
+      problems.push(`unknown header line @${directive}: use @output, @param or @value`);
     }
   }
-  if (outputs.length === 0) problems.push('declare at least one output with // @output <id>');
+  if (outputs.length === 0 && values.length === 0) {
+    problems.push(
+      'declare at least one output with // @output <id>, or a value with // @value <id> <type>',
+    );
+  }
   if (outputs.length > SCRIPT_LIMITS.maxOutputs) {
     problems.push(`at most ${SCRIPT_LIMITS.maxOutputs} outputs`);
   }
   if (params.length > SCRIPT_LIMITS.maxParams) {
     problems.push(`at most ${SCRIPT_LIMITS.maxParams} parameters`);
   }
+  if (values.length > SCRIPT_LIMITS.maxValues) {
+    problems.push(`at most ${SCRIPT_LIMITS.maxValues} values`);
+  }
   return {
     outputs: outputs.slice(0, SCRIPT_LIMITS.maxOutputs),
     params: params.slice(0, SCRIPT_LIMITS.maxParams),
+    values: values.slice(0, SCRIPT_LIMITS.maxValues),
     problems,
   };
+}
+
+/**
+ * Which function the sandbox calls: `decide(facts, params)` when the header declares outputs,
+ * `compute(facts, params)` when it declares only values.
+ */
+export type ScriptEntry = 'decide' | 'compute';
+
+export function scriptEntry(header: Pick<ScriptHeader, 'outputs' | 'values'>): ScriptEntry {
+  return header.outputs.length === 0 && header.values.length > 0 ? 'compute' : 'decide';
+}
+
+/**
+ * The file outputs a header gives the node: its `@output` lines, or Next for a script that only
+ * computes values; none while it declares neither.
+ */
+export function scriptFileOutputs(
+  header: Pick<ScriptHeader, 'outputs' | 'values'>,
+): ScriptOutput[] {
+  return scriptEntry(header) === 'compute'
+    ? [{ id: SCRIPT_NEXT_PORT, label: 'Next' }]
+    : header.outputs;
 }
 
 function asObject(v: JsonValue | undefined): Record<string, JsonValue> {
@@ -154,9 +217,10 @@ export function scriptTextOf(settings: JsonValue | undefined): string {
 }
 
 /**
- * A node's output ports: for a Script node, the outputs its header declares, then the node's own
- * (Error); for any other node type, its own as they are. The engine, validation and the editor
- * all go through this, so a header change redraws the ports and re-checks the edges.
+ * A node's output ports: for a Script node, the file outputs its header declares (Next for a
+ * script that only computes), then the node's own (Error), then a `data:*` output per value; for
+ * any other node type, its own as they are. The engine, validation and the editor all go through
+ * this, so a header change redraws the ports and re-checks the edges.
  */
 export function nodeOutputsOf<P extends { id: string; label: string; type: string }>(
   type: string,
@@ -164,10 +228,14 @@ export function nodeOutputsOf<P extends { id: string; label: string; type: strin
   settings: JsonValue | undefined,
 ): P[] {
   if (type !== SCRIPT_TYPE) return [...outputs];
-  const declared = parseScriptHeader(scriptTextOf(settings)).outputs.map(
+  const header = parseScriptHeader(scriptTextOf(settings));
+  const declared = scriptFileOutputs(header).map(
     (o) => ({ id: o.id, label: o.label, type: 'file' }) as P,
   );
-  return [...declared, ...outputs];
+  const values = header.values.map(
+    (v) => ({ id: v.id, label: v.label, type: scriptValuePortType(v) }) as P,
+  );
+  return [...declared, ...outputs, ...values];
 }
 
 /** The value a parameter's setting holds, checked against its declared type; null when unset. */
@@ -242,9 +310,19 @@ export function writesScript(changes: ScriptChanges): boolean {
 export const SCRIPT_FAILURE_KINDS = ['error', 'timeout', 'memory'] as const;
 export type ScriptFailureKind = (typeof SCRIPT_FAILURE_KINDS)[number];
 
-/** What one run gave: an output id (checked by the server against the header) or a failure. */
+/**
+ * What one run gave: an output id (null from `compute`) and the values the script returned (null
+ * when none), both checked by the server against the header; or a failure.
+ */
 export type ScriptRunResult =
-  | { ok: true; output: string; reason: string | null; log: string[]; ms: number }
+  | {
+      ok: true;
+      output: string | null;
+      reason: string | null;
+      values: Record<string, JsonValue> | null;
+      log: string[];
+      ms: number;
+    }
   | { ok: false; kind: ScriptFailureKind; error: string; log: string[]; ms: number };
 
 export const SCRIPT_FACTS_VERSION = 1;
@@ -302,8 +380,16 @@ export interface ScriptFacts {
   video: ScriptStreamFacts[];
   audio: ScriptStreamFacts[];
   subtitles: ScriptStreamFacts[];
-  /** The steps this file passed on its way here, oldest first: each node and the output it took. */
-  steps: Array<{ node: string; title: string; output: string | null }>;
+  /**
+   * The steps this file passed on its way here, oldest first: each node and the output it took,
+   * and for a Script node with values, the values it returned (checked against its header).
+   */
+  steps: Array<{
+    node: string;
+    title: string;
+    output: string | null;
+    values?: Record<string, JsonValue>;
+  }>;
   /** When the run started, ISO 8601 UTC. */
   now: string;
 }
@@ -339,7 +425,7 @@ export const SCRIPT_FACT_FIELDS: readonly ScriptFactField[] = [
   {
     path: 'facts.steps',
     type: 'Step[]',
-    about: '{ node, title, output } of each step before this one',
+    about: "{ node, title, output } of each step before this one; a Script step's values too",
   },
   { path: 'facts.now', type: 'string', about: 'When the run started, ISO 8601 UTC' },
   {
@@ -350,6 +436,18 @@ export const SCRIPT_FACT_FIELDS: readonly ScriptFactField[] = [
   },
   { path: 'params', type: 'object', about: 'The values of the @param lines, null when unset' },
 ];
+
+/** The text "Start from the value example" puts in: a script that only computes a value. */
+export const SCRIPT_VALUE_TEMPLATE = `// @value language language Original language
+// @param fallback text Language when no track is tagged
+
+// facts: the file, its streams and the steps before this one (read only).
+// Return an object with a key per @value line; later steps read them on the value ports.
+function compute(facts, params) {
+  const tagged = facts.audio.find((s) => s.default && s.language) ?? facts.audio.find((s) => s.language);
+  return { language: tagged?.language ?? params.fallback ?? 'unknown' };
+}
+`;
 
 /** The text a new Script node starts with: a header, and a decide function that uses it. */
 export const SCRIPT_TEMPLATE = `// @output large Large

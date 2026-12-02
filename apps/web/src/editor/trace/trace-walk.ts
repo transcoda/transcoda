@@ -16,7 +16,14 @@ import {
   type WorkflowGraph,
 } from '@transcoda/shared';
 import { type Catalog, nodeDef } from '../../hooks/use-catalog.ts';
-import { type CurrentNode, findingText, nodeTitle, pathKey, runTitle } from './trace-overlay.ts';
+import {
+  type CurrentNode,
+  dataOut,
+  findingText,
+  nodeTitle,
+  pathKey,
+  runTitle,
+} from './trace-overlay.ts';
 
 type Children = ReadonlyMap<string, WorkflowGraph | null | undefined>;
 
@@ -260,10 +267,7 @@ export function stopView(
         : null,
     reason: entry?.reason ?? null,
     notRun,
-    findings: Object.entries(entry?.findings ?? {}).map(([key, v]) => ({
-      key,
-      value: findingText(v),
-    })),
+    findings: findingPairs(entry),
     input: inputOf(entry),
     dataNode: false,
     changes: entry?.changes ?? null,
@@ -272,6 +276,22 @@ export function stopView(
     retried,
     plugin: entry?.source === 'plugin',
   };
+}
+
+/**
+ * A stop's findings as key and value. A Script node's values read one per line (`values.tier`),
+ * like a data node's outputs, rather than as one JSON object.
+ */
+function findingPairs(entry: TraceEntry | null): StopView['findings'] {
+  return Object.entries(entry?.findings ?? {}).flatMap(([key, v]) =>
+    key === 'values' &&
+    entry?.source === 'script' &&
+    v !== null &&
+    typeof v === 'object' &&
+    !Array.isArray(v)
+      ? Object.entries(v).map(([id, value]) => ({ key: `values.${id}`, value: findingText(value) }))
+      : [{ key, value: findingText(v) }],
+  );
 }
 
 /**
@@ -294,14 +314,15 @@ function dataInputs(
     .filter((e) => e.to.node === ref.nodeId)
     .flatMap((e) => {
       const source = level?.nodes.find((x) => x.id === e.from.node);
-      const sourceDef = source ? catalog?.byType.get(source.type) : undefined;
+      // nodeDef: a Script node's value ports are data outputs its code's header declares.
+      const sourceDef = source ? nodeDef(catalog, source) : undefined;
       const sourceRef = { workflowPath: path, nodeId: e.from.node };
       const { entry: got } = entryFor(trace, sourceRef, null);
-      const isData = got?.phase === 'data' || sourceDef?.kind === 'data';
+      const out = sourceDef?.outputs.find((p) => p.id === e.from.port);
+      const isData =
+        got?.phase === 'data' || sourceDef?.kind === 'data' || out?.type.startsWith('data:');
       if (!isData) return [];
-      const v =
-        entry?.input?.data?.[e.to.port] ??
-        (got?.phase === 'data' ? got.findings[e.from.port] : undefined);
+      const v = entry?.input?.data?.[e.to.port] ?? dataOut(got ?? undefined, e.from.port);
       return [
         {
           input: def?.inputs.find((i) => i.id === e.to.port)?.label ?? e.to.port,
