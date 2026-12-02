@@ -104,6 +104,35 @@ test('on a phone the inspector sheet shows a node in full above the issues', asy
     // ...and the issues list starts below it, not on top of it.
     expect(layout.inspector.bottom).toBeLessThanOrEqual(layout.issues.top + 1);
   }
+
+  // Scrolled anywhere, no label is hidden behind the Close row (#522): what scrolls is clipped
+  // below the row, never drawn under it. A label counts where its visible part (inside every
+  // scroller around it) reaches up into the row.
+  const covered = await sheet.evaluate(async (col) => {
+    const head = col.querySelector('.sheet-head');
+    const scroller = col.querySelector('.sheet-scroll') ?? col;
+    if (!head) throw new Error('no Close row in the inspector sheet');
+    const found: string[] = [];
+    for (let y = 0; y <= scroller.scrollHeight - scroller.clientHeight; y += 23) {
+      scroller.scrollTop = y;
+      await new Promise(requestAnimationFrame);
+      const headBottom = head.getBoundingClientRect().bottom;
+      for (const label of col.querySelectorAll('label, .tc-field-label')) {
+        const r = label.getBoundingClientRect();
+        let top = r.top;
+        let bottom = r.bottom;
+        for (let el = label.parentElement; el && el !== col.parentElement; el = el.parentElement) {
+          if (getComputedStyle(el).overflowY === 'visible') continue;
+          const clip = el.getBoundingClientRect();
+          top = Math.max(top, clip.top);
+          bottom = Math.min(bottom, clip.bottom);
+        }
+        if (bottom > top && top < headBottom - 1) found.push(`${label.textContent} at ${y}`);
+      }
+    }
+    return found;
+  });
+  expect(covered).toEqual([]);
 });
 
 // The Script code field sits at the window's right edge; its completion list stays inside the

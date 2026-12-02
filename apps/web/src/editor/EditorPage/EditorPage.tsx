@@ -1,7 +1,15 @@
 import type { WorkflowDetail } from '@transcoda/contract';
 import { hasErrors, type Issue, type WorkflowGraph } from '@transcoda/shared';
 import { ReactFlowProvider, useReactFlowStoreApi } from '@xyflow/react';
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { useLocation, useParams, useSearch } from 'wouter';
 import { api, safe } from '../../api/client.ts';
 import { describeError } from '../../api/errors.ts';
@@ -80,6 +88,12 @@ function useNarrow(): boolean {
     return () => mq.removeEventListener('change', update);
   }, []);
   return narrow;
+}
+
+/** In the phone sheet the inspector and the issues scroll in their own region below the Close row,
+ *  so nothing scrolls under that row (issue 522). The desktop column has no such wrapper. */
+function SheetScroll({ sheet, children }: { sheet: boolean; children: ReactNode }) {
+  return sheet ? <div className="sheet-scroll">{children}</div> : <>{children}</>;
 }
 
 function Editor({
@@ -628,25 +642,27 @@ function Editor({
                     </button>
                   </div>
                 )}
-                <Inspector
-                  state={state}
-                  catalog={catalog}
-                  dispatch={apply}
-                  readOnly={!editable}
-                  focusField={focusTarget}
-                  onFocused={onFocused}
-                  subworkflows={workflows ?? []}
-                  joinGroup={actions.joinGroup}
-                  groupSelection={actions.groupSelection}
-                />
-                <section aria-label="Issues" className="inspector-issues-region">
-                  <IssuesPanel
-                    issues={state.issues}
+                <SheetScroll sheet={narrow}>
+                  <Inspector
+                    state={state}
                     catalog={catalog}
-                    graph={state.draft}
-                    onFocus={focusIssue}
+                    dispatch={apply}
+                    readOnly={!editable}
+                    focusField={focusTarget}
+                    onFocused={onFocused}
+                    subworkflows={workflows ?? []}
+                    joinGroup={actions.joinGroup}
+                    groupSelection={actions.groupSelection}
                   />
-                </section>
+                  <section aria-label="Issues" className="inspector-issues-region">
+                    <IssuesPanel
+                      issues={state.issues}
+                      catalog={catalog}
+                      graph={state.draft}
+                      onFocus={focusIssue}
+                    />
+                  </section>
+                </SheetScroll>
               </aside>
             )}
           </div>

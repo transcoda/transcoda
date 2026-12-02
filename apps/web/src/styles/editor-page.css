@@ -377,6 +377,7 @@
     border-radius: 0;
   }
 
+  /* The sheet is a capped column: the Close row on top, below it the one region that scrolls. */
   .inspector-col.is-sheet {
     position: absolute;
     left: 0;
@@ -384,7 +385,6 @@
     bottom: 0;
     z-index: 15;
     max-height: 55%;
-    overflow-y: auto;
     border-left: 0;
     border-top: 1px solid var(--line-strong);
     border-radius: var(--r-md) var(--r-md) 0 0;
@@ -392,29 +392,34 @@
     box-shadow: 0 -8px 24px var(--toolbar-shadow);
   }
 
-  /* The sheet has no fixed height (max-height only), so it scrolls as one: the inspector keeps its
-     full height above the issues instead of shrinking to fit (the desktop column's
+  /* Close stays in reach while the sheet scrolls. It sits above the scrolling region, not over it:
+     a sticky row on the scroller hid whatever scrolled beneath it, a setting's label with its
+     field cut off below (#522). The line marks where the content scrolls out of view. */
+  .inspector-col.is-sheet > .sheet-head {
+    border-bottom: 1px solid var(--line);
+  }
+
+  /* The sheet has no fixed height (max-height only), so its content scrolls as one: the inspector
+     keeps its full height above the issues instead of shrinking to fit (the desktop column's
      flex: 1 1 auto and min-height: 0 squeezed it to a sliver, and its header drew over the issues
      list, #517). One scroller on a phone, so the body and the issues list do not scroll apart. */
-  .inspector-col.is-sheet > .inspector {
+  .sheet-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .sheet-scroll > .inspector {
     flex: none;
   }
 
-  .inspector-col.is-sheet .inspector-body {
+  .sheet-scroll .inspector-body {
     overflow-y: visible;
   }
 
-  .inspector-col.is-sheet .issues-list {
+  .sheet-scroll .issues-list {
     max-height: none;
     overflow-y: visible;
-  }
-
-  /* Close stays in reach while the sheet scrolls. */
-  .inspector-col.is-sheet > .sheet-head {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    background: var(--raised);
   }
 }
 
@@ -423,5 +428,5 @@
   display: flex;
   justify-content: flex-end;
   flex: none;
-  padding: var(--sp-1) var(--sp-1) 0;
+  padding: var(--sp-1);
 }
