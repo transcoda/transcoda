@@ -2,7 +2,7 @@
 // integration. Secrets are stored only sealed (AES-GCM, see crypto.ts), opened only to hand to the
 // plugin process and the fetch proxy, and never logged or returned.
 import type { PluginSettingsGetOutput, PluginSummary, PluginTestOutput } from '@transcoda/contract';
-import { createPaths, secretPaths } from '@transcoda/sdk';
+import { createPaths, secretPaths, secretUrlPaths, secretUrlProblem } from '@transcoda/sdk';
 import {
   type FetchPolicy,
   type JsonValue,
@@ -144,10 +144,30 @@ export function policyOf(
   if (!integration) return { allowedOrigins: [], allowInsecureTls: false };
   const declared =
     manifest.network === undefined ? integration.allowedOrigins : networkOrigins(manifest.network);
+  const secretUrls = secretUrlPaths(integration.settingsSchema);
   return {
     allowedOrigins: resolveAllowedOrigins(declared, settings),
     allowInsecureTls: settings.allowInsecureTls === true,
+    ...(secretUrls.length > 0 ? { secretUrls } : {}),
   };
+}
+
+/**
+ * The server's own check of each secret url (`secretUrl()`): an http(s) url with a path or query,
+ * no user info, no fragment. The plugin's zod checks the same while it runs, but a save while it
+ * is stopped falls back to the persisted JSON Schema, which cannot say this. The message never
+ * holds the value.
+ */
+function secretUrlIssues(
+  integration: PluginIntegration,
+  candidate: JsonObject,
+): Array<{ path: string; message: string; missing: boolean }> {
+  return secretUrlPaths(integration.settingsSchema).flatMap((key) => {
+    const value = candidate[key];
+    if (typeof value !== 'string' || value === '') return [];
+    const why = secretUrlProblem(value);
+    return why === null ? [] : [{ path: key, message: `the url ${why}`, missing: false }];
+  });
 }
 
 /** The stored settings, decrypted. An unreadable secret leaves the plain values and an error text. */
@@ -331,7 +351,10 @@ export class PluginSettings {
     {
       const integration = this.integrationOf(rec);
       const { candidate, secretKeys } = this.candidateOf(name, integration, input);
-      const issues = await this.validate(name, integration, candidate);
+      const issues = [
+        ...secretUrlIssues(integration, candidate),
+        ...(await this.validate(name, integration, candidate)),
+      ];
       if (issues.length > 0) {
         throw new PluginServiceError('settings-invalid', 'the settings are not valid', issues);
       }

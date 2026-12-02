@@ -50,6 +50,47 @@ export type AnyIntegration = Integration<any>;
 
 export const url = () => z.url().meta({ 'x-transcoda': 'url' });
 export const secret = () => z.string().min(1).meta({ format: 'password', 'x-transcoda': 'secret' });
+/** The JSON Schema key that marks a `secretUrl()` setting; it also carries the secret marker. */
+export const SECRET_URL_MARKER = 'x-transcoda-secret-url';
+
+/**
+ * Why `value` cannot be a secret url, or null: an http(s) url without a user name, password or
+ * fragment. Its path and query are the secret; its origin is where it may be sent.
+ */
+export function secretUrlProblem(value: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(value);
+  } catch {
+    return 'is not a url';
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+    return 'must start with https:// or http://';
+  }
+  if (u.username !== '' || u.password !== '') return 'must not hold a user name or password';
+  if (value.includes('#')) return 'must not hold a #fragment';
+  if (u.pathname === '/' && u.search === '') {
+    return 'has no path or query to keep secret: this setting is for a url with a secret in it';
+  }
+  return null;
+}
+
+/**
+ * A url that is itself a credential, such as a webhook url with a token in its path (SDK 1.12).
+ * Stored, hidden and redacted like `secret()`; its origin, and only that, may be an
+ * `allowedOrigins` entry. The plugin sees it normalized (`new URL(value).href`), the form the host
+ * turns into a token for the fetch proxy, so build request urls from it as it is.
+ */
+export const secretUrl = () =>
+  z
+    .string()
+    .min(1)
+    .superRefine((v, ctx) => {
+      const why = secretUrlProblem(v);
+      if (why !== null) ctx.addIssue({ code: 'custom', message: `the url ${why}` });
+    })
+    .transform((v) => new URL(v).href)
+    .meta({ format: 'password', 'x-transcoda': 'secret', [SECRET_URL_MARKER]: true });
 export const pathMappings = () =>
   z.array(PathMappingSchema).default([]).meta({ 'x-transcoda': 'path-mappings' });
 export const allowInsecureTls = () =>
@@ -93,6 +134,21 @@ function properties(schema: JsonValue): Record<string, JsonObject> {
 export function secretPaths(settingsSchema: JsonValue): string[] {
   return Object.entries(properties(settingsSchema))
     .filter(([, s]) => isSecretSchema(s))
+    .map(([key]) => key);
+}
+
+function isSecretUrlSchema(schema: unknown): boolean {
+  return (
+    typeof schema === 'object' &&
+    schema !== null &&
+    ((schema as JsonObject)[SECRET_URL_MARKER] === true || members(schema).some(isSecretUrlSchema))
+  );
+}
+
+/** Top-level keys of `secretUrl()` settings; each is also one of `secretPaths`. */
+export function secretUrlPaths(settingsSchema: JsonValue): string[] {
+  return Object.entries(properties(settingsSchema))
+    .filter(([, s]) => isSecretUrlSchema(s) && isSecretSchema(s))
     .map(([key]) => key);
 }
 

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { createRedactor, createTokenizer, redactJson, tokenizeJson } from './redact.ts';
+import {
+  createRedactor,
+  createTokenizer,
+  redactJson,
+  secretUrlForms,
+  secretUrlToken,
+  tokenizeJson,
+} from './redact.ts';
 
 describe('createRedactor', () => {
   it('replaces the secret wherever it appears', () => {
@@ -129,5 +136,91 @@ describe('createTokenizer', () => {
 
   it('is the plain redactor when there are no secrets', () => {
     expect(createTokenizer([], (s) => s.toUpperCase())('abc')).toBe('ABC');
+  });
+});
+
+describe('secret urls (secretUrl(), SDK 1.12)', () => {
+  const hook = 'https://hooks.example.test/api/webhooks/1234/s3cr3t-Token?thread=77';
+  const tokenize = createTokenizer(
+    [{ path: 'webhook', value: hook, url: true }],
+    createRedactor([hook]),
+  );
+
+  it('stands for the whole url with its origin and a surl token, never its path or query', () => {
+    expect(secretUrlToken('webhook', hook)).toEqual({
+      form: hook,
+      url: 'https://hooks.example.test/__TRANSCODA_SECRET__webhook__surl__',
+    });
+    expect(tokenize(`${hook}&wait=true`)).toBe(
+      'https://hooks.example.test/__TRANSCODA_SECRET__webhook__surl__&wait=true',
+    );
+  });
+
+  it('looks for the normalized url, which is what the plugin holds', () => {
+    const raw = 'https://Hooks.Example.test:443/api/webhooks/1234/s3cr3t-Token';
+    const t = createTokenizer([{ path: 'webhook', value: raw, url: true }], createRedactor([raw]));
+    expect(t('https://hooks.example.test/api/webhooks/1234/s3cr3t-Token')).toBe(
+      'https://hooks.example.test/__TRANSCODA_SECRET__webhook__surl__',
+    );
+  });
+
+  it('turns no other form of it into a token: those are redacted, so the proxy refuses them', () => {
+    const out = tokenize(
+      `?u=${encodeURIComponent(hook)} and ${Buffer.from(hook).toString('base64')}`,
+    );
+    expect(out).not.toContain('__TRANSCODA_SECRET__');
+    expect(out).toBe('?u=[redacted] and [redacted]');
+  });
+
+  it('redacts the part after the origin, whole or cut up, as written or normalized', () => {
+    const redact = createRedactor([
+      'https://Hooks.Example.test/api/webhooks/1234/s3cr3t-Token?thread=77',
+    ]);
+    for (const text of [
+      'https://hooks.example.test/api/webhooks/1234/s3cr3t-Token?thread=77',
+      'posted to /api/webhooks/1234/s3cr3t-Token?thread=77',
+      'path /api/webhooks/1234/s3cr3t-Token only',
+      'query ?thread=77 only',
+    ]) {
+      expect(redact(text), text).toContain('[redacted]');
+      expect(redact(text), text).not.toMatch(/s3cr3t|thread=77/);
+    }
+    expect(redact('https://hooks.example.test/')).toBe('https://hooks.example.test/');
+  });
+
+  it('redacts the credential on its own: the last segments, each segment, each query part', () => {
+    const tok = 'Zx9-s3cr3tTokenValue_0123';
+    const path = createRedactor([`https://hooks.example.test/api/webhooks/4417/${tok}`]);
+    for (const text of [tok, `4417/${tok}`, `webhooks/4417/${tok}`, '4417']) {
+      expect(path(`echo: ${text}`), text).toBe('echo: [redacted]');
+    }
+    // Shorter than the minimum: left readable.
+    expect(path('the api answered')).toBe('the api answered');
+    const query = createRedactor(['https://hooks.example.test/hook?key=S3cr3t%2BKey&x=1']);
+    for (const text of ['key=S3cr3t%2BKey', 'S3cr3t%2BKey', 'S3cr3t+Key']) {
+      expect(query(`echo: ${text}`), text).toBe('echo: [redacted]');
+    }
+  });
+
+  it('never lets those parts through the fetch channel in the clear', () => {
+    const tok = 'Zx9-s3cr3tTokenValue_0123';
+    const value = `https://hooks.example.test/api/hooks/4417/${tok}?key=Q-s3cr3t`;
+    const t = createTokenizer([{ path: 'webhook', value, url: true }], createRedactor([value]));
+    for (const text of [tok, `4417/${tok}`, 'key=Q-s3cr3t', 'Q-s3cr3t']) {
+      const out = t(`https://other.example.test/x?echo=${text}`);
+      expect(out, text).not.toContain(text);
+      expect(out, text).toContain('[redacted]');
+    }
+    // The secret url itself still becomes its token, its origin untouched even though a path
+    // segment of the secret ("hooks") is also part of the host name.
+    expect(t(`${value}&wait=true`)).toBe(
+      'https://hooks.example.test/__TRANSCODA_SECRET__webhook__surl__&wait=true',
+    );
+  });
+
+  it('has no url forms for a secret that is not an http(s) url', () => {
+    expect(secretUrlForms('K-123456')).toEqual([]);
+    expect(secretUrlForms('ftp://files.example.test/s3cr3t')).toEqual([]);
+    expect(secretUrlToken('webhook', 'not a url')).toBeNull();
   });
 });

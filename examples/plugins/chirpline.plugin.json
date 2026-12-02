@@ -1,0 +1,42 @@
+{
+  "transcoda": "declarative/1",
+  "name": "chirpline",
+  "version": "1.0.0",
+  "sdk": "^1.12",
+  "integration": {
+    "title": "Chirpline",
+    "settings": {
+      "webhook": {
+        "type": "secretUrl",
+        "description": "Webhook URL, from the channel's Integrations page in Chirpline"
+      }
+    },
+    "test": {
+      "request": { "method": "GET", "url": "{settings.webhook}" },
+      "message": "Connected to the Chirpline channel {response.channel}"
+    }
+  },
+  "nodes": [
+    {
+      "id": "post",
+      "title": "Post to Chirpline",
+      "description": "Posts a line to a Chirpline channel when a file is done.",
+      "icon": "bell",
+      "phase": "notify",
+      "settings": {
+        "thread": {
+          "type": "string",
+          "description": "Thread, the id of a thread to post in; empty posts to the channel",
+          "optional": true
+        }
+      },
+      "request": {
+        "method": "POST",
+        "url": "{settings.webhook}?wait=true",
+        "query": { "thread_id": "{node.thread}" },
+        "json": { "content": "{file.name} is done ({job.outcome}) in {job.workflow}" }
+      },
+      "message": "Posted to Chirpline"
+    }
+  ]
+}
