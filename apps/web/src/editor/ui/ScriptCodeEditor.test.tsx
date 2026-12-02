@@ -1,7 +1,9 @@
 import { CompletionContext } from '@codemirror/autocomplete';
+import { isolateHistory, undo } from '@codemirror/commands';
 import { javascript } from '@codemirror/lang-javascript';
 import { ensureSyntaxTree } from '@codemirror/language';
 import { diagnosticCount, forceLinting } from '@codemirror/lint';
+import { openSearchPanel } from '@codemirror/search';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
@@ -125,10 +127,40 @@ describe('ScriptCodeEditor', () => {
     );
   });
 
-  it('takes focus when the inspector opens at the code', () => {
+  it('takes focus when the overlay opens', () => {
     const { content, rerender } = renderEditor();
     rerender({ focus: true });
     expect(document.activeElement).toBe(content);
+  });
+
+  it('has line numbers, folding, the active line marked and search', () => {
+    const { view } = renderEditor();
+    expect(document.querySelector('.cm-lineNumbers')).not.toBeNull();
+    expect(document.querySelector('.cm-foldGutter')).not.toBeNull();
+    expect(document.querySelector('.cm-activeLine')).not.toBeNull();
+    act(() => {
+      openSearchPanel(view);
+    });
+    expect(screen.getByRole('textbox', { name: 'Find' })).toBeTruthy();
+  });
+
+  it('keeps its own undo history across edits', () => {
+    const { view, onChange } = renderEditor();
+    const type = (text: string) =>
+      act(() =>
+        view.dispatch({
+          changes: { from: view.state.doc.length, insert: text },
+          userEvent: 'input.type',
+        }),
+      );
+    type('// one\n');
+    // A new undo step: CodeMirror joins edits made close together.
+    act(() => view.dispatch({ annotations: isolateHistory.of('full') }));
+    type('// two\n');
+    act(() => {
+      undo(view);
+    });
+    expect(onChange).toHaveBeenLastCalledWith(`${CODE}// one\n`);
   });
 });
 
