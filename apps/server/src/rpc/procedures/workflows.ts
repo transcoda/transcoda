@@ -1,5 +1,4 @@
 import type { AuditTarget } from '@transcoda/contract';
-import { scriptChanges } from '@transcoda/shared';
 import type { Database } from '../../db/open.ts';
 import { acceptScripts as acceptScriptHashes } from '../../db/repos/scripts.ts';
 import { findWorkflow, NotFoundError, VersionConflictError } from '../../db/repos/workflows.ts';
@@ -15,7 +14,7 @@ import {
   requirePermission,
 } from '../middleware.ts';
 import { redactGraph, redactSettings, restoreRedacted } from '../redact.ts';
-import { recordScriptChanges, scriptWriteRefusal } from '../script-gate.ts';
+import { acceptsOnSave, gateStoredScripts, recordScriptChanges } from '../script-gate.ts';
 
 // Reads (and validate, which stores nothing) need `read`; changes need `workflows:write`.
 // A CorruptGraphError from the service is not mapped: it surfaces as a 500 (logged once by the handlers).
@@ -62,22 +61,25 @@ export const create = os.workflows.create
       }
       graph = restored.graph;
     }
-    const changes = scriptChanges(null, graph ?? { nodes: [] });
-    const refusal = scriptWriteRefusal(context.auth, changes);
-    if (refusal !== null) throw errors.FORBIDDEN({ message: refusal });
     try {
-      const detail = context.deps.workflows.create(
-        { ...input, graph },
-        context.auth.user.id,
-        tokenIdOf(context.auth),
-      );
-      const target: AuditTarget = { kind: 'workflow', id: detail.id, name: detail.name };
-      recordAudit(context, 'workflow.created', {
-        target,
-        details: { kind: detail.kind, version: detail.version },
-      });
-      // A graph sent whole (an import) waits for an admin to accept its code before activation.
-      recordScriptChanges(context, { ...detail, target }, changes, { accept: false });
+      const detail = context.deps.db.transaction(() => {
+        const made = context.deps.workflows.create(
+          { ...input, graph },
+          context.auth.user.id,
+          tokenIdOf(context.auth),
+        );
+        // The gate reads what was stored; a refusal rolls the create back.
+        const { changes, refusal } = gateStoredScripts(context.auth, null, made.graph);
+        if (refusal !== null) throw errors.FORBIDDEN({ message: refusal });
+        const target: AuditTarget = { kind: 'workflow', id: made.id, name: made.name };
+        recordAudit(context, 'workflow.created', {
+          target,
+          details: { kind: made.kind, version: made.version },
+        });
+        // A graph sent whole (an import) waits for an admin to accept its code before activation.
+        recordScriptChanges(context, { ...made, target }, changes, { accept: false });
+        return made;
+      })();
       return {
         ...detail,
         graph: redactGraph(detail.graph),
@@ -131,9 +133,6 @@ export const save = os.workflows.save
     }
     // Compared with the base version; one that cannot be read counts every script as new.
     const before = context.deps.workflows.get(input.id, input.baseVersion)?.graph ?? null;
-    const changes = scriptChanges(before, graph);
-    const refusal = scriptWriteRefusal(context.auth, changes);
-    if (refusal !== null) throw errors.FORBIDDEN({ message: refusal });
     try {
       const saved = context.deps.db.transaction(() => {
         const out = context.deps.workflows.save(
@@ -141,13 +140,19 @@ export const save = os.workflows.save
           context.auth.user.id,
           tokenIdOf(context.auth),
         );
+        // The gate reads the version as stored (linked values copied in, a restore upgraded); a
+        // refusal rolls the save back.
+        const [stored] = context.deps.workflows.storedGraphs(input.id, [out.version]);
+        if (!stored) throw new Error(`version ${out.version} of ${input.id} was not stored`);
+        const { changes, refusal } = gateStoredScripts(context.auth, before, stored);
+        if (refusal !== null) throw errors.FORBIDDEN({ message: refusal });
         const target = workflowTarget(context.deps.db, input.id);
         recordAudit(context, 'workflow.saved', {
           target,
           details: { version: out.version, baseVersion: input.baseVersion },
         });
-        const at = { id: input.id, version: out.version, graph, target };
-        recordScriptChanges(context, at, changes, { accept: true });
+        const at = { id: input.id, version: out.version, graph: stored, target };
+        recordScriptChanges(context, at, changes, { accept: acceptsOnSave(context.auth) });
         return out;
       })();
       return saved;

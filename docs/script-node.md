@@ -70,6 +70,7 @@ A run that goes over a limit leaves by Error ("the script ran out of time (1000 
 
 Script code runs on every file the workflow sees, so writing it is its own permission, **`workflows:scripts`**, separate from `workflows:write`. Admins have it; no other role does ([users](users.md)).
 
+- A Script node's code can't follow a shared value; a save that links it is refused.
 - A save that adds or changes script code without the permission is refused: "Adding or changing Script node code needs an admin". Code that stays byte for byte the same passes, so an Editor can still rename, move and rewire a workflow that has scripts, set a Script node's parameters, or remove a Script node. For an Editor, the inspector shows the code read-only.
 - An API token needs the `workflows:scripts` scope to add or change code, through the REST API or MCP alike. Only an admin can give a token that scope, and **Settings → API tokens** warns when you pick it.
 - Each version that changes script code says so in the version history ("script changed"), and the [audit log](audit-log.md) records **Changed script code** with who did it, through which token, and which nodes.
@@ -78,7 +79,7 @@ Script code runs on every file the workflow sees, so writing it is its own permi
 
 A workflow created with a whole graph (an import, or a workflow created through the API or MCP with its graph) brings code nobody here has read. It can be saved and dry-run, but before it can be activated an admin reads the code and accepts it: **Activate** shows each script, in the workflow and in the sub-workflows it uses, and the button reads **Accept code and activate**. The audit log records **Accepted script code**.
 
-Code is accepted by its exact text. Code an admin wrote or changed in the editor counts as accepted; code accepted once is accepted wherever it appears again; one changed character needs accepting again.
+Code is accepted by its exact text. Code an admin wrote or changed in the editor counts as accepted; code written through an API token or MCP, even with the `workflows:scripts` scope, waits for an admin like an import; code accepted once is accepted wherever it appears again; one changed character needs accepting again.
 
 ## Turning Script nodes off
 

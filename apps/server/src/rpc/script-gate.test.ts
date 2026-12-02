@@ -202,6 +202,54 @@ describe('saving Script node code', () => {
   });
 });
 
+describe('code through a shared value', () => {
+  /** graphWith(script), its Script node following the shared value `v`, which holds `value`. */
+  const linked = (script: string, value: string): WorkflowGraph => {
+    const g = graphWith(script);
+    return {
+      ...g,
+      nodes: g.nodes.map((n) => (n.id === 's' ? { ...n, links: { script: 'v' } } : n)),
+      values: {
+        position: { x: 0, y: 0 },
+        entries: [{ name: 'v', schema: { type: 'string' }, value }],
+      },
+    };
+  };
+
+  it('an editor cannot change code by linking it to a shared value, then dropping the link', async () => {
+    t = createTestApp();
+    const admin = await login(t);
+    const editor = await secondUser(t, 'editor', 'finch');
+    const asEditor = asSession(editor, true);
+    const id = await withScript(admin);
+
+    // The node's own text is unchanged; the save would copy OTHER into it from the value.
+    const step1 = await save(asEditor, id, 2, linked(CODE, OTHER));
+    expect(step1.status).toBe(403);
+    expect(await json(step1)).toMatchObject({
+      code: 'FORBIDDEN',
+      message: "A Script node's code can't follow a shared value: write the code in the node",
+    });
+    // Nothing was stored: the next save still bases on v2, whose code is CODE.
+    expect((await save(asEditor, id, 2, graphWith(OTHER))).status).toBe(403);
+    expect((await save(asEditor, id, 2, graphWith(CODE, 'Renamed'))).status).toBe(200);
+    const stored = await json(
+      await send(t, 'GET', `/workflows/${id}?version=3`, { headers: asSession(admin, false) }),
+    );
+    const graph = stored.graph as WorkflowGraph;
+    expect(graph.nodes.find((n) => n.id === 's')?.settings).toMatchObject({ script: CODE });
+    expect(auditOf('workflow.script_changed')).toHaveLength(1);
+  });
+
+  it('is refused to an admin too', async () => {
+    t = createTestApp();
+    const admin = await login(t);
+    const id = await withScript(admin);
+    expect((await save(asSession(admin, true), id, 2, linked(CODE, OTHER))).status).toBe(403);
+    expect((await create(asSession(admin, true), linked(CODE, OTHER))).status).toBe(403);
+  });
+});
+
 describe('accepting imported code', () => {
   const activate = (s: Session, id: string, version: number) =>
     send(t, 'POST', `/workflows/${id}/activate`, {
@@ -256,6 +304,32 @@ describe('accepting imported code', () => {
     expect(await json(accepted)).toEqual({ accepted: 1 });
     expect(auditOf('workflow.scripts_accepted')).toHaveLength(1);
     expect((await activate(admin, id, 1)).status).toBe(200);
+  });
+
+  it('code saved through a token or MCP waits for an admin, even with the scope', async () => {
+    t = createTestApp({ mcpTools: [...workflowReadTools, ...workflowWriteTools] });
+    const admin = await login(t);
+    const id = await withScript(admin);
+    const { token } = await createToken(t, admin, {
+      name: 'scripter',
+      scopes: ['read', 'workflows:write', 'workflows:scripts'],
+    });
+    expect((await save(bearer(token), id, 2, graphWith(OTHER))).status).toBe(200);
+    const waiting = await activate(admin, id, 3);
+    expect(waiting.status).toBe(409);
+    expect(await json(waiting)).toMatchObject({ code: 'SCRIPTS_NOT_ACCEPTED' });
+
+    const third = OTHER.replace('2e9', '3e9');
+    const client = await mcpClient(t, token);
+    const res = await client.callTool({
+      name: 'save_workflow',
+      arguments: { id, baseVersion: 3, graph: graphWith(third) },
+    });
+    expect(res.isError).toBeFalsy();
+    const viaMcp = await activate(admin, id, 4);
+    expect(viaMcp.status).toBe(409);
+    const scripts = ((await json(viaMcp)).data as { scripts: { script: string }[] }).scripts;
+    expect(scripts.map((x) => x.script)).toEqual([third]);
   });
 
   it('code an admin wrote in the editor is accepted; the same code elsewhere is too', async () => {
