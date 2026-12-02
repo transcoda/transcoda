@@ -139,6 +139,13 @@ export const PluginManifestSchema = z.object({
    * `discovery`); absent: no discovery, and from older manifests.
    */
   discovery: PluginDiscoverySchema.optional(),
+  /**
+   * The plugin is a declarative document, not JavaScript (SDK 1.12.0, set by `pluginManifest` for
+   * a `declarativePlugin`). A claim only: the installer holds it to the catalog entry and the
+   * bundle's bytes, and the start check to how the host loaded it. Absent: a code plugin, or a
+   * document built before the claim existed (shown without it). Older cores drop the key.
+   */
+  declarative: z.boolean().optional(),
 });
 export type PluginManifest = z.infer<typeof PluginManifestSchema>;
 

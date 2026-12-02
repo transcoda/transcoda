@@ -15,6 +15,8 @@ import { type NodeChip, NodeChips, PluginTile } from './PluginTile.tsx';
 import { PluginTriggers } from './PluginTriggers.tsx';
 import {
   blockedText,
+  DECLARATIVE_CHIP,
+  DECLARATIVE_TIP,
   disableConfirmText,
   type PluginStatus,
   removeConfirmText,
@@ -281,6 +283,11 @@ export function PluginRow({
                   title="Unsigned, loaded from the development folder; never from a catalog"
                 >
                   Development
+                </span>
+              ) : null}
+              {plugin.declarative ? (
+                <span className="chip chip-neutral" title={DECLARATIVE_TIP}>
+                  {DECLARATIVE_CHIP}
                 </span>
               ) : null}
               {update && entry ? (

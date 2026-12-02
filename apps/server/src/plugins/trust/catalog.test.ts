@@ -206,6 +206,32 @@ describe('CatalogClient', () => {
     expect((await client().list([url])).entries).toEqual([]);
   });
 
+  it("carries a version's declarative claim through find(); keys this core does not know are dropped", async () => {
+    const withClaim = structuredClone(index);
+    const [first, second] = (withClaim.plugins[0]?.versions ?? []) as Record<string, unknown>[];
+    if (!first || !second) throw new Error('fixture has two versions');
+    first.declarative = true;
+    second.declarative = false;
+    // What a newer builder may add: an older core reads the index all the same (this is how
+    // cores before the claim read `declarative`).
+    second.futureKey = { anything: 1 };
+    const file = join(dir, 'declarative.json');
+    writeFileSync(file, JSON.stringify(withClaim));
+    const url = pathToFileURL(file).href;
+    expect((await client().find([url], 'example', '1.0.0'))?.declarative).toBe(true);
+    const other = await client().find([url], 'example', '2.0.0');
+    expect(other?.declarative).toBe(false);
+    expect(other).not.toHaveProperty('futureKey');
+    const plain = join(dir, 'plain.json');
+    writeFileSync(plain, JSON.stringify(index));
+    const unsaid = await client().find([pathToFileURL(plain).href], 'example', '1.0.0');
+    expect(unsaid).not.toHaveProperty('declarative');
+    // Not a boolean: the index is invalid, like any other bad field.
+    first.declarative = 'yes';
+    writeFileSync(file, JSON.stringify(withClaim));
+    expect((await client().list([url])).entries).toEqual([]);
+  });
+
   it("carries a version's notes through list(); bad notes are dropped, not the index", async () => {
     const withNotes = structuredClone(index);
     const notes = [

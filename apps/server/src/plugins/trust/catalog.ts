@@ -58,6 +58,11 @@ export function catalogIndexSchema(allowInsecure: boolean) {
             /** How core can find the service (its manifest's `discovery`); absent: none, or an older catalog. */
             discovery: PluginDiscoverySchema.optional(),
             /**
+             * Whether the build is a declarative document (its manifest's `declarative`, SDK
+             * 1.12.0); absent: the catalog does not say (an older builder), so nothing claims it.
+             */
+            declarative: z.boolean().optional(),
+            /**
              * The version's release notes, for "What's new"; absent: none, or an older catalog.
              * Display data only: notes that do not parse are dropped rather than refusing the
              * whole index, so a bad note never blocks installs.

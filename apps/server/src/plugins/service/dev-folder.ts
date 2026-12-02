@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import type { PluginManifest } from '@transcoda/shared';
 import semver from 'semver';
 import type { Logger } from '../../platform/logger.ts';
+import { declarativeClaimProblem } from '../trust/declarative.ts';
 import { messageOf } from './helpers.ts';
 
 /** How often the folder is looked at; a change is acted on once it has held for one look. */
@@ -248,6 +249,10 @@ export class DevFolder {
     const probed = await this.deps.probe({ file, path, bytes, sha256 });
     if (!probed.ok) return refuse(probed.reason);
     const m = probed.manifest;
+    // The host claims "declarative" only for a document it read as data; a development bundle is
+    // still held to its own bytes, as an installed one is (trust/declarative.ts).
+    const claim = declarativeClaimProblem(m, bytes);
+    if (claim !== null) return refuse(claim);
     if (!semver.satisfies(this.deps.sdkVersion, m.sdk, { includePrerelease: true })) {
       return refuse(`sdk ${m.sdk} is not supported by this server (SDK ${this.deps.sdkVersion})`);
     }

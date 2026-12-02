@@ -71,3 +71,8 @@ export function libraryCheck(local: string, libraryRoots: () => string[]): Libra
   }
   return { ok: false, message: `${local} is not inside any library`, notInLibrary: local };
 }
+
+/** One installed build: name, version and the checksum of its bytes. */
+export function buildKey(b: { name: string; version: string; sha256: string }): string {
+  return `${b.name}@${b.version} ${b.sha256}`;
+}

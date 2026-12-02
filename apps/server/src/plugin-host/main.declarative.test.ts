@@ -1,6 +1,6 @@
 // A declarative plugin (a JSON document) in the real host: read as data, run by the SDK's runner,
 // with the same secret tokens and fetch channel as a code plugin.
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +25,8 @@ afterEach(async () => {
 
 let dir = '';
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'declarative-host-'));
+  // The real path: the sandbox's read grant names the file itself, not a link to it.
+  dir = await realpath(await mkdtemp(join(tmpdir(), 'declarative-host-')));
 });
 afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
@@ -45,6 +46,20 @@ describe('plugin host, declarative plugin', () => {
       network: [{ setting: 'url', label: 'Larchlight URL' }],
     });
     expect(h.ready.integration).toMatchObject({ allowedOrigins: ['$settings.url'] });
+    // Read as a document, so it says so; the server holds a stored claim to this.
+    expect(h.ready.manifest.declarative).toBe(true);
+  });
+
+  it('a JavaScript bundle never reports itself declarative, whatever it exports', async () => {
+    const code = join(dir, 'claims.js');
+    await writeFile(
+      code,
+      'export default { name: "claims", version: "1.0.0", sdk: "^1", nodes: [], declarative: true };\n',
+    );
+    const h = await spawnHost({ hostPath: hostPath(), bundlePath: code, settings: {} });
+    started.push(h);
+    expect(h.ready.manifest.name).toBe('claims');
+    expect(h.ready.manifest).not.toHaveProperty('declarative');
   });
 
   it('runs a step through the fetch channel with the secret as a token', async () => {

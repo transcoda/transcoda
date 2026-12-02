@@ -38,6 +38,8 @@ interface Served {
   indexDiscovery?: PluginManifest['discovery'] | null;
   /** The index's release notes (default: none). */
   indexNotes?: PluginNote[];
+  /** The index's declarative claim (default: the manifest's; null: the entry does not say). */
+  indexDeclarative?: boolean | null;
 }
 
 export const served = new Map<string, Served>();
@@ -111,6 +113,9 @@ export function index(): string {
           ? { discovery: v.indexDiscovery ?? v.manifest.discovery }
           : {}),
         ...(v.indexNotes ? { notes: v.indexNotes } : {}),
+        ...((v.indexDeclarative === undefined ? v.manifest.declarative : v.indexDeclarative) != null
+          ? { declarative: v.indexDeclarative ?? v.manifest.declarative }
+          : {}),
       })),
     })),
   });
