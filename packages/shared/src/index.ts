@@ -1,3 +1,4 @@
+export * from './audit.ts';
 export * from './build-version.ts';
 export * from './bytes.ts';
 export * from './client-errors.ts';

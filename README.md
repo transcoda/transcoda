@@ -155,7 +155,7 @@ Build the image yourself from the repo root: `docker build -f docker/Dockerfile 
 
 ### Environment variables
 
-The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server also uses `PUID`/`PGID` for the files it replaces), `TZ` (local time zone for run hours and the Jobs page's days; UTC when unset), `TRANSCODA_ALLOWED_HOSTS` and `TRANSCODA_TRUSTED_PROXIES` (reverse proxy), `TRANSCODA_SECRET_KEY`, `TRANSCODA_FFPROBE_PATH` and `TRANSCODA_OUTPUT_ROOTS`. The full list with defaults is in [`docs/env.md`](docs/env.md). Server name, theme, recycle limits and the plugin call timeout are changed in the UI under Settings; environment variables are shown there read-only.
+The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server also uses `PUID`/`PGID` for the files it replaces), `TZ` (local time zone for run hours and the Jobs page's days; UTC when unset), `TRANSCODA_ALLOWED_HOSTS` and `TRANSCODA_TRUSTED_PROXIES` (reverse proxy), `TRANSCODA_SECRET_KEY`, `TRANSCODA_FFPROBE_PATH` and `TRANSCODA_OUTPUT_ROOTS`. The full list with defaults is in [`docs/env.md`](docs/env.md). Server name, theme, recycle limits, the plugin call timeout and how long the audit log is kept are changed in the UI under Settings; environment variables are shown there read-only.
 
 ## Documentation
 
@@ -164,6 +164,7 @@ The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server 
 - [Likely savings: what a workflow would save on a library](docs/likely-savings.md)
 - [Plugins: install and set up](docs/plugins.md) · [write your own](docs/plugin-sdk.md) · [settings forms](docs/settings-forms.md)
 - [MCP server for AI assistants](docs/mcp.md)
+- [Audit log: who changed what](docs/audit-log.md)
 - [Metrics for Prometheus, Grafana and Home Assistant](docs/metrics.md)
 - [Releases and versioning](docs/releasing.md) · [Changelog](CHANGELOG.md)
 - [How Transcoda compares with Tdarr, Unmanic and FileFlows](docs/comparison.md)

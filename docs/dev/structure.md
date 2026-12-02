@@ -65,7 +65,8 @@ db/              open, migrate, backups; testing.ts (createTestDb)
     files.ts     the files table and the fingerprint key
     recycled.ts  the recycle index
 capabilities/    ffmpeg and GPU probes
-auth/            sessions, tokens, CSRF, cookies, passwords, rate limits, host-check, request-info
+auth/            sessions, tokens, CSRF, cookies, passwords, rate limits, host-check, request-info,
+                 the audit log service
 nodes/           registry, remote nodes, availability, the CoreTools interface; core/ (the core nodes)
 workflows/       the workflow service, upgrade, subworkflow settings, webhook URLs
   validate/      validate.ts (entry), nodes, outputs, graph, paths, subworkflows, issues, types;
@@ -164,7 +165,7 @@ jobs/JobPage/
 
 ## One name per router
 
-The contract's routers set the vocabulary: `auth`, `tokens`, `settings`, `system`, `fs`, `nodes`, `workflows`, `libraries`, `jobs`, `queue`, `runs`, `recycle`, `events`, `plugins`. A procedure file, a repository file, an MCP tool file and a web feature folder that serve one router use its name, and a split test uses it as its first part (`jobs.history.test.ts`).
+The contract's routers set the vocabulary: `auth`, `tokens`, `audit`, `settings`, `system`, `fs`, `nodes`, `workflows`, `libraries`, `jobs`, `queue`, `runs`, `recycle`, `events`, `plugins`. A procedure file, a repository file, an MCP tool file and a web feature folder that serve one router use its name, and a split test uses it as its first part (`jobs.history.test.ts`).
 
 | Contract router | Server procedure | Server implementation | Web |
 | --- | --- | --- | --- |
@@ -173,7 +174,7 @@ The contract's routers set the vocabulary: `auth`, `tokens`, `settings`, `system
 | `libraries` | `rpc/procedures/libraries.ts` | `engine/queue/` (scan, catch-up), `engine/savings/`, `db/repos/libraries.ts`, `db/repos/library-files.ts`, `db/repos/library-savings.ts` | `libraries/` |
 | `recycle` | `rpc/procedures/recycle.ts` | `engine/files/` | `recycle/` |
 | `plugins` | `rpc/procedures/plugins.ts` | `plugins/` | `plugins/` |
-| `settings`, `tokens`, `system`, `fs` | same names | `settings.ts`, `auth/`, `system/` | `settings/` |
+| `settings`, `tokens`, `audit`, `system`, `fs` | same names | `settings.ts`, `auth/` (`auth/audit.ts` for the audit log), `system/` | `settings/` |
 
 ## File size
 

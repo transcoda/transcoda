@@ -109,6 +109,15 @@ const isSetMarker = (v: JsonValue | undefined): boolean => isObject(v) && v.set 
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/**
+ * The top-level fields that differ between two stored (sealed) settings objects, sorted. A secret
+ * kept as it was keeps its ciphertext, so it only counts when a new value was entered or removed.
+ */
+export function changedFields(before: JsonObject, after: JsonObject): string[] {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k])).sort();
+}
+
 function issuesText(issues: Array<{ path: string; message: string }>): string {
   return issues.map((i) => (i.path ? `${i.path}: ${i.message}` : i.message)).join('; ');
 }
@@ -326,7 +335,11 @@ export class PluginSettings {
     return { candidate, secretKeys };
   }
 
-  async save(rec: SettingsTarget, input: JsonValue): Promise<PluginSettingsGetOutput> {
+  async save(
+    rec: SettingsTarget,
+    input: JsonValue,
+    changed?: (fields: string[]) => void,
+  ): Promise<PluginSettingsGetOutput> {
     const name = rec.name;
     {
       const integration = this.integrationOf(rec);
@@ -351,6 +364,7 @@ export class PluginSettings {
         ]);
       }
       upsertPluginSettings(this.dbOf(name), name, sealed, this.deps.now());
+      changed?.(changedFields(isObject(previous) ? previous : {}, sealed));
       let opened: JsonObject;
       try {
         opened = openSettings(this.deps.secretKey, name, sealed);

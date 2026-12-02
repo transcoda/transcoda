@@ -1,4 +1,5 @@
 import { os } from './middleware.ts';
+import * as audit from './procedures/audit.ts';
 import * as auth from './procedures/auth.ts';
 import * as events from './procedures/events.ts';
 import * as fs from './procedures/fs.ts';
@@ -44,6 +45,9 @@ export function createRouter() {
       create: tokens.create,
       list: tokens.list,
       revoke: tokens.revoke,
+    },
+    audit: {
+      list: audit.list,
     },
     nodes: {
       list: nodes.list,

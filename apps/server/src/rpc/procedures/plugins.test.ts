@@ -608,3 +608,39 @@ describe('plugins REST: custom catalog keys', () => {
     expect(t.db.prepare('SELECT COUNT(*) AS n FROM plugin_catalogs').get()).toEqual({ n: 0 });
   });
 });
+
+describe('plugins REST: the audit log', () => {
+  const entries = async () => {
+    const res = await send(t, 'GET', '/audit?area=plugin', { headers: asSession(s, false) });
+    return (await res.json()) as {
+      entries: { action: string; target: { name: string } | null; details: unknown }[];
+    };
+  };
+
+  it('records the install and a settings change by field name only, never the secret', async () => {
+    const put = (settings: unknown) =>
+      send(t, 'PUT', '/plugins/secrets/settings', {
+        body: { settings },
+        headers: asSession(s, true),
+      });
+    expect((await put({ apiKey: KEY })).status).toBe(200);
+    // Kept as it was: no change, no entry.
+    expect((await put({ apiKey: { set: true } })).status).toBe(200);
+    const out = await entries();
+    expect(out.entries).toMatchObject([
+      {
+        action: 'plugin.settings_changed',
+        target: { name: 'secrets' },
+        details: { fields: ['apiKey'] },
+      },
+      {
+        action: 'plugin.installed',
+        target: { name: 'secrets' },
+        details: { version: '0.1.0', catalog: indexUrl },
+      },
+    ]);
+    const raw = JSON.stringify(out);
+    expect(raw).not.toContain(KEY);
+    expect(raw).not.toContain(KEY.slice(-4));
+  });
+});

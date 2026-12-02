@@ -59,7 +59,7 @@ Today's rules for the server outside the encode engine. The engine is in [engine
 
 ## Settings and environment variables
 
-- **Database settings** are things a person changes in the UI without a restart. Keys and defaults are `SETTING_KEYS` and `SETTING_DEFAULTS` in `db/repos/settings.ts`. `settings.ts` reads them; a row that fails its schema reads as the default. `settings.update` is session only and allow-lists its fields in `SettingsUpdateInputSchema`. No MCP tool reads or changes settings.
+- **Database settings** are things a person changes in the UI without a restart. Keys and defaults are `SETTING_KEYS` and `SETTING_DEFAULTS` in `db/repos/settings.ts`. `settings.ts` reads them; a row that fails its schema reads as the default. `settings.update` is session only, allow-lists its fields in `SettingsUpdateInputSchema` and records `settings.changed` in the audit log with the new values. No MCP tool reads or changes settings.
 - **Environment variables** are deployment facts that need a restart. They are parsed only in `loadConfig()` (`apps/server/src/platform/config.ts`) into `Config`, with a `ConfigError` for a bad value. Document each in a table row in `docs/env.md`; `config.docs.test.ts` compares the rows with the variables `config.ts` reads.
 - The Settings page shows some variables read-only (`source.kind: 'env'`) with their effective values from `Config`. The service learns which variables are set by name only (`transcodaEnvNames` in `app/deps.ts`), and `settings.get` never returns a secret.
 
@@ -78,6 +78,14 @@ Today's rules for the server outside the encode engine. The engine is in [engine
 - Never, and tested in `mcp/never.test.ts`: no tool activates, deactivates or queues a real run (`dry_run` always sends `dryRun: true`); no tool reads a secret or settings; no auth, token or events tool. A `metrics` token sees no tool (`mcp/tool.metrics-scope.test.ts`).
 - Logging: one `mcp tool call` line per call with tool, token id, ok and code. Never arguments or results.
 - Text Transcoda did not write (plugin titles, reasons, answers, problems and state reasons; file names; the ffmpeg log with the file's tags) is named as data in `mcp/instructions.ts` and in the descriptions of the tools and fields that carry it (`OUTSIDE_TEXT` in `mcp/tool.ts`). A text answer puts a plugin's words through `quoted()`, a JSON string on one line, and `get_job` marks each node with `source`. A new tool that returns such text does the same ([plugins-threat-model.md](plugins-threat-model.md), B12).
+
+## Audit log
+
+- One append-only table, `audit_log` (migration `0031_audit_log.ts`): time, action, the actor (kind, user id and name, token id and name, copied in so an entry outlives them), how the call came in (`session`, `api`, `mcp`), the client IP (`clientIp`, so behind a trusted proxy the forwarded one), the target (kind, id, name) and a small JSON `details`. A trigger refuses every `UPDATE`; only the retention prune deletes.
+- The actions are `AUDIT_ACTIONS` in `packages/shared/src/audit.ts`, `<area>.<what happened>`, grouped by area. A new action goes there in its area's group; the web page's words for it (`AUDIT_ACTION_WORDS` in `apps/web/src/settings/audit-words.ts`) are keyed by the list, so the type check asks for them.
+- Everything is written through `AuditService.record` (`auth/audit.ts`, `deps.audit`), which also logs each entry as one `audit` line (no details) and never fails the action: a write that fails is a warning. A procedure records with `recordAudit(context, action, { target, details })` from `rpc/audit.ts` after the change succeeded; it finds the actor, `via` and IP from the context. Sign-in and setup pass the account as `actor`. An MCP call carries `via: 'mcp'` on its `ServerContext` (`mcp/handler.ts`). A token's first use is recorded by `TokenService.authenticate`, which every bearer path calls with where it was used (`TokenUse`).
+- Never a secret in an entry: no password, token, secret setting value or webhook URL. A plugin settings save records the names of the fields that changed (`changedFields`, comparing the stored, sealed values). A URL is kept as scheme, host and path (`urlForAudit`). A failed sign-in names the account only when it exists. A media file name only where the action is about that file (approve, reject, restore, delete from the recycle folder).
+- Reading: `audit.list` (`GET /audit`), a session or a token with `audit:read`, its own scope; the `list_audit_log` MCP tool. Entries older than `audit.retentionDays` (default 180) are pruned at start and with the 10-minute maintenance in `app/bootstrap.ts`.
 
 ## Metrics
 

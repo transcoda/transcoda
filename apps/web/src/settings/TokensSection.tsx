@@ -19,6 +19,7 @@ const SCOPE_HINTS: Record<TokenScope, string> = {
   'jobs:manage': 'cancel, retry',
   'jobs:approve': 'approve, reject results',
   'workflows:write': 'can change what runs on files',
+  'audit:read': 'who changed what, from where',
   metrics: 'counts for Prometheus, Home Assistant',
 };
 

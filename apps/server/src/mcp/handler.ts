@@ -4,6 +4,7 @@ import { createRouterClient, ORPCError } from '@orpc/server';
 import type { Context } from 'hono';
 import { z } from 'zod';
 import { checkOrigin } from '../auth/host-check.ts';
+import { clientIp } from '../auth/request-info.ts';
 import type { Logger } from '../platform/logger.ts';
 import type { AppDeps, ServerContext } from '../rpc/context.ts';
 import type { Router } from '../rpc/router.ts';
@@ -96,7 +97,13 @@ export function createMcpHandler(opts: McpHandlerOptions): (c: Context) => Promi
     }
 
     const match = /^\s*bearer\s+(\S+)\s*$/i.exec(c.req.header('authorization') ?? '');
-    const found = match?.[1] ? deps.tokens.authenticate(match[1]) : null;
+    const remoteAddr = getRemoteAddr(c);
+    const found = match?.[1]
+      ? deps.tokens.authenticate(match[1], {
+          ip: clientIp(c.req.raw, remoteAddr, deps.trustedProxies) || null,
+          via: 'mcp',
+        })
+      : null;
     if (!found) {
       return jsonRpcError(
         401,
@@ -117,7 +124,8 @@ export function createMcpHandler(opts: McpHandlerOptions): (c: Context) => Promi
       tokenId: found.tokenId,
       scopes: found.scopes,
     };
-    const context: ServerContext = { req: c.req.raw, remoteAddr: getRemoteAddr(c), auth, deps };
+    // `via: 'mcp'`: the audit log says a change came through MCP.
+    const context: ServerContext = { req: c.req.raw, remoteAddr, auth, deps, via: 'mcp' };
     const api = createRouterClient(router, { context });
 
     const server = new McpServer({ name: SERVER_NAME, version }, { instructions: INSTRUCTIONS });

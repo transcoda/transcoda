@@ -95,3 +95,23 @@ export function revokeToken(db: Database, id: string, userId: string, now: Date)
 export function touchTokenLastUsed(db: Database, id: string, now: Date): void {
   db.prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?').run(now.toISOString(), id);
 }
+
+/** A token's name, or null when there is no such token. */
+export function findTokenName(db: Database, id: string): string | null {
+  const r = db.prepare('SELECT name FROM api_tokens WHERE id = ?').get(id) as
+    | { name: string }
+    | undefined;
+  return r?.name ?? null;
+}
+
+/**
+ * Sets `last_used_at` on a token never used before; true only for the call that set it, so a
+ * token's first use is recorded once even when two requests race.
+ */
+export function markTokenFirstUse(db: Database, id: string, now: Date): boolean {
+  return (
+    db
+      .prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND last_used_at IS NULL')
+      .run(now.toISOString(), id).changes > 0
+  );
+}

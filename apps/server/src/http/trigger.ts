@@ -4,6 +4,7 @@
 import { isAbsolute } from 'node:path';
 import type { JsonValue } from '@transcoda/shared';
 import type { Context } from 'hono';
+import { clientIp } from '../auth/request-info.ts';
 import { hasScope } from '../auth/tokens.ts';
 import type { QueueResult } from '../engine/queue/queue-service.ts';
 import type { PluginService } from '../plugins/service/service.ts';
@@ -133,12 +134,22 @@ const problem = (
  * CSRF question); then the plugin reads the body; then each file it names is queued, only when it
  * is inside a library, through the workflow that feeds that library.
  */
-export async function triggerResponse(c: Context, deps: AppDeps): Promise<Response> {
+export async function triggerResponse(
+  c: Context,
+  deps: AppDeps,
+  remoteAddr = '',
+): Promise<Response> {
   const pluginName = c.req.param('plugin') ?? '';
   const triggerId = c.req.param('trigger') ?? '';
   const trigger = deps.plugins.trigger(pluginName, triggerId);
   const token = triggerToken(c.req.raw.headers, trigger?.auth ?? null);
-  const found = token === null ? null : deps.tokens.authenticate(token);
+  const found =
+    token === null
+      ? null
+      : deps.tokens.authenticate(token, {
+          ip: clientIp(c.req.raw, remoteAddr, deps.trustedProxies) || null,
+          via: 'api',
+        });
   if (!found) return problem(c, 401, 'UNAUTHORIZED', 'A valid API token is required');
   if (!hasScope(found.scopes, 'jobs:create')) {
     return problem(c, 403, 'FORBIDDEN', 'The token needs the jobs:create scope');

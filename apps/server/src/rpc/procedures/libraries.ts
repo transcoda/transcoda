@@ -39,6 +39,7 @@ import {
 } from '../../db/repos/workflows.ts';
 import { jobProbeOf } from '../../engine/media/probe.ts';
 import { closedLibraries, runHoursHold } from '../../engine/queue/run-hours.ts';
+import { recordAudit } from '../audit.ts';
 import type { AppDeps } from '../context.ts';
 import { os, requireScope } from '../middleware.ts';
 import { toJob } from './jobs.ts';
@@ -149,7 +150,13 @@ export const create = os.libraries.create
       path,
       ...defined(options),
     });
-    if (!('kind' in result)) return toLibrary(context.deps.db, result);
+    if (!('kind' in result)) {
+      recordAudit(context, 'library.created', {
+        target: { kind: 'library', id: result.id, name: result.name },
+        details: { path: result.path },
+      });
+      return toLibrary(context.deps.db, result);
+    }
     switch (result.kind) {
       case 'path-invalid':
         throw errors.LIBRARY_PATH_INVALID({ data: { reason: result.reason } });
@@ -164,20 +171,33 @@ export const update = os.libraries.update
   .use(requireScope('jobs:manage'))
   .handler(({ context, input, errors }) => {
     const { id, defaultWorkflowId: _removed, ...patch } = input;
-    const result = context.deps.engine.queue.updateLibrary(id, defined(patch));
+    const changes = defined(patch);
+    const result = context.deps.engine.queue.updateLibrary(id, changes);
     if (result === null) throw errors.NOT_FOUND();
     if ('kind' in result) {
       throw errors.LIBRARY_PATH_INVALID({ data: { reason: result.reason } });
     }
+    recordAudit(context, 'library.changed', {
+      target: { kind: 'library', id: result.id, name: result.name },
+      details: {
+        fields: Object.keys(changes).sort(),
+        ...(changes.recycleFolder !== undefined && { recycleFolder: changes.recycleFolder }),
+      },
+    });
     return toLibrary(context.deps.db, result);
   });
 
 export const remove = os.libraries.delete
   .use(requireScope('jobs:manage'))
   .handler(({ context, input, errors }) => {
+    const before = findLibrary(context.deps.db, input.id);
     const result = context.deps.engine.queue.deleteLibrary(input.id);
     if (result === 'not-found') throw errors.NOT_FOUND();
     if (result === 'busy') throw errors.LIBRARY_BUSY();
+    recordAudit(context, 'library.deleted', {
+      target: { kind: 'library', id: input.id, name: before?.name ?? null },
+      details: { path: before?.path ?? null },
+    });
     return { ok: true as const };
   });
 

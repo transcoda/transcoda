@@ -521,6 +521,17 @@ describe('jobs', () => {
       { kind: 'approved', by: CREDS.username },
       { kind: 'rejected', by: CREDS.username },
     ]);
+    // The audit log names the file and who answered: the session, then the token.
+    const log = await send(t, 'GET', '/audit?area=job', { headers: asSession(s, false) });
+    const { entries } = (await log.json()) as {
+      entries: { action: string; via: string; target: { name: string } }[];
+    };
+    expect(entries.map((e) => [e.action, e.via, e.target.name])).toEqual([
+      ['job.rejected', 'api', 'a.mkv'],
+      ['job.approved', 'api', 'a.mkv'],
+      ['job.rejected', 'session', 'a.mkv'],
+      ['job.approved', 'session', 'a.mkv'],
+    ]);
   });
 
   it("cancelAll needs jobs:manage and cancels a library's queued, ready, running and user-paused jobs (SIGKILL, temp removed); done, failed, cancelled and other libraries stay; no body means every library", async () => {

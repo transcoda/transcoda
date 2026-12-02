@@ -2,6 +2,7 @@ import type { BlockList } from 'node:net';
 import type { Capabilities, User } from '@transcoda/contract';
 import type { TokenScope } from '@transcoda/shared';
 import type { Database } from 'better-sqlite3';
+import type { AuditService } from '../auth/audit.ts';
 import type { LoginRateLimiter } from '../auth/rate-limit.ts';
 import type { SessionService } from '../auth/sessions.ts';
 import type { TokenService } from '../auth/tokens.ts';
@@ -38,6 +39,8 @@ export interface AppDeps {
   thirdPartyFile: string;
   sessions: SessionService;
   tokens: TokenService;
+  /** The audit log: who changed what (record through `rpc/audit.ts` in procedures). */
+  audit: AuditService;
   limiter: LoginRateLimiter;
   setupRequired: () => boolean;
   /** Cached ffmpeg probe result (probed once at startup). */
@@ -76,4 +79,6 @@ export interface ServerContext {
   remoteAddr: string;
   auth: AuthContext;
   deps: AppDeps;
+  /** Set when the call comes from an MCP tool (`mcp/handler.ts`); the audit log says "via MCP". */
+  via?: 'mcp';
 }

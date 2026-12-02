@@ -1,17 +1,25 @@
 import crypto from 'node:crypto';
-import type { ApiToken, TokenCreateInput, TokenCreateOutput, User } from '@transcoda/contract';
+import type {
+  ApiToken,
+  AuditVia,
+  TokenCreateInput,
+  TokenCreateOutput,
+  User,
+} from '@transcoda/contract';
 import { isTokenScope, type TokenScope } from '@transcoda/shared';
 import type { Database } from '../db/open.ts';
 import {
   findTokenByHash,
   insertToken,
   listTokens,
+  markTokenFirstUse,
   revokeToken,
   type TokenRow,
   toApiToken,
   touchTokenLastUsed,
 } from '../db/repos/tokens.ts';
 import { findUserById } from '../db/repos/users.ts';
+import { type AuditService, tokenActor } from './audit.ts';
 
 export const TOKEN_PREFIX = 'tcd_';
 export const TOKEN_TOUCH_INTERVAL_MS = 60 * 1000;
@@ -48,10 +56,18 @@ export class InvalidTokenExpiryError extends Error {
   }
 }
 
+/** Where a bearer was used: the client's address and the door it came through. */
+export interface TokenUse {
+  ip: string | null;
+  via: Exclude<AuditVia, 'session'>;
+}
+
 export class TokenService {
   constructor(
     private readonly db: Database,
     private readonly now: () => Date = () => new Date(),
+    /** Records a token's first use (`token.first_used`); none in unit tests that need no log. */
+    private readonly audit?: AuditService,
   ) {}
 
   create(userId: string, input: TokenCreateInput): TokenCreateOutput {
@@ -89,7 +105,14 @@ export class TokenService {
     return revokeToken(this.db, id, userId, this.now());
   }
 
-  authenticate(bearer: string): { user: User; tokenId: string; scopes: TokenScope[] } | null {
+  /**
+   * The token's user and scopes, or null. `use` says where it was used: the first successful use
+   * of a token is recorded in the audit log with it.
+   */
+  authenticate(
+    bearer: string,
+    use?: TokenUse,
+  ): { user: User; tokenId: string; scopes: TokenScope[] } | null {
     if (!looksLikeToken(bearer)) return null;
     const found = findTokenByHash(this.db, hashToken(bearer));
     if (!found) return null;
@@ -99,10 +122,18 @@ export class TokenService {
     if (row.expiresAt !== null && row.expiresAt <= now.toISOString()) return null;
     const user = findUserById(this.db, row.userId);
     if (!user) return null;
-    if (
-      row.lastUsedAt === null ||
-      now.getTime() - Date.parse(row.lastUsedAt) > TOKEN_TOUCH_INTERVAL_MS
-    ) {
+    if (row.lastUsedAt === null) {
+      if (markTokenFirstUse(this.db, row.id, now)) {
+        this.audit?.record({
+          action: 'token.first_used',
+          actor: tokenActor(user, row),
+          via: use?.via ?? null,
+          ip: use?.ip ?? null,
+          target: { kind: 'token', id: row.id, name: row.name },
+          details: { scopes: row.scopes },
+        });
+      }
+    } else if (now.getTime() - Date.parse(row.lastUsedAt) > TOKEN_TOUCH_INTERVAL_MS) {
       touchTokenLastUsed(this.db, row.id, now);
     }
     return { user, tokenId: row.id, scopes: row.scopes };

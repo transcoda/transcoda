@@ -144,6 +144,11 @@ describe('recycle.restore', () => {
     expect(ok.status).toBe(200);
     expect(await json(ok)).toEqual({ jobId, direction: 'restored', notRestored: [] });
     expect((await restore(asSession(s, true))).status).toBe(404);
+    expect(await json(await get('/audit?action=recycle.restored'))).toMatchObject({
+      entries: [
+        { target: { kind: 'file', name: 'a.mkv' }, details: { jobId, direction: 'restored' } },
+      ],
+    });
 
     // The original is back, so putting the output back over it now finds another file there.
     await writeFile(join(root, 'Show', 'a.mkv'), Buffer.alloc(1000, 3));

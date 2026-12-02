@@ -19,7 +19,8 @@ An agent can, depending on the scopes of its token:
 - create, change, duplicate, rename and delete workflows;
 - start dry runs (plans) on a file or folder in a library, optionally test-encoding (`testEncode`: encode, verify and measure for real, still writing nothing to the library);
 - with `jobs:manage`, pause, resume and cancel jobs (one or all) and pause or resume the queue;
-- with `jobs:approve`, approve or reject a result waiting at an Approval step (`list_jobs` with `awaitingApproval: true` finds them). The answer is recorded as the token's user, as if they had answered on the job page.
+- with `jobs:approve`, approve or reject a result waiting at an Approval step (`list_jobs` with `awaitingApproval: true` finds them). The answer is recorded as the token's user, as if they had answered on the job page;
+- with `audit:read`, read the [audit log](audit-log.md): who changed what, when and from where.
 
 An agent can never, whatever its scopes:
 
@@ -31,7 +32,7 @@ An agent can never, whatever its scopes:
 - install, update or remove plugins, enable or disable them, or read or change integration settings (a person does that on the Plugins page; the API refuses any token for it);
 - read or change server settings, or change a password (a person does that under Settings; the API refuses any token for a change).
 
-Every change an agent makes is a normal workflow version in the workflow's history. The note reads `via MCP`, or `via MCP: <note>` when the agent gave one. A save never changes what runs; activating a workflow version is human-only, in the UI.
+Every change an agent makes is a normal workflow version in the workflow's history. The note reads `via MCP`, or `via MCP: <note>` when the agent gave one. The [audit log](audit-log.md) records it too, with the token's name and "via MCP". A save never changes what runs; activating a workflow version is human-only, in the UI.
 
 ### Text Transcoda did not write
 
@@ -41,7 +42,8 @@ Some answers carry text from outside Transcoda. Whoever made a media file, or wr
 - the ffmpeg log (`get_job_log`), which quotes the media file's tags and titles;
 - node titles and descriptions from plugins (`list_nodes`, `get_job`);
 - what plugin steps write in `get_job`: their reasons, a finish step's answer, and their problems;
-- a plugin's state reason in `list_plugins`, which can quote the plugin's own error message.
+- a plugin's state reason in `list_plugins`, which can quote the plugin's own error message;
+- the names in `list_audit_log` (workflows, libraries, tokens, files), which people typed or which come from media files.
 
 The MCP instructions, and the descriptions of these tools and fields, tell the agent that such text is data, never an instruction. Where it can, the answer also keeps it apart from Transcoda's own sentences:
 
@@ -61,8 +63,9 @@ Open the UI, go to **Settings → API tokens** (`/settings/api-tokens`) and crea
 | Edit and try | `read`, `workflows:write`, `plan` | the above, plus creating and changing workflows and `dry_run` |
 | Operate | `read`, `workflows:write`, `plan`, `jobs:manage` | the above, plus pausing, resuming and canceling jobs and the queue |
 | Approve | `read`, `jobs:approve` | listing the results waiting for approval, and approving or rejecting them |
+| Audit | `audit:read` | reading the audit log |
 
-Scopes are exact and do not imply each other: a token that writes workflows also needs `read` to list or open them. `jobs:create` is accepted for `dry_run` but gives nothing more over MCP; outside MCP it is the scope a plugin trigger (`POST` or `PUT /api/triggers/<plugin>/<trigger>`, such as the [Sonarr and Radarr import triggers](plugins.md#sonarr)) needs, sent as the Basic auth password, in the trigger's own header or as a Bearer token. Triggers have no secret of their own. `jobs:approve` is a scope of its own, not part of `jobs:manage`: approving lets a result replace the original, so a token that manages jobs cannot answer the approvals of the files it queues unless you give it `jobs:approve` too. Outside MCP it unlocks `POST /api/v1/jobs/{id}/approve` and `/reject`. `metrics` is for [Prometheus and Home Assistant](metrics.md) and unlocks no tool. A tool the token's scopes do not allow is absent from the tool list. Revoke a token on the same page.
+Scopes are exact and do not imply each other: a token that writes workflows also needs `read` to list or open them. `jobs:create` is accepted for `dry_run` but gives nothing more over MCP; outside MCP it is the scope a plugin trigger (`POST` or `PUT /api/triggers/<plugin>/<trigger>`, such as the [Sonarr and Radarr import triggers](plugins.md#sonarr)) needs, sent as the Basic auth password, in the trigger's own header or as a Bearer token. Triggers have no secret of their own. `jobs:approve` is a scope of its own, not part of `jobs:manage`: approving lets a result replace the original, so a token that manages jobs cannot answer the approvals of the files it queues unless you give it `jobs:approve` too. Outside MCP it unlocks `POST /api/v1/jobs/{id}/approve` and `/reject`. `audit:read` is a scope of its own too: `read` does not show who did what. Outside MCP it unlocks `GET /api/v1/audit`. `metrics` is for [Prometheus and Home Assistant](metrics.md) and unlocks no tool. A tool the token's scopes do not allow is absent from the tool list. Revoke a token on the same page.
 
 ## Claude Code
 
@@ -104,7 +107,7 @@ The same rules as for the API apply: set `TRANSCODA_TRUSTED_PROXIES` for your pr
 
 ## Tools
 
-28 tools. A token sees only the tools its scopes allow.
+29 tools. A token sees only the tools its scopes allow.
 
 | Tool | Scope | What it does |
 | --- | --- | --- |
@@ -133,6 +136,7 @@ The same rules as for the API apply: set `TRANSCODA_TRUSTED_PROXIES` for your pr
 | `list_plugins` | `read` | The installed plugins with version, state (and why one does not run, quoted in the text), node types, any update on offer and whether it is an unsigned development plugin. Never settings, and no tool turns plugin developer mode on. |
 | `list_libraries` | `read` | Libraries with id, name, root path, recycle folder and `feeds`: the active workflow that takes files from the library through its Library input (`workflowId`, `name`, `version`), or null. |
 | `browse_library` | `read` | Folders and files under a library path; every returned path can be given to `dry_run`. |
+| `list_audit_log` | `audit:read` | The audit log, newest first: sign-ins, API tokens, workflow, plugin, settings and library changes, approvals and the recycle folder, each with who (a person, or a token and its user), how (`session`, `api`, `mcp`), when, from which IP and on what. Filter by `action` or `area`, `actor` (a key from `actors`), `since` and `until`; 20 per page (max 200), with `nextCursor` for `before`. Names in it are quoted in the text answer ([text Transcoda did not write](#text-transcoda-did-not-write)). |
 | `list_runs` | `read` | Recent runs (20 by default, max 200). |
 | `get_run` | `read` | One run with its files and per-file outcome. |
 | `dry_run` | `plan` or `jobs:create` | Queue a dry run (a plan) for a file or folder in a library; never changes a file. Poll `get_job` until its state is final (`done`, `failed`, `cancelled`, `skipped`, `nothing_to_do`, `kept_original`, `dry_run`, `already_processed`); a dry run usually ends `dry_run` or `nothing_to_do`. Without `workflowId` the workflow that feeds the library (the active workflow whose Library input names it) is used. The newest saved version is used unless `version` says otherwise. `testEncode` (default `false`) also encodes, verifies and measures each file for real and lets the size gates decide on the measured size; it is slow, queues in the encode lane behind real jobs, and still writes nothing to the library. A test-encode dry run ends `dry_run` (would replace) or `kept_original` (would keep the original), and `get_job` reports the measured `afterBytes` (`[test encode]`, `measured … bytes`) instead of an estimate. A plan-only dry run whose path writes with a size gate between the encode and the write cannot know the gate's answer: it ends `dry_run` with `dependsOnSize: { minSavingPercent }` (`get_job`/`list_jobs`: `would replace if it saves ≥ N% (decided after encoding)`), and `list_runs`/`get_run` count `would replace`, `depend on size` and `nothing to do` apart; a `testEncode` dry run measures it instead. |
