@@ -15,7 +15,9 @@ The rules for `core:script` (#477). User docs: [script-node.md](../script-node.m
 | The server side: start, queue, recycle | `apps/server/src/script-host/script-host.ts` (`ScriptHost`, `deps.scripts`) |
 | Save gate, audit, version marker | `apps/server/src/rpc/script-gate.ts` |
 | Acceptance (hashes) | `apps/server/src/workflows/scripts.ts`, `db/repos/scripts.ts`, migration `0035_script_acceptance.ts` |
+| The facts shape the editor completes (`SCRIPT_FACTS_SHAPE`, its own entry `@transcoda/shared/script-facts`) | `packages/shared/src/workflows/script-facts.ts` |
 | Editor | `apps/web/src/editor/ui/ScriptInspector.tsx`; ports through `nodeDef` (`hooks/use-catalog.ts`) |
+| Code field: CodeMirror, suggestions, header problems | `apps/web/src/editor/ui/ScriptCodeEditor.tsx`, `editor/model/script-completions.ts`, `editor/model/script-diagnostics.ts` |
 
 ## Two layers of isolation
 
@@ -38,6 +40,17 @@ How it differs from the plugin host, and why:
 ## Outputs come from the header
 
 A Script node's outputs are its header's `@output` lines, then its own Error. Everything that asks for a node's outputs goes through `nodeOutputsOf(type, outputs, settings)` (server: validation, finish order; web: `nodeDef`), so a header change redraws the ports and an edge from an output that is no longer declared is `UNKNOWN_PORT`. Script code can't follow a shared value and a parent's Run node can't override it (`NOT_OVERRIDABLE`): code changes only on its own node, where the gate sees it.
+
+## The code field
+
+The inspector's code field is CodeMirror 6 (`ScriptCodeEditor.tsx`), in a chunk of its own: `ScriptInspector` loads it with `React.lazy` when a Script node is selected, and shows a plain text field until it is in (or if it fails to load). Nothing else imports `@codemirror/*`, so the editor's bundle does not carry it. The field only edits text; the browser never evaluates the code.
+
+- **Suggestions** (`editor/model/script-completions.ts`, pure): the header lines and their types; `facts.` from `SCRIPT_FACTS_SHAPE`; `params.` from the header's `@param` lines; output ids after `return` and in strings that answer `decide`; the keys of `decide`'s or `compute`'s answer. CodeMirror's syntax tree says whether the cursor is in code, a comment or a string.
+- **The facts shape** is typed against `ScriptFacts` (`ShapeOf` in `script-facts.ts`), the type `scriptFacts` builds the facts with, so a field added to or removed from the facts fails the type check until the shape describes it; `nodes/core/script.test.ts` also compares the keys of real facts with it. A change of meaning is a new `SCRIPT_FACTS_VERSION`, as for any node's settings.
+- **Header problems** (`editor/model/script-diagnostics.ts`): `parseScriptHeader`'s `problems`, placed with its `problemLines`, are underlined on their lines; validation reports the same sentences.
+- **Keyboard:** Tab indents; Escape then Tab (or Ctrl+M, Shift+Alt+M on a Mac) moves focus on, as CodeMirror's tab-focus mode does. Ctrl+Space asks for suggestions. The field is named by its label and described by its hint, which says so.
+- **Read-only** without `workflows:scripts`: the code can still be focused, selected and read, but not changed.
+- **Colours** come from the tokens in `styles/editor-script.css`, which matches CodeMirror's own theme selector for selector; the syntax colours are the node kind colours.
 
 ## Values for later nodes
 

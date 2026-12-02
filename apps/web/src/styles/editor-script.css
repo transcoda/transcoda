@@ -16,6 +16,149 @@
   font-variant-ligatures: none;
 }
 
+/* The code editor (editor/ui/ScriptCodeEditor, CodeMirror, loaded with the first Script node). Its
+   root carries .script-code too, so the field above sizes it. CodeMirror's own theme draws in fixed
+   colours from a style tag placed before this stylesheet; the rules below match it selector for
+   selector (or beat it) and use the tokens, so both themes follow DESIGN.md. */
+.tc-field .tc-input.script-code.cm-editor {
+  padding: 0;
+  max-height: 70vh;
+  resize: none;
+  overflow: hidden;
+}
+
+.script-code.cm-editor.cm-focused {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.script-code .cm-scroller {
+  font-family: var(--font-mono);
+  line-height: 1.5;
+}
+
+.script-code .cm-content {
+  padding: var(--sp-2) 0;
+  caret-color: var(--text);
+}
+
+.script-code .cm-line {
+  padding: 0 var(--sp-3) 0 var(--sp-2);
+}
+
+.script-code .cm-gutters {
+  border-right: 1px solid var(--line);
+  border-radius: var(--r-md) 0 0 var(--r-md);
+  background: var(--raised);
+  color: var(--faint);
+}
+
+.script-code .cm-placeholder {
+  color: var(--faint);
+}
+
+.script-code .cm-matchingBracket {
+  background: var(--line-strong);
+}
+
+/* Syntax, by @lezer/highlight's classHighlighter. Kind colours pass AA on --raised in both themes. */
+.script-code .tok-keyword {
+  color: var(--kind-condition);
+}
+
+.script-code .tok-string,
+.script-code .tok-string2 {
+  color: var(--kind-finish);
+}
+
+.script-code .tok-number,
+.script-code .tok-bool,
+.script-code .tok-atom,
+.script-code .tok-literal {
+  color: var(--kind-action);
+}
+
+.script-code .tok-propertyName {
+  color: var(--kind-trigger);
+}
+
+.script-code .tok-comment {
+  color: var(--faint);
+}
+
+.script-code .tok-invalid {
+  color: var(--danger-text);
+}
+
+/* The header's @output, @param and @value words. */
+.script-code .cm-script-directive {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* A header problem: a wavy underline, and the message in a tip on hover or with the lint panel. */
+.script-code .cm-lintRange-error {
+  background-image: none;
+  text-decoration: underline wavy var(--st-failed);
+  text-decoration-skip-ink: none;
+}
+
+.script-code .cm-lintRange-active {
+  background: var(--st-failed-bg);
+}
+
+.script-code .cm-tooltip,
+.script-code .cm-panels {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 24px var(--toolbar-shadow);
+}
+
+.script-code .cm-diagnostic {
+  padding: var(--sp-1) var(--sp-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-small);
+}
+
+.script-code .cm-diagnostic-error {
+  border-left: 3px solid var(--st-failed);
+}
+
+.script-code .cm-tooltip-autocomplete ul {
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+}
+
+.script-code .cm-tooltip-autocomplete ul li {
+  padding: var(--sp-1) var(--sp-2);
+}
+
+.script-code .cm-tooltip-autocomplete ul li[aria-selected] {
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1.5px var(--line-control);
+}
+
+.script-code .cm-completionMatchedText {
+  text-decoration: none;
+  color: var(--accent-text);
+}
+
+.script-code .cm-completionDetail {
+  margin-left: var(--sp-2);
+  font-style: normal;
+  color: var(--muted);
+}
+
+.script-code .cm-tooltip.cm-completionInfo {
+  max-width: 280px;
+  padding: var(--sp-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-small);
+}
+
 .script-examples {
   display: flex;
   flex-wrap: wrap;

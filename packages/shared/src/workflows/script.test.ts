@@ -60,6 +60,13 @@ function decide() { return 'big'; }
       '@param n needs a type: number, text or boolean',
       'unknown header line @inputs: use @output, @param or @value',
     ]);
+    expect(h.problemLines).toEqual([0, 1, 3, 4, 5]);
+  });
+
+  it('places each problem on its line, or on the header as a whole', () => {
+    const h = parseScriptHeader('\n// a comment\n// @param x date\nfunction decide() {}');
+    expect(h.problems).toHaveLength(2);
+    expect(h.problemLines).toEqual([2, null]);
   });
 
   it('reads values: types, choices, nullable, labels', () => {

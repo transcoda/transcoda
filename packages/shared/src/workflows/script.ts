@@ -61,6 +61,11 @@ export interface ScriptHeader {
   values: ScriptValue[];
   /** What is wrong with the header, one sentence each; the node is invalid while any is left. */
   problems: string[];
+  /**
+   * The line (0-based) each of `problems` is about, in the same order; null for a problem with the
+   * header as a whole (no output, too many). The editor marks the line (ScriptCodeEditor).
+   */
+  problemLines: Array<number | null>;
 }
 
 const DIRECTIVE = /^\s*\/\/\s*@([a-z]+)\b(.*)$/;
@@ -86,8 +91,15 @@ export function parseScriptHeader(text: string): ScriptHeader {
   const params: ScriptParam[] = [];
   const values: ScriptValue[] = [];
   const problems: string[] = [];
+  const problemLines: Array<number | null> = [];
   const ids = new Set<string>();
-  for (const line of text.split('\n')) {
+  const lines = text.split('\n');
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at] ?? '';
+    const problem = (message: string) => {
+      problems.push(message);
+      problemLines.push(at);
+    };
     const trimmed = line.trim();
     if (trimmed === '') continue;
     if (!trimmed.startsWith('//')) break;
@@ -98,17 +110,17 @@ export function parseScriptHeader(text: string): ScriptHeader {
     if (directive === 'output') {
       const [id = '', ...label] = words;
       if (!SCRIPT_ID_PATTERN.test(id)) {
-        problems.push(
+        problem(
           `@output needs an id of letters, digits and _ that starts with a letter, got "${id}"`,
         );
         continue;
       }
       if (id === SCRIPT_ERROR_PORT) {
-        problems.push('"error" is the output every script has already; pick another id');
+        problem('"error" is the output every script has already; pick another id');
         continue;
       }
       if (ids.has(id)) {
-        problems.push(`"${id}" is declared twice`);
+        problem(`"${id}" is declared twice`);
         continue;
       }
       ids.add(id);
@@ -116,17 +128,17 @@ export function parseScriptHeader(text: string): ScriptHeader {
     } else if (directive === 'param') {
       const [id = '', type = '', ...label] = words;
       if (!SCRIPT_ID_PATTERN.test(id)) {
-        problems.push(
+        problem(
           `@param needs an id of letters, digits and _ that starts with a letter, got "${id}"`,
         );
         continue;
       }
       if (!(SCRIPT_PARAM_TYPES as readonly string[]).includes(type)) {
-        problems.push(`@param ${id} needs a type: number, text or boolean`);
+        problem(`@param ${id} needs a type: number, text or boolean`);
         continue;
       }
       if (ids.has(id)) {
-        problems.push(`"${id}" is declared twice`);
+        problem(`"${id}" is declared twice`);
         continue;
       }
       ids.add(id);
@@ -138,49 +150,54 @@ export function parseScriptHeader(text: string): ScriptHeader {
     } else if (directive === 'value') {
       const [id = '', type = '', ...label] = words;
       if (!SCRIPT_ID_PATTERN.test(id)) {
-        problems.push(
+        problem(
           `@value needs an id of letters, digits and _ that starts with a letter, got "${id}"`,
         );
         continue;
       }
       if (id === SCRIPT_ERROR_PORT || id === SCRIPT_NEXT_PORT) {
-        problems.push(`"${id}" is the name of a script's own output; pick another id`);
+        problem(`"${id}" is the name of a script's own output; pick another id`);
         continue;
       }
       const parsed = parseScriptValueType(type);
       if (typeof parsed === 'string') {
-        problems.push(`@value ${id} ${parsed}`);
+        problem(`@value ${id} ${parsed}`);
         continue;
       }
       if (ids.has(id)) {
-        problems.push(`"${id}" is declared twice`);
+        problem(`"${id}" is declared twice`);
         continue;
       }
       ids.add(id);
       values.push({ id, ...parsed, label: (label.join(' ') || id).slice(0, LABEL_MAX) });
     } else {
-      problems.push(`unknown header line @${directive}: use @output, @param or @value`);
+      problem(`unknown header line @${directive}: use @output, @param or @value`);
     }
   }
+  const whole = (message: string) => {
+    problems.push(message);
+    problemLines.push(null);
+  };
   if (outputs.length === 0 && values.length === 0) {
-    problems.push(
+    whole(
       'declare at least one output with // @output <id>, or a value with // @value <id> <type>',
     );
   }
   if (outputs.length > SCRIPT_LIMITS.maxOutputs) {
-    problems.push(`at most ${SCRIPT_LIMITS.maxOutputs} outputs`);
+    whole(`at most ${SCRIPT_LIMITS.maxOutputs} outputs`);
   }
   if (params.length > SCRIPT_LIMITS.maxParams) {
-    problems.push(`at most ${SCRIPT_LIMITS.maxParams} parameters`);
+    whole(`at most ${SCRIPT_LIMITS.maxParams} parameters`);
   }
   if (values.length > SCRIPT_LIMITS.maxValues) {
-    problems.push(`at most ${SCRIPT_LIMITS.maxValues} values`);
+    whole(`at most ${SCRIPT_LIMITS.maxValues} values`);
   }
   return {
     outputs: outputs.slice(0, SCRIPT_LIMITS.maxOutputs),
     params: params.slice(0, SCRIPT_LIMITS.maxParams),
     values: values.slice(0, SCRIPT_LIMITS.maxValues),
     problems,
+    problemLines,
   };
 }
 

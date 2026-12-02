@@ -11,13 +11,24 @@ import {
   scriptFileOutputs,
   scriptValueTypeText,
 } from '@transcoda/shared';
-import { useEffect, useId, useRef } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef } from 'react';
 import { Disclosure } from '../../components/Disclosure.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import { ListboxSelect } from '../../components/ListboxSelect.tsx';
 import { setSettings } from '../model/graph-ops.ts';
 import type { NodeState } from '../model/issues.ts';
 import type { InspectorDispatch } from './Inspector.tsx';
+// Type only: erased, so the editor's chunk stays out of this one.
+import type { ScriptCodeEditorProps } from './ScriptCodeEditor.tsx';
+
+// The code editor (CodeMirror) is its own chunk, fetched the first time a Script node is selected.
+// Until it is in, and if it fails to load, the code is a plain text field that works the same.
+const ScriptCodeEditor = lazy(() =>
+  import('./ScriptCodeEditor.tsx').then(
+    (m) => ({ default: m.ScriptCodeEditor }),
+    () => ({ default: ScriptCodeText }),
+  ),
+);
 
 /** Script's settings, read leniently (no zod on settings in the browser). */
 export interface ScriptSettings {
@@ -61,10 +72,6 @@ export function ScriptInspector({
   focusField?: string | null;
 }) {
   const fieldId = useId();
-  const codeRef = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (focusField === 'script') codeRef.current?.focus();
-  }, [focusField]);
   const id = instance.id;
   const settings = readScriptSettings(instance.settings);
   const header = parseScriptHeader(settings.script);
@@ -83,12 +90,24 @@ export function ScriptInspector({
     write({ ...settings, params }, `params.${p.id}`);
   };
   const scriptIssue = state.fieldIssues.get('script')?.[0] ?? null;
+  const codeProps: ScriptCodeEditorProps = {
+    id: `${fieldId}-code`,
+    value: settings.script,
+    readOnly: codeLocked,
+    maxLength: SCRIPT_LIMITS.maxScriptChars,
+    labelledBy: `${fieldId}-label`,
+    describedBy: `${fieldId}-hint`,
+    invalid: scriptIssue !== null,
+    placeholderText: '// @output large Large\nfunction decide(facts, params) { … }',
+    focus: focusField === 'script',
+    onChange: (script) => write({ ...settings, script }, 'script'),
+  };
 
   return (
     <div className="node-form script-inspector">
       <div className={scriptIssue ? 'tc-field has-issue' : 'tc-field'} data-field="script">
         <div className="tc-field-head">
-          <label htmlFor={`${fieldId}-code`} className="tc-field-label">
+          <label id={`${fieldId}-label`} htmlFor={`${fieldId}-code`} className="tc-field-label">
             Code
           </label>
           {settings.script === '' && !codeLocked && (
@@ -110,28 +129,17 @@ export function ScriptInspector({
             </span>
           )}
         </div>
-        <textarea
-          ref={codeRef}
-          id={`${fieldId}-code`}
-          className="input tc-input script-code"
-          value={settings.script}
-          readOnly={codeLocked}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-          rows={14}
-          maxLength={SCRIPT_LIMITS.maxScriptChars}
-          aria-describedby={`${fieldId}-hint`}
-          aria-invalid={scriptIssue ? true : undefined}
-          placeholder={'// @output large Large\nfunction decide(facts, params) { … }'}
-          onChange={(e) => write({ ...settings, script: e.target.value }, 'script')}
-        />
+        <Suspense fallback={<ScriptCodeText {...codeProps} />}>
+          <ScriptCodeEditor {...codeProps} />
+        </Suspense>
         <span id={`${fieldId}-hint`} className="tc-field-hint">
           {!mayWrite && !readOnly
             ? 'Only an admin can change the code (the workflows:scripts permission)'
             : computes
               ? 'compute(facts, params) returns an object with a key per value. “Try this node” on the canvas runs it on a file in a dry run.'
               : 'decide(facts, params) returns the id of an output. “Try this node” on the canvas runs it on a file in a dry run.'}
+          {!codeLocked &&
+            ' Ctrl+Space suggests facts, params and outputs. Tab indents; Escape, then Tab, leaves the code.'}
         </span>
         {scriptIssue && (
           <p className="tc-field-issue">
@@ -206,6 +214,32 @@ export function ScriptInspector({
         </p>
       </Disclosure>
     </div>
+  );
+}
+
+/** The code as a plain text field: while the editor loads, or when it could not be loaded. */
+function ScriptCodeText(p: ScriptCodeEditorProps) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (p.focus) ref.current?.focus();
+  }, [p.focus]);
+  return (
+    <textarea
+      ref={ref}
+      id={p.id}
+      className="input tc-input script-code"
+      value={p.value}
+      readOnly={p.readOnly}
+      spellCheck={false}
+      autoCapitalize="off"
+      autoCorrect="off"
+      rows={14}
+      maxLength={p.maxLength}
+      aria-describedby={p.describedBy}
+      aria-invalid={p.invalid ? true : undefined}
+      placeholder={p.placeholderText}
+      onChange={(e) => p.onChange(e.target.value)}
+    />
   );
 }
 
