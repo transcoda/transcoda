@@ -7,12 +7,15 @@ export function fmtKbps(kbps: number): string {
 
 /**
  * What a plan note says an encode does. The engine writes a converted stream's note as
- * `convert <from>→<to> (<encoder>[ <crf|qp|cq|q> <n>][ <preset>][ <profile>][ [max ]<n>k][ <n>ch][ <pix_fmt>])`
+ * `convert <from>→<to> (<encoder>[ <crf|qp|cq|q|vmaf> <n>][ <preset>][ <profile>][ [max ]<n>k][ <n>ch][ <pix_fmt>])`
  * (apps/server/src/engine/model/model.ts `conversion()`); this reads it back for the job page.
  */
 export type Conversion = {
   encoder: string;
-  /** "QP 24", "CRF 22", "CQ 24" (NVENC quality under a bitrate ceiling). */
+  /**
+   * "QP 24", "CRF 22", "CQ 24" (NVENC quality under a bitrate ceiling), or "VMAF 95" for an encode
+   * whose quality is found while encoding (Encode video's VMAF mode, before the search).
+   */
   quality: string | null;
   /** An audio encode's bitrate (kb/s); never read for other types. */
   kbps: number | null;
@@ -34,7 +37,11 @@ export function parseConversion(
   const [encoder, ...rest] = tokens;
   if (!encoder) return null;
   let quality: string | null = null;
-  if (['crf', 'qp', 'cq', 'q'].includes(rest[0] ?? '') && rest[0] && rest[1] !== undefined) {
+  if (
+    ['crf', 'qp', 'cq', 'q', 'vmaf'].includes(rest[0] ?? '') &&
+    rest[0] &&
+    rest[1] !== undefined
+  ) {
     quality = `${rest[0].toUpperCase()} ${rest[1]}`;
     rest.splice(0, 2);
   }

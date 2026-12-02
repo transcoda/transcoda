@@ -1,4 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+
+const OFF = { on: false, refused: [] };
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -16,7 +19,9 @@ import { catalogOutput, plugin } from '../testing/fixtures/plugins.ts';
 import { usePlugins } from './use-plugins.ts';
 
 beforeEach(() => {
-  mocks.plugins.list.mockReset().mockResolvedValue({ plugins: [plugin()] });
+  mocks.plugins.list
+    .mockReset()
+    .mockResolvedValue({ plugins: [plugin()], missing: [], development: OFF });
   mocks.plugins.catalog.mockReset().mockResolvedValue(catalogOutput());
 });
 afterEach(cleanup);
@@ -35,7 +40,11 @@ describe('usePlugins', () => {
     expect(result.current.plugins?.[0]?.updateAvailable).toBeNull();
 
     // The refreshed catalog fills the server's update map, which plugins.list reads.
-    mocks.plugins.list.mockResolvedValue({ plugins: [plugin({ updateAvailable: '1.1.0' })] });
+    mocks.plugins.list.mockResolvedValue({
+      plugins: [plugin({ updateAvailable: '1.1.0' })],
+      missing: [],
+      development: OFF,
+    });
     await act(() => result.current.checkForUpdates());
 
     expect(mocks.plugins.catalog).toHaveBeenLastCalledWith({ refresh: true });
@@ -56,7 +65,11 @@ describe('usePlugins', () => {
   it('setCatalogs (a catalog added or removed) shows that answer and reloads the list', async () => {
     const { result } = await loaded();
     const out = catalogOutput({ catalogUrl: 'https://other.test/index.json' });
-    mocks.plugins.list.mockResolvedValue({ plugins: [plugin({ updateAvailable: '2.0.0' })] });
+    mocks.plugins.list.mockResolvedValue({
+      plugins: [plugin({ updateAvailable: '2.0.0' })],
+      missing: [],
+      development: OFF,
+    });
     act(() => result.current.setCatalogs(out));
 
     expect(result.current.catalogs?.[0]?.catalogUrl).toBe('https://other.test/index.json');

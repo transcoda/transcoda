@@ -27,10 +27,13 @@ const GROUP_OF: Readonly<Record<string, GroupId>> = {
   bazarr: 'media-managers',
   seerr: 'media-managers',
   jellyfin: 'media-servers',
+  plex: 'media-servers',
+  emby: 'media-servers',
   tmdb: 'metadata',
   apprise: 'notifications',
   discord: 'notifications',
   ntfy: 'notifications',
+  slack: 'notifications',
 };
 
 export function groupOf(name: string): GroupId {

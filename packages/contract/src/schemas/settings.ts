@@ -1,4 +1,4 @@
-import { LaneSchema } from '@transcoda/shared';
+import { AUDIT_RETENTION_DAYS_MAX, AUDIT_RETENTION_DAYS_MIN, LaneSchema } from '@transcoda/shared';
 import { z } from 'zod';
 
 export const ThemeSchema = z.enum(['system', 'dark', 'light']);
@@ -91,6 +91,18 @@ export const SettingsSchema = z.object({
       mode: z.enum(['separate-user', 'same-user', 'not-required']),
       variable: z.literal('TRANSCODA_PLUGIN_ISOLATION'),
     }),
+    /**
+     * Plugin developer mode: unsigned bundles from `devDir` load, marked Development. Off by
+     * default; changed only here, in a person's session (never by an API token or over MCP), and
+     * in force only while `devDir` (TRANSCODA_PLUGIN_DEV_DIR) is set too.
+     */
+    devMode: editable(z.boolean()),
+    /** TRANSCODA_PLUGIN_DEV_DIR: the folder of development bundles; null when unset. */
+    devDir: fromEnv(z.string().nullable()),
+  }),
+  audit: z.object({
+    /** "Keep entries for": audit log entries older than this many days are removed. */
+    retentionDays: editable(z.number()),
   }),
   about: z.object({ version: z.string(), node: z.string() }),
 });
@@ -115,6 +127,12 @@ export const SettingsUpdateInputSchema = z
     testEncodeKeepHours: z.number().int().min(0).max(TEST_ENCODE_KEEP_HOURS_MAX),
     encodeDevice: EncodeDeviceSchema,
     gpuOrder: z.array(GpuIdSchema).max(16),
+    pluginDevMode: z.boolean(),
+    auditRetentionDays: z
+      .number()
+      .int()
+      .min(AUDIT_RETENTION_DAYS_MIN)
+      .max(AUDIT_RETENTION_DAYS_MAX),
   })
   .partial()
   .strict()

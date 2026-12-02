@@ -1,0 +1,70 @@
+/**
+ * The audit log's vocabulary: every action an entry can record, as `<area>.<what happened>`. The
+ * server records them (`apps/server/src/auth/audit.ts`), the API and MCP filter by them, and the
+ * Settings page words them. A new action is one more string here, in its area's group; the web
+ * page's words for it are a `Record` keyed by this list, so the type check asks for them.
+ */
+export const AUDIT_ACTIONS = [
+  // Signing in and out, the first account and passwords.
+  'auth.setup',
+  'auth.signed_in',
+  'auth.sign_in_failed',
+  'auth.signed_out',
+  'auth.password_changed',
+  // API tokens.
+  'token.created',
+  'token.revoked',
+  'token.first_used',
+  // Workflows. Script text changes (Script nodes) will be `workflow.script_changed`, here.
+  'workflow.created',
+  'workflow.saved',
+  'workflow.duplicated',
+  'workflow.renamed',
+  'workflow.activated',
+  'workflow.deactivated',
+  'workflow.deleted',
+  // Plugins and their catalogs.
+  'plugin.installed',
+  'plugin.updated',
+  'plugin.removed',
+  'plugin.enabled',
+  'plugin.disabled',
+  'plugin.settings_changed',
+  'plugin.catalog_added',
+  'plugin.catalog_removed',
+  // Server settings.
+  'settings.changed',
+  // Libraries.
+  'library.created',
+  'library.changed',
+  'library.deleted',
+  // Results waiting at an Approval step (approving lets the result replace the original).
+  'job.approved',
+  'job.rejected',
+  // The recycle folder: originals restored, and recycled originals deleted for good.
+  'recycle.restored',
+  'recycle.deleted',
+  'recycle.emptied',
+] as const;
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+/** The part of an action before the dot; the filter groups actions by it. */
+export type AuditArea = AuditAction extends `${infer A}.${string}` ? A : never;
+
+export function auditAreaOf(action: AuditAction): AuditArea {
+  return action.slice(0, action.indexOf('.')) as AuditArea;
+}
+
+/** Each area once, in the order of `AUDIT_ACTIONS`. */
+export const AUDIT_AREAS: readonly AuditArea[] = [...new Set(AUDIT_ACTIONS.map(auditAreaOf))];
+
+export function isAuditAction(value: unknown): value is AuditAction {
+  return typeof value === 'string' && (AUDIT_ACTIONS as readonly string[]).includes(value);
+}
+
+/** Days an entry is kept while `audit.retentionDays` has no row. */
+export const AUDIT_RETENTION_DAYS_DEFAULT = 180;
+/** The bounds of "Keep entries for", in days. */
+export const AUDIT_RETENTION_DAYS_MIN = 1;
+export const AUDIT_RETENTION_DAYS_MAX = 3650;

@@ -1,118 +1,42 @@
 import { secretPaths } from '@transcoda/sdk';
 import type {
-  FetchInput,
   FetchPolicy,
-  FetchResult,
   HostReady,
   HostResult,
   JsonValue,
   PluginManifest,
   PluginState,
-  SupervisorLimits,
 } from '@transcoda/shared';
 import type { PluginIsolation } from '../../platform/config.ts';
-import type { Logger } from '../../platform/logger.ts';
 import { createRedactor } from '../../plugin-host/redact.ts';
 import { secretValues } from '../crypto.ts';
-import {
-  HostUids,
-  isolationViolation,
-  type ProcessIdentity,
-  processIdentity,
-} from './isolation.ts';
+import { HostUids, isolationViolation, processIdentity } from './isolation.ts';
 import {
   type CallOptions,
-  type ChildLike,
   defaultRssOf,
   describeExit,
   type ExitReason,
-  type ForkOptions,
   forkHost,
   PluginCallError,
   PluginProcess,
   PluginStartError,
   type ServerBody,
 } from './process.ts';
+import type {
+  Candidate,
+  PluginFetcher,
+  PluginRuntime,
+  PluginStatus,
+  SupervisorDeps,
+} from './supervisor-types.ts';
 
-export interface PluginRuntime {
-  name: string;
-  version: string;
-  bundlePath: string;
-  sha256: string;
-  manifest: PluginManifest;
-  /** Opened (decrypted) settings. */
-  settings: Record<string, JsonValue>;
-  policy: FetchPolicy;
-  enabled: boolean;
-  /** false: the host runs as the server's user even when isolation is configured (dev plugins). Default true. */
-  isolated?: boolean | undefined;
-  /** Top-level secret setting keys, when the caller knows them; until `ready` brings the schema, every string value is treated as a secret. */
-  secretKeys?: string[] | undefined;
-}
-
-/** A started-but-unadopted process of a new version (see `startCandidate`). */
-export interface Candidate {
-  ready: HostReady;
-  /** The new version takes over (the old process is stopped); a disabled plugin only takes the new bundle. */
-  commit(): Promise<void>;
-  /** Stops the process without ever adopting it. */
-  discard(): Promise<void>;
-}
-
-export interface PluginStatus {
-  name: string;
-  state: PluginState;
-  stateReason: string | null;
-  pid: number | null;
-  nextRestartAt: string | null;
-  crashes: number;
-}
-
-/** Structural view of Task 4/6b's FetchProxy (Task 11 passes the real class). */
-export interface PluginFetcher {
-  fetch(
-    input: FetchInput,
-    opts: {
-      signal?: AbortSignal | undefined;
-      override?: FetchPolicy | undefined;
-      secrets?: Record<string, string> | undefined;
-    },
-  ): Promise<FetchResult>;
-  setPolicy(p: FetchPolicy): void;
-  /** The plugin's own secret values by field path; throws (field names only) when two paths are ambiguous. */
-  setSecrets(values: Record<string, string>): void;
-}
-
-export interface SupervisorDeps {
-  limits: SupervisorLimits;
-  hostPath: string;
-  now(): Date;
-  log: Logger;
-  fork?: (opts: ForkOptions) => ChildLike;
-  rssOf?: (pid: number) => Promise<number | null>;
-  rssPollMs?: number;
-  fetchProxyFor(name: string, policy: FetchPolicy): PluginFetcher;
-  /**
-   * Before every (re)start: a reason not to start (the bundle changed on disk), or the bundle path
-   * to run (the verified copy, which may be staged elsewhere for the plugin user).
-   */
-  verify?(
-    rt: PluginRuntime,
-  ): Promise<{ ok: true; bundlePath: string } | { ok: false; reason: string }>;
-  /** Hosts run as this user (via setpriv); null or absent: as the server's user. */
-  isolation?: PluginIsolation | null | undefined;
-  /** Reads a host's OS identity for the post-start isolation check (default: `/proc/<pid>/status`). */
-  identityOf?: ((pid: number | undefined) => Promise<ProcessIdentity | null>) | undefined;
-  /** Host with an inspector (dev only). */
-  inspect?: boolean | undefined;
-  onState(status: PluginStatus): void;
-  onLog(
-    name: string,
-    level: 'debug' | 'info' | 'warn' | 'error',
-    message: string,
-    jobId: string | null,
-  ): void;
-}
+export type {
+  Candidate,
+  PluginFetcher,
+  PluginRuntime,
+  PluginStatus,
+  SupervisorDeps,
+} from './supervisor-types.ts';
 
 type StartResult = HostReady | { error: ExitReason };
 
@@ -153,7 +77,16 @@ export class PluginSupervisor {
   private readonly uids: HostUids | null;
 
   constructor(private readonly deps: SupervisorDeps) {
-    this.uids = deps.isolation ? new HostUids(deps.isolation) : null;
+    this.uids = deps.isolation
+      ? new HostUids(deps.isolation, {
+          ...(deps.uidInUse ? { inUse: deps.uidInUse } : {}),
+          onHeld: (uid) =>
+            deps.log.warn({
+              msg: 'plugin user id kept out of use: a process still runs under it after its plugin host exited; restart Transcoda to free it',
+              uid,
+            }),
+        })
+      : null;
   }
 
   async add(rt: PluginRuntime): Promise<StartResult | null> {
@@ -269,6 +202,8 @@ export class PluginSupervisor {
     rt: PluginRuntime,
   ): Promise<Candidate | { error: ExitReason }> {
     const entry = this.need(name);
+    // A uid freed by a host that just exited (see launch).
+    if (this.uids?.releasing) await this.uids.settled();
     // A candidate for a running plugin replaces its process; one for a stopped plugin takes a slot.
     const full = entry.proc === null ? this.overCap(entry) : null;
     if (full !== null) return { error: { kind: 'bad-manifest', message: full } };
@@ -299,6 +234,59 @@ export class PluginSupervisor {
             ? err.reason
             : { kind: 'uncaught', message: entry.redact(String(err)) },
       };
+    }
+  }
+
+  /**
+   * Starts a throw-away host over a bundle no plugin owns yet (a development bundle, whose name
+   * only its own manifest says) and returns that manifest. The host runs as any host does: a
+   * plugin user of its own when isolation is on, the identity checked, no network. Always stopped.
+   */
+  async probe(
+    bundlePath: string,
+  ): Promise<{ ok: true; manifest: PluginManifest } | { ok: false; reason: string }> {
+    const policy: FetchPolicy = { allowedOrigins: [], allowInsecureTls: false };
+    const rt = {
+      name: 'development-bundle',
+      bundlePath,
+      policy,
+      settings: {},
+      enabled: true,
+    } as Omit<PluginRuntime, 'version' | 'sha256' | 'manifest'> as PluginRuntime;
+    const entry: Entry = {
+      rt,
+      proc: null,
+      ready: null,
+      fetcher: this.deps.fetchProxyFor(rt.name, policy),
+      state: 'starting',
+      stateReason: null,
+      crashes: [],
+      nextRestartAt: null,
+      restartTimer: null,
+      stableTimer: null,
+      secretKeys: [],
+      secrets: [],
+      redact: (t) => t,
+      output: { second: 0, lines: 0, dropped: 0 },
+      logs: { second: 0, lines: 0, dropped: 0 },
+    };
+    if (this.uids?.releasing) await this.uids.settled();
+    const iso = this.hostIsolation(rt);
+    if (iso === NO_FREE_UID) return { ok: false, reason: this.noFreeUid() };
+    const proc = this.spawn(entry, rt, iso);
+    try {
+      const ready = await proc.start({ settings: {}, manifest: null, sha256: '' });
+      const violation = await this.isolationViolationOf(proc, rt);
+      return violation === null
+        ? { ok: true, manifest: ready.manifest }
+        : { ok: false, reason: violation };
+    } catch (err) {
+      return {
+        ok: false,
+        reason: err instanceof PluginStartError ? describeExit(err.reason) : String(err),
+      };
+    } finally {
+      await proc.stop();
     }
   }
 
@@ -510,12 +498,17 @@ export class PluginSupervisor {
 
   private noFreeUid(): string {
     const count = this.uids?.count ?? 1;
-    return `no free plugin user id: all ${count} are in use; disable another plugin or raise PLUGIN_UID_COUNT`;
+    const held = this.uids?.heldUids.length ?? 0;
+    const why = `no free plugin user id: all ${count} are in use; disable another plugin or raise PLUGIN_UID_COUNT`;
+    return held === 0
+      ? why
+      : `${why} (${held} kept out because a process stayed behind; restarting Transcoda frees them)`;
   }
 
   /**
    * A process over `rt`'s bundle (the entry's own, or a candidate version's), wired to the entry,
-   * as `isolation` (from `hostIsolation`; its uid goes back to the range when the process exits).
+   * as `isolation` (from `hostIsolation`; its uid goes back to the range once the process has
+   * exited and nothing else runs under it).
    */
   private spawn(e: Entry, rt: PluginRuntime, isolation: PluginIsolation | null): PluginProcess {
     const proc = this.newProcess(e, rt, isolation);
@@ -620,6 +613,9 @@ export class PluginSupervisor {
       }
       e.rt.bundlePath = verdict.bundlePath;
     }
+    // A restart right after a stop waits for the stopped host's uid to be freed (or held). Awaited
+    // only while a release runs: the fork stays in the same tick otherwise.
+    if (this.uids?.releasing) await this.uids.settled();
     // Checked in the same tick as the spawn below, so two launches cannot both take the last slot.
     const full = this.overCap(e);
     if (full !== null) {

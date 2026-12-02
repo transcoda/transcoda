@@ -72,12 +72,22 @@ export interface Config {
   catalogToken: string | null;
   /** TRANSCODA_DEV_PLUGINS: absolute bundle paths, never in production. */
   devPlugins: string[];
+  /**
+   * TRANSCODA_PLUGIN_DEV_DIR: the folder of development bundles that plugin developer mode loads
+   * (absolute; null when unset). The mode also needs the Settings switch, see docs/dev/plugins-host.md.
+   */
+  pluginDevDir: string | null;
   /** TRANSCODA_PLUGIN_INSPECT=1: hosts start with an inspector, never in production. */
   pluginInspect: boolean;
   /** TRANSCODA_PLUGIN_UID/GID (set by the image's entrypoint): hosts run as that user; null when unset. */
   pluginIsolation: PluginIsolation | null;
   /** TRANSCODA_PLUGIN_ISOLATION=off: run plugins as the server user on purpose (production only needs it then). */
   pluginIsolationOff: boolean;
+  /**
+   * TRANSCODA_PLUGIN_FETCH_BUDGET_MB in bytes (default 64 MB): the response bytes the fetch proxy
+   * may hold for all plugins together (plugins/network/fetch-budget.ts).
+   */
+  pluginFetchBudgetBytes: number;
   /** TRANSCODA_HEALTH_STALL_HOURS (default 6): a running job with no progress for this long fails the deep health queue check. */
   healthStallHours: number;
   /**
@@ -151,6 +161,7 @@ function parseNonNegative(
 }
 
 const GB = 1_000_000_000;
+const MB = 1_000_000;
 const GIB = 2 ** 30;
 
 function unset(value: string | undefined): boolean {
@@ -280,6 +291,15 @@ function parseDevPlugins(value: string | undefined, nodeEnv: Config['nodeEnv']):
     throw new ConfigError('TRANSCODA_DEV_PLUGINS entries must be absolute paths');
   }
   return paths.map((p) => resolve(p));
+}
+
+function parsePluginDevDir(value: string | undefined): string | null {
+  const dir = value?.trim() ?? '';
+  if (dir === '') return null;
+  if (!dir.startsWith('/')) {
+    throw new ConfigError('TRANSCODA_PLUGIN_DEV_DIR must be an absolute path');
+  }
+  return resolve(dir);
 }
 
 function parsePluginInspect(value: string | undefined, nodeEnv: Config['nodeEnv']): boolean {
@@ -530,6 +550,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ),
     catalogToken: env.TRANSCODA_CATALOG_TOKEN || null,
     devPlugins: parseDevPlugins(env.TRANSCODA_DEV_PLUGINS, nodeEnv),
+    pluginDevDir: parsePluginDevDir(env.TRANSCODA_PLUGIN_DEV_DIR),
     pluginInspect: parsePluginInspect(env.TRANSCODA_PLUGIN_INSPECT, nodeEnv),
     pluginIsolation: parseIsolation(
       env,
@@ -538,6 +559,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       process.getgid?.() ?? null,
     ),
     pluginIsolationOff: parseIsolationSwitch(env.TRANSCODA_PLUGIN_ISOLATION),
+    pluginFetchBudgetBytes: Math.round(
+      parsePositive(
+        'TRANSCODA_PLUGIN_FETCH_BUDGET_MB',
+        'MB',
+        env.TRANSCODA_PLUGIN_FETCH_BUDGET_MB,
+        64,
+      ) * MB,
+    ),
     updateCheck: parseOnUnlessFalse('TRANSCODA_UPDATE_CHECK', env.TRANSCODA_UPDATE_CHECK),
     metrics: parseOnUnlessFalse('TRANSCODA_METRICS', env.TRANSCODA_METRICS),
     errorTracker: parseErrorTracker(env.TRANSCODA_ERROR_TRACKER_DSN),

@@ -18,6 +18,8 @@ export interface RowParts {
   updateOf(name: string): string | null;
   lastTest(name: string): PluginSummary['lastTest'];
   provenance(name: string): Provenance | undefined;
+  /** The build's bytes refuted its manifest's declarative claim at a start. */
+  refuted(rec: Installed): boolean;
   /** Which node types each workflow uses; null before `start()` or when the lookup fails. */
   workflowIndex(): WorkflowTypes | null;
   /** TRANSCODA_PUBLIC_URL (an origin without a trailing slash), for the triggers' webhook URLs. */
@@ -38,11 +40,17 @@ export function summaryOf(
     nodes: rec.nodes.map((n) => n.type),
     hasIntegration: rec.integration !== null,
     updateAvailable: parts.updateOf(rec.name),
+    development: rec.dev,
     catalogUrl: rec.catalogUrl,
     installedAt: rec.installedAt,
     updatedAt: rec.updatedAt,
     icon: rec.manifest.icon ?? null,
     network: rec.manifest.network ?? null,
+    // Stored only by an install that held it to the catalog and the bytes, and checked against
+    // the bytes again at every start (trust/declarative.ts).
+    declarative: rec.manifest.declarative === true && !parts.refuted(rec),
+    // Stored only when the catalog entry carried the same (installer.ts); information only.
+    testedWith: rec.manifest.testedWith ?? null,
     usedBy: usageIn(rec, index),
     lastTest: rec.integration ? parts.lastTest(rec.name) : null,
   };
@@ -84,6 +92,7 @@ export function detailOf(rec: Installed, parts: RowParts): PluginDetail {
       attestation: known?.attestation ?? null,
       coreTested: known?.coreTested ?? [],
       signedBy: rec.signedBy,
+      attestedBy: rec.attestedBy ?? null,
     },
   };
 }

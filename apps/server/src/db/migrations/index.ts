@@ -28,6 +28,8 @@ import { approvalResume } from './0026_approval_resume.ts';
 import { approvalRoom } from './0027_approval_room.ts';
 import { clientErrorGroups } from './0028_client_error_groups.ts';
 import { sidecarsOnlyIndex } from './0029_sidecars_only_index.ts';
+import { pluginAttestedBy } from './0030_plugin_attested_by.ts';
+import { auditLog } from './0031_audit_log.ts';
 
 export const migrations: Migration[] = [
   initial,
@@ -59,4 +61,6 @@ export const migrations: Migration[] = [
   approvalRoom,
   clientErrorGroups,
   sidecarsOnlyIndex,
+  pluginAttestedBy,
+  auditLog,
 ];

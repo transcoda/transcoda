@@ -15,6 +15,11 @@ import { progressReader } from './progress.ts';
 export interface VmafSegment {
   start: number;
   duration: number;
+  /**
+   * A file that holds just this part, encoded from the source's `start` (a quality search's
+   * sample): scored from its own beginning instead of the input's `distorted` file.
+   */
+  distorted?: string;
 }
 
 export interface VmafInput {
@@ -101,6 +106,10 @@ export function vmafArgs(
     segment === null
       ? ['-i', path]
       : ['-ss', segment.start.toFixed(3), '-t', segment.duration.toFixed(3), '-i', path];
+  const distorted =
+    segment?.distorted === undefined
+      ? seek(input.distorted)
+      : ['-t', segment.duration.toFixed(3), '-i', segment.distorted];
   return [
     '-nostdin',
     '-hide_banner',
@@ -109,7 +118,7 @@ export function vmafArgs(
     '2',
     '-progress',
     'pipe:1',
-    ...seek(input.distorted),
+    ...distorted,
     ...seek(input.reference),
     '-lavfi',
     vmafGraph(input, model),

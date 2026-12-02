@@ -5,6 +5,7 @@ import type { RegisteredNode } from '../../nodes/registry.ts';
 import { stepsBetween } from '../../workflows/upgrade.ts';
 import type { PluginRuntime } from '../runtime/supervisor.ts';
 import { openStoredSettings, policyOf } from '../settings.ts';
+import { attestFor } from './attestation.ts';
 import { blockedReason, isObject, messageOf, realOrSame, startFailure } from './helpers.ts';
 import type { ServiceOps } from './ops.ts';
 import type { InstallResult, UpdateCheckResult } from './types.ts';
@@ -29,6 +30,12 @@ export async function doUpdate(
   if (!found.ok) return found;
   const listed = ops.blocklist.match({ name, version, sha256: found.version.sha256 });
   if (listed !== null) return { ok: false, reason: blockedReason(listed) };
+  const attested = await attestFor(ops, rec.catalogUrl, {
+    name,
+    version,
+    sha256: found.version.sha256,
+  });
+  if (!attested.ok) return attested;
   const dl = await ops.installer.download(
     { name, ...found.version, keys: ops.catalogs.keysFor(rec.catalogUrl) },
     ops.sdkVersion,
@@ -114,6 +121,7 @@ export async function doUpdate(
       integration: candidate.ready.integration,
       triggers: candidate.ready.triggers,
       signedBy: dl.signedBy,
+      attestedBy: attested.attestedBy,
     },
     ops.deps.now(),
   );

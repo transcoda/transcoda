@@ -117,7 +117,7 @@
     {
       "id": "rescan",
       "type": "sonarr:rescan",
-      "typeVersion": 1,
+      "typeVersion": 2,
       "settings": {
         "timeoutSeconds": 240
       },

@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { PluginManifest } from '@transcoda/shared';
+import type { PluginManifest, PluginNote } from '@transcoda/shared';
 import { afterAll, afterEach, beforeAll, vi } from 'vitest';
 import { createTestApp, type TestApp } from '../../app/testing/app.ts';
 import type { createCoreRegistry } from '../../nodes/registry.ts';
@@ -36,6 +36,12 @@ interface Served {
   indexNetwork?: PluginManifest['network'] | null;
   /** The index's discovery (default: the manifest's; null: the entry has none). */
   indexDiscovery?: PluginManifest['discovery'] | null;
+  /** The index's release notes (default: none). */
+  indexNotes?: PluginNote[];
+  /** The index's declarative claim (default: the manifest's; null: the entry does not say). */
+  indexDeclarative?: boolean | null;
+  /** The index's tested builds (default: the manifest's; null: the entry does not say). */
+  indexTestedWith?: PluginManifest['testedWith'] | null;
 }
 
 export const served = new Map<string, Served>();
@@ -108,6 +114,13 @@ export function index(): string {
         ...((v.indexDiscovery === undefined ? v.manifest.discovery : v.indexDiscovery) != null
           ? { discovery: v.indexDiscovery ?? v.manifest.discovery }
           : {}),
+        ...(v.indexNotes ? { notes: v.indexNotes } : {}),
+        ...((v.indexDeclarative === undefined ? v.manifest.declarative : v.indexDeclarative) != null
+          ? { declarative: v.indexDeclarative ?? v.manifest.declarative }
+          : {}),
+        ...((v.indexTestedWith === undefined ? v.manifest.testedWith : v.indexTestedWith) != null
+          ? { testedWith: v.indexTestedWith ?? v.manifest.testedWith }
+          : {}),
       })),
     })),
   });
@@ -150,6 +163,7 @@ export async function serve(
     sha256?: string;
     indexNetwork?: PluginManifest['network'] | null;
     indexDiscovery?: PluginManifest['discovery'] | null;
+    indexNotes?: PluginNote[];
   } = {},
 ): Promise<Served> {
   const m = await manifestOf(fixture);
@@ -169,6 +183,7 @@ export async function serve(
     ...(opts.sha256 ? { sha256: opts.sha256 } : {}),
     ...(opts.indexNetwork !== undefined ? { indexNetwork: opts.indexNetwork } : {}),
     ...(opts.indexDiscovery !== undefined ? { indexDiscovery: opts.indexDiscovery } : {}),
+    ...(opts.indexNotes ? { indexNotes: opts.indexNotes } : {}),
   };
   served.set(key(m.name, version), entry);
   return entry;
@@ -207,8 +222,11 @@ export function setup(
       identityOf?: PluginServiceDeps['identityOf'];
       fetchAddresses?: PluginServiceDeps['fetchAddresses'];
       discovery?: DiscoveryDeps;
+      devPollMs?: number;
     };
     isolation?: PluginIsolation | null;
+    /** TRANSCODA_PLUGIN_DEV_DIR (plugin developer mode still needs its setting). */
+    devDir?: string;
     /** Keys the official catalog is verified with (default: unsigned). */
     catalogKeys?: SigningKey[] | null;
     /** Overrides the blocklist url (default: this app's own local file, empty, in `blocklistFile`). */
@@ -241,6 +259,7 @@ export function setup(
       pluginBlocklistUrl: over.blocklistUrl ?? pathToFileURL(blocklistFile).href,
       ...(over.isolation !== undefined ? { pluginIsolation: over.isolation } : {}),
       ...(over.pluginsDir ? { pluginsDir: over.pluginsDir } : {}),
+      ...(over.devDir ? { pluginDevDir: over.devDir } : {}),
     },
   });
   const events: Record<string, unknown>[] = [];

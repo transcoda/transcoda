@@ -1,0 +1,42 @@
+# Audit log
+
+Transcoda keeps an audit log: one record of the security-relevant things people, API tokens and AI agents did. When something unexpected happens (a workflow changed, a plugin was installed, a setting moved), it tells you who did it, when, from which address and through which door.
+
+## Where to see it
+
+- **Settings → Audit log** (`/settings/audit-log`) in the web UI, for anyone signed in. Filter by action, by who did it and by time; the newest entries come first, 50 at a time.
+- `GET /api/v1/audit` with a session or an API token that holds the `audit:read` scope. The `read` scope is not enough.
+- The `list_audit_log` [MCP tool](mcp.md), for a token with `audit:read`.
+
+Nothing in the UI, the API or MCP can change or delete an entry. The database refuses an update to an entry too; the only way entries go is the retention below.
+
+## What an entry says
+
+- **When**, in UTC (the page shows it in your browser's time zone).
+- **Who:** a person (their user name), an API token (its name and the user it belongs to), or "Not signed in" for a failed sign-in.
+- **How:** the web UI (`session`), the REST API with a token (`api`), or MCP (`mcp`). A change an AI agent made over MCP says "via MCP".
+- **From where:** the client's IP address. Behind a reverse proxy this is the forwarded address, when the proxy is in `TRANSCODA_TRUSTED_PROXIES` ([env.md](env.md)).
+- **What and on what:** the action and its target (a workflow, a plugin, a library, a token, a file), with a few details such as the version a workflow was saved as or the fields a setting changed.
+
+## What is recorded
+
+| Area | Actions |
+| --- | --- |
+| Sign-in | The first account created (setup), sign-ins, failed sign-ins, sign-outs, password changes. A failed sign-in names the account only when that account exists, so a password typed into the name field is never stored. |
+| API tokens | Created (with its scopes and expiry), revoked, and used for the first time (with its scopes, and whether through the API or MCP). |
+| Workflows | Created, saved (the new version), duplicated, renamed, activated, deactivated, deleted. |
+| Plugins | Installed, updated (from and to which version), removed, enabled, disabled, catalogs added or removed, and integration settings changed. For settings, only the names of the fields that changed are kept: a secret such as an API key is named when it changes, never its value. |
+| Settings | Every change under Settings, with the new values (no setting holds a secret). |
+| Libraries | Added (with its folder), changed (which options, and the new recycle folder), deleted. |
+| Approvals | Results approved (the result replaces the original) or rejected, with the file's name. |
+| Recycle folder | Originals restored from the recycle folder, recycled originals deleted, and a library's recycle folder emptied. |
+
+An entry never holds a password, a token, a secret setting or a webhook URL. A catalog's address is kept without any user name, password or query in it. Media file names appear only where the action is about that file (an approval, a restore, a deletion from the recycle folder).
+
+## How long entries are kept
+
+180 days by default. Change it under **Settings → Audit log → Keep entries for** (1 to 3650 days); the setting is `audit.retentionDays` ([env.md](env.md#settings-in-the-database)). Older entries are removed at start and every 10 minutes after. Changing the retention is itself recorded.
+
+## In the server log
+
+Each entry is also written to the server log as one line with `msg: "audit"` and the action, who, how, the IP and the target (not the details), so if you ship logs elsewhere you get the audit log there too.

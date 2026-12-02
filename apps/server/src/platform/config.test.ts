@@ -82,6 +82,20 @@ describe('loadConfig', () => {
     }
   });
 
+  it('reads the plugin fetch budget: 64 MB by default', () => {
+    expect(loadConfig({}).pluginFetchBudgetBytes).toBe(64_000_000);
+    expect(loadConfig({ TRANSCODA_PLUGIN_FETCH_BUDGET_MB: '256' }).pluginFetchBudgetBytes).toBe(
+      256_000_000,
+    );
+    for (const value of ['0', 'abc', '-5']) {
+      expect(() => loadConfig({ TRANSCODA_PLUGIN_FETCH_BUDGET_MB: value })).toThrow(
+        new ConfigError(
+          `TRANSCODA_PLUGIN_FETCH_BUDGET_MB must be a positive number of MB, got "${value}"`,
+        ),
+      );
+    }
+  });
+
   it('reads the decode memory guard: null (the default) when unset, 0 turns it off', () => {
     expect(loadConfig({}).decodeMemoryBytes).toBeNull();
     expect(loadConfig({ TRANSCODA_DECODE_MEMORY_GB: '' }).decodeMemoryBytes).toBeNull();
@@ -325,6 +339,17 @@ describe('loadConfig', () => {
         new ConfigError('TRANSCODA_PLUGIN_INSPECT is not allowed with NODE_ENV=production'),
       );
       expect(loadConfig({ NODE_ENV: 'production' }).devPlugins).toEqual([]);
+    });
+
+    it('reads the plugin development folder, in production too, absolute only', () => {
+      expect(loadConfig({}).pluginDevDir).toBeNull();
+      expect(
+        loadConfig({ NODE_ENV: 'production', TRANSCODA_PLUGIN_DEV_DIR: '/dev/plugins/../bundles' })
+          .pluginDevDir,
+      ).toBe('/dev/bundles');
+      expect(() => loadConfig({ TRANSCODA_PLUGIN_DEV_DIR: 'bundles' })).toThrow(
+        new ConfigError('TRANSCODA_PLUGIN_DEV_DIR must be an absolute path'),
+      );
     });
 
     it('validates the catalog url: https only in production, http and file elsewhere, never ftp', () => {

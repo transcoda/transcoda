@@ -30,12 +30,12 @@ type Meta = Pick<NodeMetadata, 'type' | 'kind' | 'finishPhase' | 'inputs' | 'out
 
 const emptySettings = z.toJSONSchema(z.object({}), { io: 'input' }) as JsonValue;
 
-function stub(plugin: string, m: Meta): RegisteredNode {
+function stub(plugin: string, m: Meta, version = 1): RegisteredNode {
   const source = { kind: 'plugin', name: plugin, version: '1.0.0' } as const;
   const def = remoteNodeDefinition(
     {
       ...m,
-      version: 1,
+      version,
       title: m.type,
       description: 'Stub of a plugin node.',
       icon: 'plug',
@@ -60,6 +60,12 @@ const finishNode = (type: string, phase: NonNullable<Meta['finishPhase']>): Meta
   outputs: [],
 });
 
+/** Sonarr's Rescan from plugin 1.4: node version 2, with Listed and Not listed outputs. */
+const rescanOutputs: Meta['outputs'] = [
+  { id: 'listed', label: 'Listed', type: 'file' },
+  { id: 'missing', label: 'Not listed', type: 'file' },
+];
+
 /** `notifyOutputs`: the real ntfy:notify has none; the order case needs a path through it. */
 function registry(notifyOutputs: Meta['outputs'] = []): NodeRegistry {
   const reg = new NodeRegistry(createCoreRegistry().list());
@@ -75,7 +81,11 @@ function registry(notifyOutputs: Meta['outputs'] = []): NodeRegistry {
         { id: 'ids', label: 'Ids', type: 'data:ids' },
       ],
     }),
-    stub('sonarr', finishNode('sonarr:rescan', 'library-manager')),
+    stub(
+      'sonarr',
+      { ...finishNode('sonarr:rescan', 'library-manager'), outputs: rescanOutputs },
+      2,
+    ),
     stub('jellyfin', finishNode('jellyfin:refresh', 'media-server')),
     stub('ntfy', { ...finishNode('ntfy:notify', 'notify'), outputs: notifyOutputs }),
   ]);

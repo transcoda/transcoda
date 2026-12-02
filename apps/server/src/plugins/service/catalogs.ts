@@ -7,7 +7,7 @@ import { parseSigningKeys, type SigningKey } from '../../platform/signing-keys.t
 import { PluginServiceError } from '../errors.ts';
 import type { Installer } from '../installer.ts';
 import type { BlocklistClient } from '../trust/blocklist.ts';
-import { CatalogClient, type CatalogEntry } from '../trust/catalog.ts';
+import { CatalogClient, type CatalogEntry, releasePageOf } from '../trust/catalog.ts';
 import { messageOf } from './helpers.ts';
 import type { Installed, PluginCatalogOutput, PluginServiceDeps, Provenance } from './types.ts';
 
@@ -217,6 +217,12 @@ export class PluginCatalogs {
         releasedAt: v.releasedAt,
         blocked: this.blockedVersion(e.name, v),
         network: v.network ?? null,
+        // The signed catalog's word; the installer refuses a build whose manifest or bytes differ.
+        declarative: v.declarative === true,
+        // Display only, from the signed index; the installer holds the manifest's to it.
+        testedWith: v.testedWith ?? null,
+        notes: v.notes ?? [],
+        releaseUrl: releasePageOf(v.url),
       })),
       icon: manifest?.icon ?? null,
       nodes: this.catalogNodes(e.name, manifest, installed !== null && installed === latest),

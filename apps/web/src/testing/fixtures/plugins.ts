@@ -7,6 +7,8 @@ const at = '2026-10-17T09:00:00.000Z';
 
 type Network =
   PluginCatalogOutput['catalogs'][number]['plugins'][number]['versions'][number]['network'];
+type TestedWith =
+  PluginCatalogOutput['catalogs'][number]['plugins'][number]['versions'][number]['testedWith'];
 
 export function plugin(over: Partial<PluginSummary> = {}): PluginSummary {
   return {
@@ -20,11 +22,14 @@ export function plugin(over: Partial<PluginSummary> = {}): PluginSummary {
     nodes: ['example:shout'],
     hasIntegration: false,
     updateAvailable: null,
+    development: false,
     catalogUrl: 'https://catalog.test/index.json',
     installedAt: at,
     updatedAt: at,
     icon: null,
     network: [],
+    declarative: false,
+    testedWith: null,
     usedBy: [],
     lastTest: null,
     ...over,
@@ -46,7 +51,13 @@ export function pluginDetail(over: Partial<PluginDetail> = {}): PluginDetail {
     },
     integration: null,
     triggers: [],
-    provenance: { sha256: 'a'.repeat(64), attestation: null, coreTested: [], signedBy: null },
+    provenance: {
+      sha256: 'a'.repeat(64),
+      attestation: null,
+      coreTested: [],
+      signedBy: null,
+      attestedBy: null,
+    },
     ...over,
   };
 }
@@ -125,6 +136,10 @@ export function catalogOutput(over: Partial<PluginCatalogOutput['catalogs'][numb
                 releasedAt: at,
                 blocked: null,
                 network: [{ setting: 'url', label: 'Example URL' }] as Network,
+                declarative: false,
+                testedWith: null as TestedWith,
+                notes: [],
+                releaseUrl: null,
               },
               {
                 version: '2.0.0',
@@ -138,6 +153,10 @@ export function catalogOutput(over: Partial<PluginCatalogOutput['catalogs'][numb
                 releasedAt: at,
                 blocked: null,
                 network: null as Network,
+                declarative: false,
+                testedWith: null as TestedWith,
+                notes: [],
+                releaseUrl: null,
               },
             ],
             icon: null,

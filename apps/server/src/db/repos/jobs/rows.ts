@@ -1,5 +1,6 @@
 import {
   ACTIVE_JOB_STATES,
+  type BranchGuard,
   type FailureCode,
   FINAL_JOB_STATES,
   type JobState,
@@ -23,8 +24,11 @@ export interface JobProgress {
     done: number | null;
     total: number | null;
   };
-  /** Encoding only: a pass before the encode that reads the source (`loudness`: its measure). */
-  measure?: 'loudness';
+  /**
+   * Encoding only: a pass before the encode that reads the source (`loudness`: its measure;
+   * `quality`: Encode video's search for the quality that reaches a VMAF score).
+   */
+  measure?: 'loudness' | 'quality';
 }
 
 /** An *intent*: the action the replace is about to perform (written before it); the sweep decides from the disk, not from the step. */
@@ -48,6 +52,8 @@ export interface WalkStep {
   workflowPath: string[];
   nodeId: string;
   port: string | null;
+  /** Behind a plugin finish step's outputs: the outputs it needs (`PathStep.when`). */
+  when?: BranchGuard | undefined;
 }
 
 export interface JobRow {

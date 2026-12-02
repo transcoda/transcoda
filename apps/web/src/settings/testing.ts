@@ -41,7 +41,10 @@ export function settingsFixture(): Settings {
       callTimeoutMs: { value: 30_000, default: 30_000, source: { kind: 'default' } },
       finishRunTimeoutMs: { value: 600_000, source: { kind: 'default' } },
       isolation: { mode: 'separate-user', variable: 'TRANSCODA_PLUGIN_ISOLATION' },
+      devMode: { value: false, default: false, source: { kind: 'default' } },
+      devDir: { value: null, variable: 'TRANSCODA_PLUGIN_DEV_DIR', set: false },
     },
+    audit: { retentionDays: { value: 180, default: 180, source: { kind: 'default' } } },
     about: { version: '1.4.0', node: '26.13.1' },
   };
 }

@@ -5,10 +5,11 @@ Installing Transcoda and the main settings are in the [README](../README.md#inst
 ## Using Transcoda
 
 - [Environment variables](env.md), reverse proxies included
-- [Encode video: scale down, deinterlace and crop](encode-video.md)
+- [Encode video: scale down, deinterlace, crop and aim at a VMAF score](encode-video.md)
 - [Likely savings: what a workflow would save on a library](likely-savings.md)
 - [Plugins: install and set up](plugins.md)
 - [MCP server for AI assistants](mcp.md)
+- [Audit log: who changed what](audit-log.md)
 - [Metrics for Prometheus, Grafana and Home Assistant](metrics.md)
 - [How Transcoda compares with Tdarr, Unmanic and FileFlows](comparison.md)
 

@@ -124,8 +124,9 @@ export function Site() {
               </li>
             </ul>
             <p className="site-small">
-              <a href={doc('docs/plugins.md')}>Plugins</a> for Sonarr, Radarr, Jellyfin, Bazarr,
-              Discord and ntfy, plus a REST API, an MCP server and Prometheus metrics.
+              <a href={doc('docs/plugins.md')}>Plugins</a> for Sonarr, Radarr, Jellyfin, Plex, Emby,
+              Bazarr, Discord, Slack and ntfy, plus a REST API, an MCP server and Prometheus
+              metrics.
             </p>
             <h2 id="docs-title">Docs</h2>
             <ul className="site-docs" aria-labelledby="docs-title">

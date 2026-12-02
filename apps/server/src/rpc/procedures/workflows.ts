@@ -1,5 +1,8 @@
-import { NotFoundError, VersionConflictError } from '../../db/repos/workflows.ts';
+import type { AuditTarget } from '@transcoda/contract';
+import type { Database } from '../../db/open.ts';
+import { findWorkflow, NotFoundError, VersionConflictError } from '../../db/repos/workflows.ts';
 import { KindMismatchError } from '../../workflows/service.ts';
+import { recordAudit } from '../audit.ts';
 import { os, requireHumanSession, requireScope } from '../middleware.ts';
 import { redactGraph, redactSettings, restoreRedacted } from '../redact.ts';
 
@@ -10,6 +13,15 @@ import { redactGraph, redactSettings, restoreRedacted } from '../redact.ts';
 // that matches none (HIDDEN_URL_UNKNOWN) rather than storing the literal. create and duplicate
 // return a redacted graph like get (every graph returned is redacted); list, versions and save
 // return no graph.
+
+/** A workflow as an audit entry's target, named as it is now (deleted ones too). */
+function workflowTarget(db: Database, id: string): AuditTarget {
+  return {
+    kind: 'workflow',
+    id,
+    name: findWorkflow(db, id, { includeDeleted: true })?.name ?? null,
+  };
+}
 
 export const list = os.workflows.list
   .use(requireScope('read'))
@@ -41,6 +53,10 @@ export const create = os.workflows.create
     }
     try {
       const detail = context.deps.workflows.create({ ...input, graph }, context.auth.user.id);
+      recordAudit(context, 'workflow.created', {
+        target: { kind: 'workflow', id: detail.id, name: detail.name },
+        details: { kind: detail.kind, version: detail.version },
+      });
       return {
         ...detail,
         graph: redactGraph(detail.graph),
@@ -63,6 +79,10 @@ export const duplicate = os.workflows.duplicate
     );
     if (result.kind === 'not-found') throw errors.NOT_FOUND();
     const { detail } = result;
+    recordAudit(context, 'workflow.duplicated', {
+      target: { kind: 'workflow', id: detail.id, name: detail.name },
+      details: { from: input.id, fromVersion: result.sourceVersion },
+    });
     return {
       ...detail,
       graph: redactGraph(detail.graph),
@@ -88,7 +108,12 @@ export const save = os.workflows.save
       throw errors.HIDDEN_URL_UNKNOWN({ data: { nodeIds: unresolved } });
     }
     try {
-      return context.deps.workflows.save({ ...input, graph }, context.auth.user.id);
+      const saved = context.deps.workflows.save({ ...input, graph }, context.auth.user.id);
+      recordAudit(context, 'workflow.saved', {
+        target: workflowTarget(context.deps.db, input.id),
+        details: { version: saved.version, baseVersion: input.baseVersion },
+      });
+      return saved;
     } catch (e) {
       if (e instanceof NotFoundError) throw errors.NOT_FOUND();
       if (e instanceof VersionConflictError) {
@@ -132,12 +157,17 @@ export const activate = os.workflows.activate
     }
     // Jobs held for approval room under the old version are prepared again under the new one.
     context.deps.engine.scheduler.releaseRoomHolds();
+    recordAudit(context, 'workflow.activated', {
+      target: { kind: 'workflow', id: input.id, name: result.summary.name },
+      details: { version: input.version },
+    });
     return result.summary;
   });
 
 export const deactivate = os.workflows.deactivate
   .use(requireHumanSession)
   .handler(({ context, input, errors }) => {
+    const was = findWorkflow(context.deps.db, input.id)?.activeVersion ?? null;
     const result = context.deps.workflows.deactivate(input.id);
     if (result.kind === 'not-found') throw errors.NOT_FOUND();
     if (result.kind === 'kind-mismatch') {
@@ -147,14 +177,23 @@ export const deactivate = os.workflows.deactivate
     }
     // Its held jobs no longer wait for room: prepared again, they are skipped.
     context.deps.engine.scheduler.releaseRoomHolds();
+    recordAudit(context, 'workflow.deactivated', {
+      target: { kind: 'workflow', id: input.id, name: result.summary.name },
+      details: { version: was },
+    });
     return result.summary;
   });
 
 export const rename = os.workflows.rename
   .use(requireScope('workflows:write'))
   .handler(({ context, input, errors }) => {
+    const before = findWorkflow(context.deps.db, input.id)?.name ?? null;
     const summary = context.deps.workflows.rename(input.id, input.name);
     if (!summary) throw errors.NOT_FOUND();
+    recordAudit(context, 'workflow.renamed', {
+      target: { kind: 'workflow', id: input.id, name: summary.name },
+      details: { from: before },
+    });
     return summary;
   });
 
@@ -166,6 +205,7 @@ export const remove = os.workflows.delete
     if (result.kind === 'in-use') throw errors.IN_USE({ data: { usedBy: result.usedBy } });
     // Its held jobs no longer wait for room: prepared again, they fail (the workflow is gone).
     context.deps.engine.scheduler.releaseRoomHolds();
+    recordAudit(context, 'workflow.deleted', { target: workflowTarget(context.deps.db, input.id) });
     return { ok: true as const };
   });
 

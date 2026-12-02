@@ -46,11 +46,14 @@ export interface PluginServiceDeps {
     | 'pluginBlocklistUrl'
     | 'catalogToken'
     | 'devPlugins'
+    | 'pluginDevDir'
     | 'pluginInspect'
     | 'pluginIsolation'
     | 'nodeEnv'
     | 'publicUrl'
-  >;
+  > &
+    // Optional so test configs need not set it; unset means the default budget.
+    Partial<Pick<Config, 'pluginFetchBudgetBytes'>>;
   secretKey: Buffer;
   registry: NodeRegistry;
   workflows: WorkflowService;
@@ -66,6 +69,8 @@ export interface PluginServiceDeps {
   identityOf?: SupervisorDeps['identityOf'];
   /** Fetch-proxy name resolution and address classification (tests stand loopback in for a LAN). */
   fetchAddresses?: Pick<FetchProxyDeps, 'resolve' | 'classify'> | undefined;
+  /** How often the plugin development folder is looked at (default DEV_POLL_MS); tests shorten it. */
+  devPollMs?: number | undefined;
   /** Library roots, for `testMapping`. */
   libraryRoots(): string[];
 }
@@ -84,6 +89,8 @@ export interface Installed {
   integration: PluginIntegration | null;
   triggers: TriggerMetadata[];
   signedBy: string | null;
+  /** The identity that attested the build at install or update; null or absent (dev): unchecked. */
+  attestedBy?: string | null;
   installedAt: string;
   updatedAt: string;
   /** From TRANSCODA_DEV_PLUGINS: in memory only. */

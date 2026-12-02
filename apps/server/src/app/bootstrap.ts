@@ -149,7 +149,11 @@ export async function createDeps(
   deps.gpuLoad.start();
   // Asks GitHub for a newer release a minute after start, then every 6 h (off with TRANSCODA_UPDATE_CHECK=false).
   deps.appUpdate.start();
+  // Audit log entries older than `audit.retentionDays`: at start, then with the maintenance below.
+  deps.audit.prune();
   const timer = setInterval(() => {
+    // Logs its own failures; never throws.
+    deps.audit.prune();
     try {
       deps.sessions.purgeExpired();
       deps.limiter.prune();

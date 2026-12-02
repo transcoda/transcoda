@@ -1,6 +1,7 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Capabilities } from '@transcoda/contract';
+import { AuditService } from '../auth/audit.ts';
 import { createAllowedHosts } from '../auth/host-check.ts';
 import { LoginRateLimiter } from '../auth/rate-limit.ts';
 import { parseTrustedProxies } from '../auth/request-info.ts';
@@ -63,6 +64,7 @@ export interface AppDepsInput {
   libraryRoots?: () => string[];
   /** Plugin host identity reader for the isolation check (tests; default `/proc`). */
   identityOf?: PluginServiceDeps['identityOf'];
+  devPollMs?: PluginServiceDeps['devPollMs'];
   /** Fetch-proxy resolver and address classifier (tests; default: the system resolver, real ranges). */
   fetchAddresses?: PluginServiceDeps['fetchAddresses'];
   /** Auto-discover's network access (tests; default the server's interfaces, DNS, HTTP and UDP). */
@@ -100,6 +102,7 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
   // What Encode video and validation may use: the probe as the "Encoding device" setting allows.
   const encodingCaps = (): Capabilities => effectiveCapabilities(caps, readEncodeDevice(db));
   const registry = input.nodes ? new NodeRegistry(input.nodes) : createCoreRegistry();
+  const audit = new AuditService({ db, now, log: input.log });
   const workflows = new WorkflowService({
     db,
     registry,
@@ -141,6 +144,7 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
     log: input.log,
     libraryRoots: input.libraryRoots ?? (() => listLibraries(db).map((l) => l.path)),
     ...(input.identityOf ? { identityOf: input.identityOf } : {}),
+    ...(input.devPollMs ? { devPollMs: input.devPollMs } : {}),
     ...(input.fetchAddresses ? { fetchAddresses: input.fetchAddresses } : {}),
   });
   restartGate.attachTarget(plugins.restartTarget());
@@ -196,7 +200,8 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
     // In the install folder: `pnpm notices` writes it there, the image copies it to `/app/`.
     thirdPartyFile: input.thirdPartyFile ?? resolve(installDir, 'third-party.json'),
     sessions: new SessionService(db, now),
-    tokens: new TokenService(db, now),
+    tokens: new TokenService(db, now, audit),
+    audit,
     limiter: new LoginRateLimiter({ now: () => now().getTime() }),
     setupRequired: () => countUsers(db) === 0,
     capabilities: () => caps,

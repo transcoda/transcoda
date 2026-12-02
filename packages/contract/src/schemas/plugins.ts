@@ -4,7 +4,9 @@ import {
   PLUGIN_NAME_PATTERN,
   PluginManifestSchema,
   PluginNetworkSchema,
+  PluginNotesSchema,
   PluginStateSchema,
+  PluginTestedWithSchema,
 } from '@transcoda/shared';
 import { z } from 'zod';
 import { NodeKindSchema } from './nodes.ts';
@@ -49,6 +51,11 @@ export const PluginSummarySchema = z.object({
   hasIntegration: z.boolean(),
   /** The newest compatible catalog version, when newer than the installed one. */
   updateAvailable: z.string().nullable(),
+  /**
+   * A development plugin (plugin developer mode, or TRANSCODA_DEV_PLUGINS): unsigned, from no
+   * catalog, never persisted. The UI marks it "Development".
+   */
+  development: z.boolean(),
   catalogUrl: z.string().nullable(),
   installedAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
@@ -59,6 +66,17 @@ export const PluginSummarySchema = z.object({
    * `network`); empty: none. Null: the build predates the list (SDK 1.3.0).
    */
   network: PluginNetworkSchema.nullable(),
+  /**
+   * The installed build is a declarative document (requests only, no plugin code): its manifest
+   * says so, the catalog entry agreed and its bytes were checked at install, and every start
+   * checks them and how the host loaded them again. The UI says "No plugin code" only for this.
+   */
+  declarative: z.boolean(),
+  /**
+   * The service builds the installed release was tested against (its manifest's `testedWith`,
+   * held to the catalog entry at install). Null: the release does not say. Information only.
+   */
+  testedWith: PluginTestedWithSchema.nullable(),
   /** Workflows whose current or active version uses its nodes (`active`: the active one does). */
   usedBy: z.array(WorkflowRefSchema.extend({ active: z.boolean() })),
   /**
@@ -113,6 +131,11 @@ export const PluginDetailSchema = PluginSummarySchema.extend({
     coreTested: z.array(z.string()),
     /** Id of the key that verified the bundle at install; null: installed unsigned. */
     signedBy: z.string().nullable(),
+    /**
+     * The workflow identity whose build attestation core verified at install or update; null:
+     * not checked (a custom catalog, a dev plugin, or installed before core checked).
+     */
+    attestedBy: z.string().nullable(),
   }),
 });
 export type PluginDetail = z.infer<typeof PluginDetailSchema>;
@@ -124,6 +147,15 @@ export const PluginsListOutputSchema = z.object({
    * the node types), with those workflows; sorted by name.
    */
   missing: z.array(z.object({ name: PluginNameSchema, workflows: z.array(WorkflowRefSchema) })),
+  /**
+   * Plugin developer mode: `on` while it is in force (the Settings switch and
+   * TRANSCODA_PLUGIN_DEV_DIR), and the folder's bundles that are not loaded, each with the reason
+   * (`file` relative to the folder).
+   */
+  development: z.object({
+    on: z.boolean(),
+    refused: z.array(z.object({ file: z.string(), reason: z.string() })),
+  }),
 });
 
 export const PluginNameInputSchema = z.object({ name: PluginNameSchema });
@@ -173,6 +205,23 @@ export const PluginCatalogVersionSchema = z.object({
    * settings the user fills in; empty: none. Null: the build predates the list (SDK 1.3.0).
    */
   network: PluginNetworkSchema.nullable(),
+  /**
+   * The catalog says this build is a declarative document: requests only, no plugin code. The
+   * installer refuses it when its manifest or its bytes say otherwise.
+   */
+  declarative: z.boolean(),
+  /**
+   * The service builds this version was tested against (the signed catalog entry's
+   * `testedWith`). Null: the catalog does not say. Information only.
+   */
+  testedWith: PluginTestedWithSchema.nullable(),
+  /**
+   * What this version changed, from its release (breaking, new, improved, fixed in that order);
+   * empty when the catalog carries no notes for it (an older catalog, or a release without any).
+   */
+  notes: PluginNotesSchema,
+  /** The version's release page (a GitHub release), null when the catalog does not say. */
+  releaseUrl: z.string().nullable(),
 });
 export const PluginCatalogEntrySchema = z.object({
   name: PluginNameSchema,

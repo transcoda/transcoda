@@ -78,6 +78,7 @@ describe('what the Plugins page shows', () => {
     expect(t.deps.plugins.listing()).toEqual({
       plugins: t.deps.plugins.list(),
       missing: t.deps.plugins.missing(),
+      development: { on: false, refused: [] },
     });
     expect(t.deps.plugins.listing().plugins[0]?.usedBy).toEqual([
       { id: movies.id, name: 'Movies', active: false },

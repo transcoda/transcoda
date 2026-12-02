@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { settle } from './helpers.ts';
 
 // The website (apps/web/site.html, docs/dev/site.md), served from its build by e2e/site-server.mjs.
 // Taken still (`?still`: the last file at 60 % through its encode): desktop in light and dark,
@@ -14,7 +15,7 @@ async function open(page: Page, colorScheme: 'light' | 'dark') {
   );
   // Render is running at 60 % (on a phone the cards are icon tiles, without the activity line).
   await expect(page.getByTestId('tc-node-render')).toHaveClass(/is-running/);
-  await page.evaluate(() => document.fonts.ready);
+  await settle(page);
 }
 
 test('the website, still', async ({ page }) => {

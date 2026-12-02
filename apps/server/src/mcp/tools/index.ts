@@ -1,4 +1,5 @@
 import type { AnyToolDef } from '../tool.ts';
+import { auditTools } from './audit.ts';
 import { jobTools } from './jobs.ts';
 import { libraryTools } from './library.ts';
 import { pluginTools } from './plugins.ts';
@@ -14,4 +15,5 @@ export const ALL_TOOLS: AnyToolDef[] = [
   ...workflowWriteTools,
   ...libraryTools,
   ...pluginTools,
+  ...auditTools,
 ];

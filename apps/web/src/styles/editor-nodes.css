@@ -682,9 +682,11 @@
   pointer-events: all;
 }
 
+/* An edge's path runs from its input back to its output (edge-path.ts, so the dashes start at
+   the head): a growing offset moves them towards the input, the way the file flows. */
 @keyframes tc-dash {
   to {
-    stroke-dashoffset: -16;
+    stroke-dashoffset: 16;
   }
 }
 

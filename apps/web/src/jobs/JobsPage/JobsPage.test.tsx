@@ -663,11 +663,16 @@ describe('JobsPage', () => {
     expect(screen.getByRole('button', { name: 'Queued 36' })).toBeTruthy();
     expect(mocks.list).toHaveBeenCalledTimes(2);
 
+    // A job the page does not know reloads the list once: at once, or at the end of the
+    // first-connect reload's coalescing window if it is still open. Which of the two depends on how
+    // much real time the steps above took (`shouldAdvanceTime` moves the clock with it), so this
+    // counts the reloads rather than asserting the window is still open; when the trailing reload
+    // fires is use-refetch-on.test.tsx's to check, on a clock it alone moves.
     await push(jobChanged('j-unknown'));
-    // Inside the coalescing window of the first-connect reload: the trailing reload.
-    expect(mocks.list).toHaveBeenCalledTimes(2);
     await act(() => vi.advanceTimersByTimeAsync(REFETCH_COALESCE_MS));
     await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(3));
+    await act(() => vi.advanceTimersByTimeAsync(REFETCH_COALESCE_MS));
+    expect(mocks.list).toHaveBeenCalledTimes(3);
   });
 
   it('a job reaching a final state reloads the list (coalesced)', async () => {

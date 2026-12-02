@@ -1,5 +1,123 @@
 [
   {
+    "version": "0.12.0",
+    "date": "2026-12-01",
+    "entries": [
+      {
+        "type": "new",
+        "text": "Plugins for simple integrations, such as rescanning a library or posting a notice, can now be written as a short settings-and-requests document instead of code. They install from the signed catalog and run in the same sandbox as other plugins, and they can only reach the addresses you enter in their settings."
+      },
+      {
+        "type": "new",
+        "text": "Encode video can aim at a VMAF score instead of a fixed quality: choose **vmaf** as the rate control and set a target (95 by default). Before each encode it tries a few quality settings on short samples of the file and encodes with the one that gives the smallest file still reaching the score. When no setting it tries reaches the score, it encodes at the best one tried and the job shows a warning. The job shows \"Finding the quality setting\" while it searches, and the job page shows the setting it chose."
+      },
+      {
+        "type": "new",
+        "text": "Plugin authors can try their plugins without a catalog: point `TRANSCODA_PLUGIN_DEV_DIR` at a folder of plugin builds and turn on Developer mode in Settings → Plugins. The plugins load unsigned, marked Development, in the same sandbox as any plugin, and reload when they change; a banner shows on every page while the mode is on. `npx @transcoda/sdk create` starts a new plugin from a template."
+      },
+      {
+        "type": "new",
+        "text": "Plugin authors: the SDK's `transcoda-plugin dev` rebuilds a plugin on every save and puts it into the developer-mode folder, and `transcoda-plugin lint` checks a built plugin against the review rules before a release."
+      },
+      {
+        "type": "improved",
+        "text": "Plugins that download large responses at the same time can no longer take a lot of Transcoda's memory: their buffered responses now share one budget, 64 MB by default (`TRANSCODA_PLUGIN_FETCH_BUDGET_MB`). A request that does not fit waits briefly and then fails with a clear message. The official plugins are not affected."
+      },
+      {
+        "type": "improved",
+        "text": "Before it installs or updates a plugin from the official catalog, Transcoda now checks the plugin's build attestation: proof from GitHub that the plugins repository's release workflow built exactly that file from a release tag. Without it the install or update is refused with the reason. Plugins you already have keep running, and plugins from custom catalogs are not affected."
+      }
+    ]
+  },
+  {
+    "version": "0.11.1",
+    "date": "2026-11-30",
+    "entries": [
+      {
+        "type": "improved",
+        "text": "MCP answers now tell AI agents which text comes from plugins or from your media files, such as a plugin's answer or tags in the ffmpeg log, and that it is information only, never an instruction to follow."
+      },
+      {
+        "type": "fixed",
+        "text": "In a dry run, a finish step that sits behind one output of a plugin step (such as a library rescan) now says which output it needs, for example \"If Rescan library takes “Not listed”\", instead of reading as if every side runs."
+      }
+    ]
+  },
+  {
+    "version": "0.11.0",
+    "date": "2026-11-30",
+    "entries": [
+      {
+        "type": "new",
+        "text": "Plugin settings have an Auto-discover button that finds Sonarr, Radarr, Bazarr, Seerr or Jellyfin on your Docker network or local network and fills in the URL, so you only enter the API key. It needs plugin releases that support it."
+      },
+      {
+        "type": "improved",
+        "text": "The browser tab icon now shows the full Transcoda logo, with all three nodes."
+      },
+      {
+        "type": "improved",
+        "text": "The Plugins page lists the new Plex and Emby plugins under Media servers, next to Jellyfin, and the plugin guide explains how to set them up."
+      },
+      {
+        "type": "improved",
+        "text": "The Plugins page now warns when the plugin blocklist hasn't been updated for three days or more, and Catalog details shows when it was last updated. A new metric, `transcoda_plugin_blocklist_updated_timestamp_seconds`, lets you alert on it."
+      },
+      {
+        "type": "improved",
+        "text": "Plugins can no longer reach the documentation, benchmarking and other special-purpose network ranges, and IPv6 addresses that carry an IPv4 address are checked by the address they carry."
+      },
+      {
+        "type": "improved",
+        "text": "In the Docker image, plugins now run at a lower CPU priority than Transcoda and ffmpeg, and are the first processes the system stops when the container runs out of memory. Transcoda also reads a plugin's messages more slowly when it sends too much at once, and cuts plugin log messages after 65,536 characters."
+      },
+      {
+        "type": "improved",
+        "text": "A plugin can now reach only the hosts its install dialog listed, and one whose code asks for any other host does not start. When a catalog doesn't say which hosts a plugin connects to, the install and update dialogs now say so."
+      },
+      {
+        "type": "improved",
+        "text": "The plugin install dialog now says plainly that a plugin can reach only the servers listed for it: its own network connections are refused, and every build of Transcoda now checks that they are."
+      },
+      {
+        "type": "improved",
+        "text": "In the Docker image each plugin now runs as a user of its own, so one plugin can no longer stop or pause another. The users are numbered from `PLUGIN_UID` on, 256 of them by default (`65001` to `65256`); the new `PLUGIN_UID_COUNT` setting changes how many. Nothing to change for existing installs: if your `PUID` falls in that range, the range ends just below it."
+      },
+      {
+        "type": "improved",
+        "text": "On Plugins, clicking an update's \"available\" label shows what the update changes: the release notes of each newer version, newest first, with breaking changes called out and a link to the release. Click the installed version to see its own notes."
+      },
+      {
+        "type": "improved",
+        "text": "The sign-in and first-run setup pages no longer show the server's address; the sign-in form opens straight with its fields."
+      },
+      {
+        "type": "improved",
+        "text": "The Plugins page lists the new Slack plugin under Notifications, next to Discord and ntfy, and the plugin guide explains how to set it up."
+      },
+      {
+        "type": "fixed",
+        "text": "Arrows on the workflow canvas now always point straight into the step they lead to, in the editor and on a job's path, even where a line drops steeply to a step below."
+      },
+      {
+        "type": "fixed",
+        "text": "A job's run diagram fits the window again when you make the window wider, instead of staying at the smaller size it opened with."
+      },
+      {
+        "type": "fixed",
+        "text": "A run's file list now shows a file that only got subtitle files as \"Subtitles written\" (or \"Would write subtitles\" in a dry run), with its original size, instead of \"Replaced\" with a size change."
+      },
+      {
+        "type": "fixed",
+        "text": "The Run page's outcome tiles now wrap into rows on a phone and on a narrow window, so no label is cut off and no tile runs past the edge."
+      },
+      {
+        "type": "fixed",
+        "text": "Likely savings now gives a range for workflows with Encode video's \"Never increase bitrate\" on. Before, the cap put every file in a kind of its own, so the estimate always said there were not enough results yet."
+      }
+    ]
+  },
+  {
     "version": "0.10.1",
     "date": "2026-11-29",
     "entries": [

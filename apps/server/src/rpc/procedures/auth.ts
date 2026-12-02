@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { User } from '@transcoda/contract';
 import { z } from 'zod';
+import { userActor } from '../../auth/audit.ts';
 import { clearSessionCookie, sessionCookie } from '../../auth/cookies.ts';
 import { csrfTokenFor } from '../../auth/csrf.ts';
 import { ALWAYS_ALLOWED_HOSTS, hostnameOf } from '../../auth/host-check.ts';
@@ -17,6 +18,7 @@ import {
   updatePasswordHash,
 } from '../../db/repos/users.ts';
 import { readAppearance } from '../../settings.ts';
+import { recordAudit } from '../audit.ts';
 import type { ServerContext } from '../context.ts';
 import {
   os,
@@ -110,6 +112,7 @@ export const setup = os.auth.setup
       throw e;
     }
     startSession(context, created.id);
+    recordAudit(context, 'auth.setup', { actor: userActor(created) });
     return { user: publicUser(created) };
   });
 
@@ -131,7 +134,20 @@ export const login = os.auth.login
     limiter.recordFailure(keys);
     const user = findUserByUsername(db, input.username);
     const ok = await verifyPassword(input.password, user?.passwordHash ?? (await getDummyHash()));
-    if (!user || !ok) throw errors.INVALID_CREDENTIALS();
+    if (!user || !ok) {
+      // The account is named only when it exists: a typed name that matches none (perhaps a
+      // password typed in the wrong field) is never stored.
+      recordAudit(context, 'auth.sign_in_failed', {
+        actor: {
+          kind: 'anonymous',
+          userId: user?.id ?? null,
+          name: user?.username ?? null,
+          tokenId: null,
+          tokenName: null,
+        },
+      });
+      throw errors.INVALID_CREDENTIALS();
+    }
     limiter.recordSuccess(keys);
 
     if (needsRehash(user.passwordHash)) {
@@ -140,12 +156,14 @@ export const login = os.auth.login
     // Rotation: drop the session the request arrived with, then issue a fresh id.
     if (context.auth.kind === 'session') deleteSession(db, context.auth.sessionIdHash);
     startSession(context, user.id);
+    recordAudit(context, 'auth.signed_in', { actor: userActor(user) });
     return { user: publicUser(user) };
   });
 
 export const logout = os.auth.logout.use(requireSession).handler(({ context }) => {
   deleteSession(context.deps.db, context.auth.sessionIdHash);
   appendSetCookie(context, clearSessionCookie({ secure: secure(context) }));
+  recordAudit(context, 'auth.signed_out');
   return { ok: true as const };
 });
 
@@ -198,5 +216,8 @@ export const changePassword = os.auth.changePassword
       updatePasswordHash(db, user.id, passwordHash);
       deleteOtherSessions(db, user.id, sessionIdHash);
     })();
+    recordAudit(context, 'auth.password_changed', {
+      target: { kind: 'user', id: user.id, name: user.username },
+    });
     return { ok: true as const };
   });

@@ -8,9 +8,11 @@ export interface PluginsNav {
   tmdb: boolean;
   /** Installed plugins with an update available: the Plugins menu item's badge. */
   updates: number;
+  /** Plugin developer mode is in force: every page shows a banner. */
+  development: boolean;
 }
 
-const NONE: PluginsNav = { tmdb: false, updates: 0 };
+const NONE: PluginsNav = { tmdb: false, updates: 0, development: false };
 
 /** The last answer, shared by every Shell (each route mounts its own): navigation does not refetch. */
 let known: PluginsNav | null = null;
@@ -29,10 +31,11 @@ export function usePluginsNav(): PluginsNav {
   const load = useCallback(() => {
     void (async () => {
       try {
-        const { plugins } = await api.plugins.list();
+        const { plugins, development } = await api.plugins.list();
         known = {
           tmdb: plugins.some((p) => p.name === 'tmdb'),
           updates: plugins.filter((p) => p.updateAvailable !== null).length,
+          development: development.on,
         };
         setNav(known);
       } catch {

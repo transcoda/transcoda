@@ -307,6 +307,18 @@ describe('TokensSection', () => {
     });
   });
 
+  it('offers the audit:read scope with its hint and sends it alone', async () => {
+    mocks.create.mockResolvedValue({ ...row, token: 'tcd_x' });
+    render(<TokensSection />);
+    await screen.findByText('ci-bot');
+    expect(screen.getByText(/who changed what, from where/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'auditor' } });
+    fireEvent.click(screen.getByLabelText('audit:read'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalled());
+    expect(mocks.create).toHaveBeenCalledWith({ name: 'auditor', scopes: ['audit:read'] });
+  });
+
   it('offers the metrics scope with its hint and sends it alone', async () => {
     mocks.create.mockResolvedValue({ ...row, token: 'tcd_x' });
     render(<TokensSection />);

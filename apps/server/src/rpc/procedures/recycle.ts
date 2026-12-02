@@ -1,3 +1,6 @@
+import { basename } from 'node:path';
+import { findLibrary } from '../../db/repos/libraries.ts';
+import { recordAudit } from '../audit.ts';
 import { os, requireHumanSessionWith, requireScope } from '../middleware.ts';
 
 // Session-only (Restore on the job page and the Recycle page): any API token is refused and no MCP
@@ -12,6 +15,11 @@ export const restore = os.recycle.restore
     switch (result.kind) {
       case 'restored':
       case 'undone':
+        // About one file: its name is the target.
+        recordAudit(context, 'recycle.restored', {
+          target: { kind: 'file', id: null, name: basename(input.path) },
+          details: { jobId: result.jobId, direction: result.kind },
+        });
         return { jobId: result.jobId, direction: result.kind, notRestored: result.notRestored };
       case 'not-found':
         throw errors.NOT_FOUND();
@@ -57,6 +65,10 @@ export const remove = os.recycle.delete
     const result = await context.deps.engine.deleteRecycled(input.path);
     switch (result.kind) {
       case 'deleted':
+        recordAudit(context, 'recycle.deleted', {
+          target: { kind: 'file', id: null, name: basename(input.path) },
+          details: { bytes: result.bytes },
+        });
         return { bytes: result.bytes };
       case 'not-found':
         throw errors.NOT_FOUND();
@@ -70,5 +82,13 @@ export const empty = os.recycle.empty
   .handler(async ({ context, input, errors }) => {
     const out = await context.deps.engine.emptyRecycle(input.libraryId, input.throughRecycledAt);
     if (out === null) throw errors.NOT_FOUND();
+    recordAudit(context, 'recycle.emptied', {
+      target: {
+        kind: 'library',
+        id: input.libraryId,
+        name: findLibrary(context.deps.db, input.libraryId)?.name ?? null,
+      },
+      details: { ...out },
+    });
     return out;
   });

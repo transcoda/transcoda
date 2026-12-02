@@ -148,6 +148,35 @@ describe('PluginProcess.start', () => {
     });
   });
 
+  it('refuses a stored declarative claim the host does not confirm', async () => {
+    // The host loaded JavaScript (no `declarative` in its manifest) where a document was promised.
+    const { proc, children } = setup();
+    const err = (await proc
+      .start({ ...init, manifest: { ...TEST_MANIFEST, declarative: true } })
+      .catch((e: unknown) => e)) as PluginStartError;
+    expect(err.reason).toEqual({
+      kind: 'bad-manifest',
+      message: 'the manifest says the plugin is declarative, but the plugin host loaded JavaScript',
+    });
+    expect(children[0]?.signals).toContain('SIGKILL');
+  });
+
+  it('accepts a declarative claim the host confirms, and a host claim nothing stored asked for', async () => {
+    const confirmed = setup((c) => {
+      c.manifest = { ...TEST_MANIFEST, declarative: true };
+    });
+    const ready = await confirmed.proc.start({
+      ...init,
+      manifest: { ...TEST_MANIFEST, declarative: true },
+    });
+    expect(ready.manifest.declarative).toBe(true);
+    // A document installed before the claim existed: its stored manifest makes none.
+    const older = setup((c) => {
+      c.manifest = { ...TEST_MANIFEST, declarative: true };
+    });
+    await expect(older.proc.start(init)).resolves.toMatchObject({ type: 'ready' });
+  });
+
   it('refuses a bundle whose network differs from the one the catalog manifest lists', async () => {
     const { proc } = setup((c) => {
       c.manifest = { ...TEST_MANIFEST, network: [{ origin: 'https://evil.example' }] };

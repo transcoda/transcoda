@@ -153,12 +153,18 @@ describe('plugin schemas', () => {
     expect(blocked.safeParse(undefined).success).toBe(false);
   });
 
-  it('plugin provenance names the key that signed the install, or null', () => {
-    const p = { sha256: 'a'.repeat(64), attestation: null, coreTested: [] };
+  it('plugin provenance names the key that signed the install and who attested it, or null', () => {
+    const p = { sha256: 'a'.repeat(64), attestation: null, coreTested: [], attestedBy: null };
     const shape = PluginDetailSchema.shape.provenance;
     expect(shape.safeParse(p).success).toBe(false);
     expect(shape.safeParse({ ...p, signedBy: null }).success).toBe(true);
     expect(shape.safeParse({ ...p, signedBy: 'k1' }).success).toBe(true);
+    expect(shape.safeParse({ ...p, signedBy: 'k1', attestedBy: 'wf@refs/tags/a-v1' }).success).toBe(
+      true,
+    );
+    expect(
+      shape.safeParse({ sha256: 'a', attestation: null, coreTested: [], signedBy: null }).success,
+    ).toBe(false);
   });
 
   it('remove needs confirm: true', () => {
@@ -183,8 +189,24 @@ describe('plugin schemas', () => {
       releasedAt: '2026-10-17',
       blocked: null,
       network: null,
+      declarative: false,
+      testedWith: null,
+      notes: [],
+      releaseUrl: null,
     };
     const version = PluginCatalogVersionSchema;
+    expect(version.safeParse({ ...v, declarative: true }).success).toBe(true);
+    expect(version.safeParse({ ...v, declarative: undefined }).success).toBe(false);
+    expect(version.safeParse({ ...v, testedWith: { sonarr: ['4.0.20.3014'] } }).success).toBe(true);
+    expect(version.safeParse({ ...v, testedWith: { sonarr: ['4.x'] } }).success).toBe(false);
+    expect(version.safeParse({ ...v, testedWith: undefined }).success).toBe(false);
+    expect(
+      version.safeParse({ ...v, notes: [{ type: 'breaking', text: 'Set the URL again.' }] })
+        .success,
+    ).toBe(true);
+    expect(version.safeParse({ ...v, notes: [{ type: 'security', text: 'x' }] }).success).toBe(
+      false,
+    );
     expect(version.safeParse({ ...v, network: undefined }).success).toBe(false);
     expect(
       version.safeParse({ ...v, network: [{ setting: 'url', label: 'Sonarr URL' }] }).success,
@@ -243,14 +265,21 @@ describe('plugin schemas', () => {
       updatedAt: '2026-10-17T12:00:00.000Z',
       icon: null,
       network: [{ origin: 'https://discord.com' }],
+      declarative: false,
+      testedWith: { sonarr: ['4.0.20.3014', '5.0.0.3041'] },
       usedBy: [{ id: 'w1', name: 'TV cleanup', active: true }],
       lastTest: { at: '2026-10-17T12:00:00.000Z', ok: false, kind: 'unreachable' },
+      development: false,
     };
     const out = {
       plugins: [summary],
       missing: [{ name: 'sonarr', workflows: [{ id: 'w1', name: 'TV cleanup' }] }],
+      development: { on: true, refused: [{ file: 'draft.js', reason: 'no manifest' }] },
     };
     expect(PluginsListOutputSchema.safeParse(out).success).toBe(true);
+    expect(PluginsListOutputSchema.safeParse({ ...out, development: undefined }).success).toBe(
+      false,
+    );
     expect(PluginsListOutputSchema.safeParse({ plugins: [summary] }).success).toBe(false);
     expect(Object.keys(PluginSummarySchema.shape.lastTest.unwrap().shape)).toEqual([
       'at',

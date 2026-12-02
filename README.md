@@ -31,10 +31,10 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 - **Try before anything changes.** A dry run on one file encodes it for real, verifies it and measures the saving, but writes nothing to your library. Play or download the result from the job page. When a file went the wrong way, open its job in the editor: the file stays pinned, so you change the workflow and dry run that same file again. When it looks right, activate that version of the workflow; saving never changes what runs.
 - **Safe by default.** Every file is rewritten at most once. The result is checked (duration, streams, a decode test) before it replaces the original, a Quality gate can keep the original when the result scores too low on VMAF, the original goes to a recycle folder, and a crash halfway through never leaves a broken file behind. Add an Approval step and nothing is replaced until you approve the result on the job page.
 - **Uses your GPU.** NVIDIA (NVENC) and Intel (Quick Sync) encoders are detected and used automatically, with a software fallback if a hardware encode fails. AMD GPUs can encode through VA-API when you choose a VA-API encoder in Encode video; that path is new and not yet checked on real AMD hardware, so `auto` does not pick it.
-- **Smaller pictures, cleaned up.** Encode video can scale 4K down to 1080p (never up), deinterlace interlaced video and crop black bars, found on its own or set by hand ([details](docs/encode-video.md)).
+- **Smaller pictures, cleaned up.** Encode video can scale 4K down to 1080p (never up), deinterlace interlaced video and crop black bars, found on its own or set by hand. Instead of a fixed quality it can aim at a VMAF score: it tries a few settings on short samples of each file and encodes with the smallest one that still looks right ([details](docs/encode-video.md)).
 - **Watch it work.** The Jobs page shows what's running, how much space you've saved each day and how busy the encoder is. Each job draws the path the file took through the workflow, and you can step through it node by node to see what each one got, decided and passed on.
 - **Titles and posters.** The Jobs list shows each show or movie by its title, with a poster, read from the `.nfo` and `poster.jpg` files next to the file; without them it works the title out from the file name.
-- **Works with your stack.** Official plugins for Sonarr, Radarr, Jellyfin, Bazarr, Seerr, TMDB, ntfy and Discord: branch on a show's original language, rescan after a file changes, get a push when a job is done. Plugins are signed and run sandboxed. [More plugins →](https://github.com/transcoda/transcoda-plugins)
+- **Works with your stack.** Official plugins for Sonarr, Radarr, Jellyfin, Plex, Emby, Bazarr, Seerr, TMDB, ntfy, Discord and Slack: branch on a show's original language, rescan after a file changes, get a push when a job is done. Plugins are signed and run sandboxed. [More plugins →](https://github.com/transcoda/transcoda-plugins)
 - **Automate it.** New files in a library are queued on their own: Transcoda watches the folder and checks it every 15 minutes (a network share that another machine writes to sends no notice, so it waits for that check). Scan a library in one click, let the queue run only in the hours you choose, or start a workflow from a webhook. A REST API (`/api/v1`, OpenAPI at `/api/openapi.json`) and an [MCP server](docs/mcp.md) let scripts and AI assistants check jobs and build workflows; activating a workflow always stays with a person.
 
 ## How it compares
@@ -50,8 +50,8 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 | Detects damaged source files | ✅ | ✅ | ❌ | ➖ |
 | GPU encoding | NVIDIA, Intel · AMD via VA-API, opt-in, not yet checked on hardware | NVIDIA, Intel, AMD, Apple | NVIDIA, Intel, VA-API | NVIDIA, Intel, AMD, Apple |
 | Several machines share the work | ❌ [planned](https://github.com/transcoda/transcoda/issues/239) | ✅ 5 free | ✅ 3 free | 💲 paid |
-| Media servers | Jellyfin · Plex, Emby: [plugins](https://github.com/transcoda/transcoda-plugins), from the next plugins release | Plex | Jellyfin, Plex | Jellyfin, Plex, Emby |
-| Notifications | Discord, ntfy, webhook · Apprise: [plugin](docs/plugins.md#apprise), from the next plugins release | Apprise, webhook; Discord paid | Discord, Pushbullet | Apprise, Discord, email, Telegram, … |
+| Media servers | Jellyfin, Plex, Emby | Plex | Jellyfin, Plex | Jellyfin, Plex, Emby |
+| Notifications | Discord, ntfy, Slack, webhook · Apprise: [plugin](docs/plugins.md#apprise), from the next plugins release | Apprise, webhook; Discord paid | Discord, Pushbullet | Apprise, Discord, email, Telegram, … |
 | Plugins signed and sandboxed | ✅ | not documented | not documented | not documented |
 | Prometheus metrics | ✅ | ❌ | ❌ | not documented |
 | REST API · MCP server for AI assistants | ✅ · ✅ | ✅ · community | ✅ · ❌ | ✅ · ❌ |
@@ -142,6 +142,7 @@ Each release's notes name the image's digest (`ghcr.io/transcoda/transcoda@sha25
 
 - `/config` holds the database, its backups and the generated secret key. `/transcode` is the scratch space for transcodes; put it on a fast disk.
 - The container starts as root only to create directories and drop privileges: the server runs as `PUID:PGID` with the capabilities `SETUID`, `SETGID` and `KILL`, and every plugin process runs as `PLUGIN_UID:PLUGIN_GID` (default 65001) with none. `/config` and `/transcode` are made unreadable for other users. With `--user` the plugin user is not available; the image then refuses to start unless you opt out of isolation (see `docs/env.md`).
+- Don't let everyone write to your media folders. Plugins run as their own users, not as `PUID:PGID`, so a library folder that anyone can write to (mode `777`, or any folder with write access for others) can be written by a plugin too. On the host, give the library to `PUID:PGID` and take write access away from others, for example `chown -R 1000:1000 /path/to/media` and `chmod -R o-w /path/to/media` (folders then end up `775` or `755`). Transcoda itself only needs `PUID:PGID` to be able to write there.
 - The container also gives the server the groups of any `/dev/dri/*` or `/dev/mpp_service` devices you pass in. Existing files in `/config` are not re-owned unless `TRANSCODA_CHOWN_CONFIG=1`.
 - With `--user uid:gid` (or `user:` in compose) the user switch is skipped; the mounted `/config` and `/transcode` must then be writable by that user.
 - Keep the `cap_drop`/`cap_add`, `no-new-privileges`, `read_only` and `tmpfs` lines from the example: they are what the security notes in `docs/plugin-sdk.md` assume. Never run the container privileged, with `seccomp=unconfined`, or with the Docker socket mounted — a plugin that reaches `docker.sock` is root on the host.
@@ -154,15 +155,16 @@ Build the image yourself from the repo root: `docker build -f docker/Dockerfile 
 
 ### Environment variables
 
-The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server also uses `PUID`/`PGID` for the files it replaces), `TZ` (local time zone for run hours and the Jobs page's days; UTC when unset), `TRANSCODA_ALLOWED_HOSTS` and `TRANSCODA_TRUSTED_PROXIES` (reverse proxy), `TRANSCODA_SECRET_KEY`, `TRANSCODA_FFPROBE_PATH` and `TRANSCODA_OUTPUT_ROOTS`. The full list with defaults is in [`docs/env.md`](docs/env.md). Server name, theme, recycle limits and the plugin call timeout are changed in the UI under Settings; environment variables are shown there read-only.
+The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server also uses `PUID`/`PGID` for the files it replaces), `TZ` (local time zone for run hours and the Jobs page's days; UTC when unset), `TRANSCODA_ALLOWED_HOSTS` and `TRANSCODA_TRUSTED_PROXIES` (reverse proxy), `TRANSCODA_SECRET_KEY`, `TRANSCODA_FFPROBE_PATH` and `TRANSCODA_OUTPUT_ROOTS`. The full list with defaults is in [`docs/env.md`](docs/env.md). Server name, theme, recycle limits, the plugin call timeout and how long the audit log is kept are changed in the UI under Settings; environment variables are shown there read-only.
 
 ## Documentation
 
 - [Environment variables](docs/env.md) and reverse proxies
-- [Encode video: scale down, deinterlace and crop](docs/encode-video.md)
+- [Encode video: scale down, deinterlace, crop and aim at a VMAF score](docs/encode-video.md)
 - [Likely savings: what a workflow would save on a library](docs/likely-savings.md)
 - [Plugins: install and set up](docs/plugins.md) · [write your own](docs/plugin-sdk.md) · [settings forms](docs/settings-forms.md)
 - [MCP server for AI assistants](docs/mcp.md)
+- [Audit log: who changed what](docs/audit-log.md)
 - [Metrics for Prometheus, Grafana and Home Assistant](docs/metrics.md)
 - [Releases and versioning](docs/releasing.md) · [Changelog](CHANGELOG.md)
 - [How Transcoda compares with Tdarr, Unmanic and FileFlows](docs/comparison.md)

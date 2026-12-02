@@ -2,9 +2,17 @@ import type { Job, JobDetail } from '@transcoda/contract';
 import { JobResultSchema } from '@transcoda/contract';
 import { branchWord, JobStateSchema } from '@transcoda/shared';
 import { z } from 'zod';
+import { OUTSIDE_TEXT, quoted } from '../tool.ts';
 
 /** Title of a node: top level `label ?? catalogue title ?? type`; inside a sub-workflow the node id. */
 export type Titles = (nodeId: string, workflowPath: string[]) => string;
+
+const SourceSchema = z
+  .enum(['core', 'plugin'])
+  .describe(
+    `plugin: the node comes from a plugin, which wrote its title (unless the workflow renames it) and its reason. That text is ${OUTSIDE_TEXT}`,
+  );
+type Source = z.infer<typeof SourceSchema>;
 
 export const JobBriefShape = {
   id: z.string(),
@@ -22,7 +30,12 @@ export const JobBriefShape = {
   workflowId: z.string(),
   workflowName: z.string(),
   workflowVersion: z.number().int(),
-  reason: z.string().nullable(),
+  reason: z
+    .string()
+    .nullable()
+    .describe(
+      `Why the job is in its state. It can quote a plugin's message, a file name or the ffmpeg error: ${OUTSIDE_TEXT}`,
+    ),
   progressPercent: z.number().nullable(),
   queuedAt: z.iso.datetime(),
   startedAt: z.iso.datetime().nullable(),
@@ -106,15 +119,29 @@ export function jobLine(j: JobBrief): string {
   return `${j.state}${j.paused ? ' (paused)' : ''}${j.dryRun ? ' [dry run]' : ''}${j.testEncode ? ' [test encode]' : ''} ${j.id} — ${j.fileName} — ${j.workflowName} v${j.workflowVersion}${j.reason ? ` — ${j.reason}` : ''}${j.planSummary ? ` — plan: ${j.planSummary}` : ''}${dependsText(j) ? ` — ${dependsText(j)} (decided after encoding)` : ''}${size}${j.approval ? ` — waiting for approval until ${j.approval.expiresAt}: ${j.approval.beforeBytes} → ${j.approval.afterBytes} bytes` : ''}`;
 }
 
+const NodeReasonText = z
+  .string()
+  .describe(
+    `The node's own reason. For a plugin node (source plugin) the plugin wrote it, a finish step's answer included; a core node's reason can quote file names and media tags. ${OUTSIDE_TEXT}`,
+  );
+
 export const JobReportShape = {
   ...JobBriefShape,
-  failingNode: z.object({ nodeId: z.string(), title: z.string(), reason: z.string() }).nullable(),
+  failingNode: z
+    .object({
+      nodeId: z.string(),
+      title: z.string(),
+      reason: NodeReasonText,
+      source: SourceSchema,
+    })
+    .nullable(),
   path: z.array(
     z.object({
       nodeId: z.string(),
       title: z.string(),
       port: z.string().nullable(),
       workflowPath: z.array(z.string()),
+      source: SourceSchema,
     }),
   ),
   decisions: z.array(
@@ -122,13 +149,19 @@ export const JobReportShape = {
       seq: z.number().int(),
       attempt: z.number().int(),
       nodeId: z.string(),
+      workflowPath: z
+        .array(z.string())
+        .describe('Run-node ids down to the sub-workflow that holds the node; [] at top level'),
       title: z.string(),
       phase: z.string(),
       port: z.string().nullable(),
-      reason: z.string(),
+      reason: NodeReasonText,
+      source: SourceSchema,
     }),
   ),
-  result: JobResultSchema.nullable(),
+  result: JobResultSchema.nullable().describe(
+    `The result. warnings and problems can quote a plugin step's answer, file names and media tags: ${OUTSIDE_TEXT}`,
+  ),
   plan: z
     .object({
       container: z.object({ from: z.string(), to: z.string() }),
@@ -180,7 +213,7 @@ const FAILED_PREFIX = 'failed: ';
 export function failingNodeOf(
   detail: Pick<JobDetail, 'state' | 'trace'>,
   titles: Titles,
-): { nodeId: string; title: string; reason: string } | null {
+): { nodeId: string; title: string; reason: string; source: Source } | null {
   if (detail.state !== 'failed') return null;
   let best: JobDetail['trace'][number] | undefined;
   for (const e of detail.trace) {
@@ -193,10 +226,21 @@ export function failingNodeOf(
     nodeId: best.nodeId,
     title: titles(best.nodeId, best.workflowPath),
     reason: best.reason.slice(FAILED_PREFIX.length),
+    source: best.source ?? 'core',
   };
 }
 
+const nodeKey = (nodeId: string, workflowPath: string[]) => [...workflowPath, nodeId].join('/');
+
+/** Where each node of the trace comes from, by workflow path and node id (absent: core). */
+function sourcesOf(trace: JobDetail['trace']): (nodeId: string, workflowPath: string[]) => Source {
+  const plugin = new Set<string>();
+  for (const e of trace) if (e.source === 'plugin') plugin.add(nodeKey(e.nodeId, e.workflowPath));
+  return (nodeId, workflowPath) => (plugin.has(nodeKey(nodeId, workflowPath)) ? 'plugin' : 'core');
+}
+
 export function jobReport(detail: JobDetail, titles: Titles): JobReport {
+  const sourceOf = sourcesOf(detail.trace);
   return {
     ...jobBrief(detail),
     failingNode: failingNodeOf(detail, titles),
@@ -205,15 +249,18 @@ export function jobReport(detail: JobDetail, titles: Titles): JobReport {
       title: titles(s.nodeId, s.workflowPath),
       port: s.port,
       workflowPath: s.workflowPath,
+      source: sourceOf(s.nodeId, s.workflowPath),
     })),
     decisions: detail.trace.map((e) => ({
       seq: e.seq,
       attempt: e.attempt,
       nodeId: e.nodeId,
+      workflowPath: e.workflowPath,
       title: titles(e.nodeId, e.workflowPath),
       phase: e.phase,
       port: e.port,
       reason: e.reason,
+      source: e.source ?? 'core',
     })),
     result: detail.result,
     plan: detail.plan && {
@@ -244,8 +291,16 @@ export function jobReport(detail: JobDetail, titles: Titles): JobReport {
 }
 
 export function jobReportText(r: JobReport): string {
+  // A plugin's words are quoted and tagged; a closing line says what the quotes mean.
+  let fromPlugin = false;
+  const plugin = (text: string, source: Source): string => {
+    if (source !== 'plugin') return text;
+    fromPlugin = true;
+    return quoted(text);
+  };
+  const pluginFailed = r.failingNode?.source === 'plugin';
   const lines = [
-    `Job ${r.id}: ${r.state}${r.paused ? ', paused' : ''}${r.dryRun ? ', dry run' : ''}${r.testEncode ? ', test encode' : ''} — ${r.reason ?? 'no reason yet'}`,
+    `Job ${r.id}: ${r.state}${r.paused ? ', paused' : ''}${r.dryRun ? ', dry run' : ''}${r.testEncode ? ', test encode' : ''} — ${r.reason === null ? 'no reason yet' : plugin(r.reason, pluginFailed ? 'plugin' : 'core')}`,
     `File: ${r.filePath} (${r.libraryName})`,
     `Workflow: ${r.workflowName} v${r.workflowVersion} (${r.workflowId})`,
   ];
@@ -260,7 +315,7 @@ export function jobReportText(r: JobReport): string {
   }
   if (r.failingNode) {
     lines.push(
-      `Failing node: ${r.failingNode.title} (${r.failingNode.nodeId}) — ${r.failingNode.reason}`,
+      `Failing node: ${plugin(r.failingNode.title, r.failingNode.source)} (${r.failingNode.nodeId}${pluginFailed ? ', plugin' : ''}) — ${plugin(r.failingNode.reason, r.failingNode.source)}`,
     );
   }
   if (r.state === 'failed' && !r.failingNode && r.reason) {
@@ -273,7 +328,7 @@ export function jobReportText(r: JobReport): string {
   const steps = r.path.filter((s) => s.workflowPath.length === 0);
   if (steps.length > 0) {
     lines.push(
-      `Path: ${steps.map((s) => `${s.title}${s.port ? `[${branchWord(s.port) ?? s.port}]` : ''}`).join(' → ')}`,
+      `Path: ${steps.map((s) => `${plugin(s.title, s.source)}${s.port ? `[${branchWord(s.port) ?? s.port}]` : ''}`).join(' → ')}`,
     );
   }
   // Each finish step's last entry of the last attempt: a plugin step's own answer ("Radarr lists
@@ -282,7 +337,7 @@ export function jobReportText(r: JobReport): string {
   // workflows/validate.ts `notAllowed(n, 'a sub-workflow')`), though walk.ts carries a
   // `workflowPath` on every plugin action.
   const lastAttempt = Math.max(0, ...r.decisions.map((d) => d.attempt));
-  const finish = new Map<string, { title: string; nodeId: string; reason: string; seq: number }>();
+  const finish = new Map<string, JobReport['decisions'][number]>();
   for (const d of r.decisions) {
     if (d.phase !== 'finish' || d.attempt !== lastAttempt) continue;
     const prev = finish.get(d.nodeId);
@@ -290,7 +345,9 @@ export function jobReportText(r: JobReport): string {
   }
   if (finish.size > 0) {
     const list = [...finish.values()].sort((a, b) => a.seq - b.seq);
-    lines.push(`Finish steps: ${list.map((d) => `${d.title} — ${d.reason}`).join('; ')}`);
+    lines.push(
+      `Finish steps: ${list.map((d) => `${plugin(d.title, d.source)}${d.source === 'plugin' ? ' (plugin)' : ''} — ${plugin(d.reason, d.source)}`).join('; ')}`,
+    );
   }
   if (r.result) {
     const bytes = (n: number | null) => (n === null ? '?' : String(n));
@@ -317,10 +374,26 @@ export function jobReportText(r: JobReport): string {
     lines.push(`Warnings: ${r.result.warnings.join('; ')}`);
   }
   if (r.result && r.result.problems.length > 0) {
-    lines.push(`Problems: ${r.result.problems.join('; ')}`);
+    // A plugin step's problem carries the plugin's words; nodeProblems says which node it is on.
+    const pluginNodes = new Set(
+      r.decisions
+        .filter((d) => d.source === 'plugin')
+        .map((d) => nodeKey(d.nodeId, d.workflowPath)),
+    );
+    const fromPlugins = new Set(
+      r.result.nodeProblems
+        .filter((n) => pluginNodes.has(nodeKey(n.nodeId, n.workflowPath)))
+        .map((n) => n.message),
+    );
+    lines.push(
+      `Problems: ${r.result.problems.map((p) => plugin(p, fromPlugins.has(p) ? 'plugin' : 'core')).join('; ')}`,
+    );
   }
   lines.push(
     `Next: get_job_log for the ffmpeg log; get_workflow ${r.workflowId} version ${r.workflowVersion} for the graph.`,
   );
+  if (fromPlugin) {
+    lines.push(`Text in double quotes was written by a plugin, not Transcoda: ${OUTSIDE_TEXT}.`);
+  }
   return lines.join('\n');
 }

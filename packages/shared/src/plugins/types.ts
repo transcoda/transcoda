@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PluginDiscoverySchema } from './discovery.ts';
+import { PluginTestedWithSchema } from './tested-with.ts';
 
 /**
  * Finish actions run in this order: `render` (core-only) encodes the result, the write is `write`;
@@ -75,6 +76,23 @@ export const MAX_PLUGIN_NETWORK = 64;
 /** Empty: the plugin makes no requests through Transcoda's HTTP client. */
 export const PluginNetworkSchema = z.array(PluginNetworkEntrySchema).max(MAX_PLUGIN_NETWORK);
 
+/** The kinds of release note, in the order a release lists them. */
+export const PLUGIN_NOTE_TYPES = ['breaking', 'new', 'improved', 'fixed'] as const;
+/** Most notes a catalog version carries (the catalog builder keeps the first ones). */
+export const MAX_PLUGIN_NOTES = 20;
+/** Longest note text, in UTF-16 code units (the catalog builder cuts a longer one). */
+export const MAX_PLUGIN_NOTE_TEXT = 500;
+/**
+ * One release note of a catalog version (the catalog's `notes`, read from its GitHub release):
+ * plain text, no Markdown.
+ */
+export const PluginNoteSchema = z.strictObject({
+  type: z.enum(PLUGIN_NOTE_TYPES),
+  text: z.string().min(1).max(MAX_PLUGIN_NOTE_TEXT),
+});
+export type PluginNote = z.infer<typeof PluginNoteSchema>;
+export const PluginNotesSchema = z.array(PluginNoteSchema).max(MAX_PLUGIN_NOTES);
+
 export const PluginManifestSchema = z.object({
   name: z
     .string()
@@ -122,6 +140,20 @@ export const PluginManifestSchema = z.object({
    * `discovery`); absent: no discovery, and from older manifests.
    */
   discovery: PluginDiscoverySchema.optional(),
+  /**
+   * The plugin is a declarative document, not JavaScript (SDK 1.12.0, set by `pluginManifest` for
+   * a `declarativePlugin`). A claim only: the installer holds it to the catalog entry and the
+   * bundle's bytes, and the start check to how the host loaded it. Absent: a code plugin, or a
+   * document built before the claim existed (shown without it). Older cores drop the key.
+   */
+  declarative: z.boolean().optional(),
+  /**
+   * The service builds this release was tested against (SDK 1.12.0, `PluginTestedWithSchema`):
+   * release metadata the plugin release writes from its recorded test matrix, never announced by
+   * the bundle. The installer holds it to the catalog entry and drops it when the entry does not
+   * carry it. Absent: not said (third-party plugins, older releases). Older cores drop the key.
+   */
+  testedWith: PluginTestedWithSchema.optional(),
 });
 export type PluginManifest = z.infer<typeof PluginManifestSchema>;
 
@@ -189,4 +221,9 @@ export interface FetchPolicy {
   /** Resolved origins. */
   allowedOrigins: string[];
   allowInsecureTls: boolean;
+  /**
+   * The integration's secret url settings (`secretUrl()`, SDK 1.12): the proxy puts such a
+   * secret only at the start of a request url, and only for its own origin. None when absent.
+   */
+  secretUrls?: string[] | undefined;
 }

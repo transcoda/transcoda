@@ -60,7 +60,7 @@ function make(
     },
     envSet: new Set(over.envSet ?? []),
     version: '1.2.3',
-    plugins: { applyLimits },
+    plugins: { applyLimits, applyDevMode: () => {} },
     capabilities: () => over.capabilities ?? withGpus([], ['libx265']),
     now: () => NOW,
     log,
@@ -449,6 +449,23 @@ describe('updateSettings', () => {
     expect(readSettings(deps).recycle.retentionDays.value).toBe(14);
   });
 
+  it('writes the audit log retention, 180 days by default', () => {
+    expect(readSettings(deps).audit.retentionDays).toEqual({
+      value: 180,
+      default: 180,
+      source: { kind: 'default' },
+    });
+    const s = updateSettings(deps, { auditRetentionDays: 30 });
+    expect(s.audit.retentionDays).toEqual({
+      value: 30,
+      default: 180,
+      source: { kind: 'database' },
+    });
+    expect(
+      db.prepare("SELECT value FROM settings WHERE key = 'audit.retentionDays'").get(),
+    ).toEqual({ value: '30' });
+  });
+
   it('writes the test-encode retention and logs the field name', () => {
     const lines: unknown[] = [];
     const d = { ...deps, log: { info: (e: unknown) => void lines.push(e), warn() {}, error() {} } };
@@ -501,6 +518,24 @@ describe('updateSettings', () => {
     updateSettings(deps, { pluginCallTimeoutMs: 5000 });
     expect(applyLimits).toHaveBeenCalledTimes(1);
     expect(applyLimits).toHaveBeenCalledWith({ callTimeoutMs: 5000 });
+  });
+
+  it('plugin developer mode: off by default, the folder read-only from the environment, a switch applied live', () => {
+    const applyDevMode = vi.fn<(on: boolean) => void>();
+    const d = make({
+      config: { pluginDevDir: '/dev/bundles' },
+      envSet: ['TRANSCODA_PLUGIN_DEV_DIR'],
+    });
+    d.plugins.applyDevMode = applyDevMode;
+    expect(readSettings(d).plugins).toMatchObject({
+      devMode: { value: false, default: false, source: { kind: 'default' } },
+      devDir: { value: '/dev/bundles', variable: 'TRANSCODA_PLUGIN_DEV_DIR', set: true },
+    });
+    updateSettings(d, { theme: 'light' });
+    expect(applyDevMode).not.toHaveBeenCalled();
+    const s = updateSettings(d, { pluginDevMode: true });
+    expect(applyDevMode).toHaveBeenCalledWith(true);
+    expect(s.plugins.devMode).toMatchObject({ value: true, source: { kind: 'database' } });
   });
 
   it('logs the changed field names, never the values', () => {

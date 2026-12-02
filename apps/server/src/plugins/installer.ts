@@ -8,11 +8,13 @@ import {
   type PluginManifest,
   PluginManifestSchema,
   type PluginNetworkEntry,
+  type PluginTestedWith,
   RESERVED_PLUGIN_NAMES,
 } from '@transcoda/shared';
 import semver from 'semver';
 import type { SigningKey } from '../platform/signing-keys.ts';
 import { fetchGuarded, readLimited } from './network/token-hosts.ts';
+import { declarativeClaimProblem } from './trust/declarative.ts';
 import { httpFetch } from './trust/http-get.ts';
 import { verifySignature } from './trust/signature.ts';
 import { MAX_SIGNATURE_BYTES } from './trust/signed-fetch.ts';
@@ -75,6 +77,17 @@ export interface DownloadRequest {
   network?: PluginNetworkEntry[] | undefined;
   /** The discovery the catalog entry lists; absent: the entry predates it or the build has none. */
   discovery?: PluginDiscovery | undefined;
+  /**
+   * Whether the catalog entry says the build is declarative; absent: the entry does not say (an
+   * older catalog), and then the manifest's own claim is dropped.
+   */
+  declarative?: boolean | undefined;
+  /**
+   * The service builds the catalog entry says the release was tested against; absent: the entry
+   * does not say (an older catalog, or a release without a test matrix), and then the manifest's
+   * own list is dropped.
+   */
+  testedWith?: PluginTestedWith | undefined;
 }
 
 export type DownloadSuccess = {
@@ -202,7 +215,10 @@ export class Installer {
    * the server's sdk, nothing written. Used by the update pre-check.
    */
   async fetchManifest(
-    v: Pick<DownloadRequest, 'name' | 'version' | 'manifestUrl' | 'network' | 'discovery'>,
+    v: Pick<
+      DownloadRequest,
+      'name' | 'version' | 'manifestUrl' | 'network' | 'discovery' | 'declarative' | 'testedWith'
+    >,
     sdkVersion: string,
     /** Aborts the request (the catalog gives up on a slow manifest). */
     signal?: AbortSignal,
@@ -229,7 +245,10 @@ export class Installer {
   }
 
   private async loadManifest(
-    v: Pick<DownloadRequest, 'name' | 'version' | 'manifestUrl' | 'network' | 'discovery'>,
+    v: Pick<
+      DownloadRequest,
+      'name' | 'version' | 'manifestUrl' | 'network' | 'discovery' | 'declarative' | 'testedWith'
+    >,
     sdkVersion: string,
     signal?: AbortSignal,
   ): Promise<PluginManifest> {
@@ -301,6 +320,12 @@ export class Installer {
           throw new Failure('signature', `bundle signature invalid: ${check.message}`);
         }
         signedBy = check.keyId;
+      }
+      if (manifest.declarative === true) {
+        // "No plugin code" is shown for this build: its bytes must be a document the host reads
+        // as data, never a bundle it imports.
+        const claim = declarativeClaimProblem(manifest, await this.fs.readFile(tmpBundle));
+        if (claim !== null) throw new Failure('manifest', claim);
       }
 
       const tmpManifest = join(this.deps.pluginsDir, `.tmp-${randomBytes(8).toString('hex')}`);
@@ -633,7 +658,10 @@ export class Installer {
 
   private parseManifest(
     text: string,
-    v: Pick<DownloadRequest, 'name' | 'version' | 'network' | 'discovery'>,
+    v: Pick<
+      DownloadRequest,
+      'name' | 'version' | 'network' | 'discovery' | 'declarative' | 'testedWith'
+    >,
     sdkVersion: string,
   ): PluginManifest {
     let manifest: PluginManifest;
@@ -668,6 +696,28 @@ export class Installer {
       throw new Failure(
         'manifest',
         'the manifest describes another discovery than the catalog entry',
+      );
+    }
+    // The "declarative" claim the UI shows: the catalog entry must say the same. An entry that does
+    // not say (an older catalog) leaves it unconfirmed, so it is dropped and nothing shows it.
+    if (v.declarative === undefined) {
+      delete manifest.declarative;
+    } else if ((manifest.declarative === true) !== v.declarative) {
+      throw new Failure(
+        'manifest',
+        v.declarative
+          ? 'the catalog entry says the plugin is declarative, but its manifest does not'
+          : 'the manifest says the plugin is declarative, but the catalog entry does not',
+      );
+    }
+    // "Tested with" is display data the page shows: shown only as the signed catalog entry says
+    // it. An entry that does not say leaves it unconfirmed, so it is dropped.
+    if (v.testedWith === undefined) {
+      delete manifest.testedWith;
+    } else if (!isDeepStrictEqual(manifest.testedWith, v.testedWith)) {
+      throw new Failure(
+        'manifest',
+        'the manifest lists other tested service versions than the catalog entry',
       );
     }
     return manifest;

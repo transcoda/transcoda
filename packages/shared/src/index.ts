@@ -1,3 +1,4 @@
+export * from './audit.ts';
 export * from './build-version.ts';
 export * from './bytes.ts';
 export * from './client-errors.ts';
@@ -15,6 +16,7 @@ export type { JsonValue } from './json.ts';
 export * from './plugins/discovery.ts';
 export * from './plugins/host-flags.ts';
 export * from './plugins/protocol.ts';
+export * from './plugins/tested-with.ts';
 export * from './plugins/types.ts';
 export { isTokenScope, TOKEN_SCOPES, type TokenScope } from './scopes.ts';
 export {

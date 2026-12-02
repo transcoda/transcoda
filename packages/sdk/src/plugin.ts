@@ -11,7 +11,7 @@ import { type AnyIntegration, checkIntegration, integrationDiscovery } from './i
 import type { AnyNodeDefinition } from './node.ts';
 import type { AnyTrigger } from './trigger.ts';
 
-export const SDK_VERSION = '1.7.0';
+export const SDK_VERSION = '1.12.0';
 
 export interface HookJob {
   id: string;
@@ -96,6 +96,15 @@ export function definePlugin(p: TranscodaPlugin): TranscodaPlugin {
   return p;
 }
 
+/** The plugins `declarativePlugin` built: only those claim `declarative` in their manifest. */
+const DOCUMENTS = new WeakSet<TranscodaPlugin>();
+
+/** Marks a plugin built from a declarative document (`declarativePlugin` only). */
+export function markDeclarative(p: TranscodaPlugin): TranscodaPlugin {
+  DOCUMENTS.add(p);
+  return p;
+}
+
 /** What the host announces and the catalog compares: no code, only names and data. */
 export function pluginManifest(p: TranscodaPlugin): PluginManifest {
   const discovery = integrationDiscovery(p.integration);
@@ -116,6 +125,8 @@ export function pluginManifest(p: TranscodaPlugin): PluginManifest {
     ...(p.icon !== undefined ? { icon: p.icon } : {}),
     network: pluginNetwork(p.integration),
     ...(discovery !== undefined ? { discovery } : {}),
+    // A claim the installer and the host check against the bundle itself (plugins-host.md).
+    ...(DOCUMENTS.has(p) ? { declarative: true } : {}),
   };
 }
 

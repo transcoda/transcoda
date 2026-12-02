@@ -41,6 +41,12 @@ export function readyMismatch(ready: HostReady, expected: PluginManifest | null)
       }
       return `the bundle's own manifest differs from the catalog entry in: ${differs.join(', ')}`;
     }
+    // A stored manifest that claims "declarative" (shown as "No plugin code") holds only when the
+    // host read the bundle as a document. The service checked the bytes before the fork too
+    // (`declarativeClaimProblem`): this catches a host that imported it as code all the same.
+    if (expected.declarative === true && ready.manifest.declarative !== true) {
+      return 'the manifest says the plugin is declarative, but the plugin host loaded JavaScript';
+    }
   }
   // The fetch policy is built from the manifest's list (`policyOf`), and the bundle's integration
   // must ask for exactly that list, so what the install dialog showed is what the proxy allows.

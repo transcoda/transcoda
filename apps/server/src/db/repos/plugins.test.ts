@@ -57,6 +57,7 @@ function plugin(name: string, extra: Partial<PluginInsert> = {}): PluginInsert {
     },
     triggers: [],
     signedBy: null,
+    attestedBy: null,
     ...extra,
   };
 }
@@ -176,6 +177,14 @@ describe('plugins repo', () => {
     expect(findPlugin(db, 'a')?.signedBy).toBe('k1');
     expect(updatePlugin(db, 'a', { signedBy: null }, later)?.signedBy).toBeNull();
     expect(updatePlugin(db, 'a', { signedBy: 'k2' }, later)?.signedBy).toBe('k2');
+  });
+
+  it('attestedBy round-trips through insert and update', () => {
+    expect(insertPlugin(db, plugin('a'), now).attestedBy).toBeNull();
+    expect(updatePlugin(db, 'a', { attestedBy: 'wf@refs/tags/a-v1.0.0' }, later)?.attestedBy).toBe(
+      'wf@refs/tags/a-v1.0.0',
+    );
+    expect(findPlugin(db, 'a')?.attestedBy).toBe('wf@refs/tags/a-v1.0.0');
   });
 });
 

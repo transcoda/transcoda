@@ -2,24 +2,31 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { request as httpRequest, type IncomingMessage, type RequestOptions } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIP, type LookupFunction } from 'node:net';
-import {
-  type FetchFailure,
-  type FetchInput,
-  type FetchOutput,
-  type FetchPolicy,
-  type FetchResult,
-  type JsonValue,
-  type PluginNetworkEntry,
-  SECRET_PLACEHOLDER,
-  type SupervisorLimits,
+import type {
+  FetchFailure,
+  FetchInput,
+  FetchOutput,
+  FetchPolicy,
+  FetchResult,
+  JsonValue,
+  PluginNetworkEntry,
+  SupervisorLimits,
 } from '@transcoda/shared';
-import { type SecretEncoding, sanitizeSecretPath } from '../../plugin-host/redact.ts';
+import { sanitizeSecretPath } from '../../plugin-host/redact.ts';
 import {
   type AddressKind,
   addressVerdict,
   classifyAddress,
   isPrivateHost,
 } from './address-policy.ts';
+import { FetchBudget, FetchBudgetError } from './fetch-budget.ts';
+import {
+  DROPPED_REQUEST_HEADERS,
+  Failure,
+  fail,
+  secretMap,
+  substituteInput,
+} from './substitute.ts';
 
 export interface ResolvedAddress {
   address: string;
@@ -44,6 +51,8 @@ export interface FetchProxyDeps {
   resolve?: (hostname: string) => Promise<ResolvedAddress[]>;
   /** Address classification; tests stand a loopback server in for a LAN or public one. */
   classify?: (address: string) => AddressKind;
+  /** The server-wide budget for buffered response bytes, shared by every plugin's proxy (fetch-budget.ts). */
+  budget?: FetchBudget;
 }
 
 const defaultResolve = (hostname: string): Promise<ResolvedAddress[]> =>
@@ -62,140 +71,6 @@ const RETURNED_HEADERS = [
 ];
 /** Set by the server, never by the plugin. */
 const MAX_QUEUED = 100;
-const DROPPED_REQUEST_HEADERS = new Set([
-  'host',
-  'content-length',
-  'transfer-encoding',
-  'connection',
-  'upgrade',
-  'te',
-  'keep-alive',
-  'trailer',
-  'proxy-authorization',
-  'proxy-connection',
-  'expect',
-]);
-
-/** Same grammar as the host's tokenizer (plugin-host/redact.ts). */
-const TOKEN_PATTERN = /__TRANSCODA_SECRET__([A-Za-z0-9_.]+?)__(raw|url|form|b64|b64url)__/g;
-const MAX_ECHOED_FIELD_CHARS = 100;
-
-const encodeSecret = (value: string, enc: SecretEncoding): string => {
-  switch (enc) {
-    case 'raw':
-      return value;
-    case 'url':
-      return encodeURIComponent(value);
-    case 'form':
-      return new URLSearchParams([['', value]]).toString().slice(1);
-    case 'b64':
-      return Buffer.from(value).toString('base64');
-    case 'b64url':
-      return Buffer.from(value).toString('base64url');
-  }
-};
-
-/** Keys are sanitised like the tokens' field paths; two real paths that collide are refused. */
-function secretMap(values: Record<string, string>): Map<string, string> {
-  const map = new Map<string, string>();
-  const origin = new Map<string, string>();
-  for (const [path, value] of Object.entries(values)) {
-    const key = sanitizeSecretPath(path);
-    if (key.includes('__')) {
-      throw new Error(`secret field "${path}" contains "__", which is ambiguous in tokens`);
-    }
-    const earlier = origin.get(key);
-    if (earlier !== undefined && earlier !== path) {
-      throw new Error(`secret fields "${earlier}" and "${path}" are ambiguous`);
-    }
-    origin.set(key, path);
-    map.set(key, value);
-  }
-  return map;
-}
-
-const mapJson = (value: JsonValue, fn: (s: string) => string): JsonValue => {
-  if (typeof value === 'string') return fn(value);
-  if (Array.isArray(value)) return value.map((item) => mapJson(item, fn));
-  if (value !== null && typeof value === 'object') {
-    const out: Record<string, JsonValue> = {};
-    for (const [key, item] of Object.entries(value)) {
-      if (item !== undefined) out[key] = mapJson(item, fn);
-    }
-    return out;
-  }
-  return value;
-};
-
-/**
- * Puts the real secret values back into url, header values, body and auth. Throws a `Failure` (the
- * field name only, never a value) for a token that names a field the plugin does not own. Nothing
- * is sent anywhere before this has finished for the whole input. Responses are not scanned: a
- * service that echoes the key back hands it to the plugin (accepted, see the plugin docs).
- */
-function substituteInput(input: FetchInput, secrets: Map<string, string>): FetchInput {
-  if (input.auth && 'header' in input.auth) {
-    const name = input.auth.header.name;
-    if (DROPPED_REQUEST_HEADERS.has(name.toLowerCase())) {
-      throw new Failure(fail('refused', `header "${name}" cannot be set`));
-    }
-  }
-  if (JSON.stringify(input).includes(SECRET_PLACEHOLDER)) {
-    throw new Failure(
-      fail(
-        'refused',
-        `the request contains ${SECRET_PLACEHOLDER}, a secret that could not be recognized: send credentials with auth, and use a structured JSON body instead of a pre-serialized string`,
-      ),
-    );
-  }
-  const one = (text: string): string =>
-    text.replace(TOKEN_PATTERN, (_hit, field: string, enc: SecretEncoding) => {
-      const value = secrets.get(field);
-      if (value === undefined) {
-        const shown =
-          field.length > MAX_ECHOED_FIELD_CHARS
-            ? `${field.slice(0, MAX_ECHOED_FIELD_CHARS)}...`
-            : field;
-        throw new Failure(
-          fail('refused', `secret "${shown}" is not a secret field of this integration`),
-        );
-      }
-      return encodeSecret(value, enc);
-    });
-  const out: FetchInput = {
-    ...input,
-    url: one(input.url),
-    headers: Object.fromEntries(Object.entries(input.headers).map(([k, v]) => [k, one(v)])),
-  };
-  if (input.body !== undefined) {
-    out.body = typeof input.body === 'string' ? one(input.body) : mapJson(input.body, one);
-  }
-  const { auth } = input;
-  if (auth) {
-    if ('basic' in auth) {
-      const username = one(auth.basic.username);
-      if (username.includes(':')) {
-        throw new Failure(fail('refused', 'a Basic auth username cannot contain ":"'));
-      }
-      out.auth = { basic: { username, password: one(auth.basic.password) } };
-    } else if ('bearer' in auth) out.auth = { bearer: one(auth.bearer) };
-    else if ('header' in auth)
-      out.auth = { header: { name: auth.header.name, value: one(auth.header.value) } };
-    else out.auth = { query: { name: auth.query.name, value: one(auth.query.value) } };
-  }
-  return out;
-}
-
-const fail = (kind: FetchFailure['error']['kind'], message: string): FetchFailure => ({
-  ok: false,
-  error: { kind, message },
-});
-
-class Failure extends Error {
-  constructor(readonly failure: FetchFailure) {
-    super(failure.error.message);
-  }
-}
 
 const safeOrigin = (value: string): string | null => {
   try {
@@ -271,6 +146,8 @@ interface RawResponse {
   status: number;
   headers: Record<string, string>;
   body: Buffer;
+  /** Bytes this response holds in the budget; given back once it has been used or dropped. */
+  held: number;
 }
 
 export class FetchProxy {
@@ -282,6 +159,7 @@ export class FetchProxy {
   private refilledAt: number;
   private readonly now: () => number;
   private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+  private readonly budget: FetchBudget;
 
   constructor(
     private readonly pluginName: string,
@@ -289,6 +167,7 @@ export class FetchProxy {
   ) {
     this.now = deps.now ?? Date.now;
     this.sleep = deps.sleep ?? defaultSleep;
+    this.budget = deps.budget ?? new FetchBudget(Number.POSITIVE_INFINITY);
     this.tokens = deps.limits.fetchPerSecond;
     this.refilledAt = this.now();
   }
@@ -320,10 +199,12 @@ export class FetchProxy {
     const first = this.checkOrigin(rawInput.url, policy);
     if (first) return first;
     let input: FetchInput;
+    let secretOrigin: string | null;
     try {
       let secrets = this.secrets;
       if (opts.secrets) secrets = new Map([...secrets, ...secretMap(opts.secrets)]);
-      input = substituteInput(rawInput, secrets);
+      const secretUrls = new Set((policy.secretUrls ?? []).map(sanitizeSecretPath));
+      ({ input, secretOrigin } = substituteInput(rawInput, secrets, secretUrls));
     } catch (err) {
       if (err instanceof Failure) return err.failure;
       return fail('refused', 'secret field names are ambiguous');
@@ -331,6 +212,9 @@ export class FetchProxy {
     // A secret that changed the shape of the url must not have changed its origin.
     const second = this.checkOrigin(input.url, policy);
     if (second) return second;
+    if (secretOrigin !== null && safeOrigin(input.url) !== secretOrigin) {
+      return fail('refused', 'a secret url may only be sent to its own origin');
+    }
     const { limits } = this.deps;
     const timeoutMs = Math.min(
       input.timeoutMs ?? limits.fetchDefaultTimeoutMs,
@@ -455,17 +339,23 @@ export class FetchProxy {
     signal: AbortSignal,
   ): Promise<FetchResult> {
     let raw = await this.attempt(input, policy, signal);
-    if (raw.status === 429) {
-      const wait = retryAfterMs(raw.headers['retry-after'], this.now());
-      if (wait !== null) {
-        // The concurrency slot is free while we wait.
-        await Promise.race([this.sleep(wait, signal), untilAborted(signal)]);
-        raw = await this.attempt(input, policy, signal);
+    try {
+      if (raw.status === 429) {
+        const wait = retryAfterMs(raw.headers['retry-after'], this.now());
+        if (wait !== null) {
+          this.budget.release(raw.held);
+          raw.held = 0;
+          // The concurrency slot is free while we wait.
+          await Promise.race([this.sleep(wait, signal), untilAborted(signal)]);
+          raw = await this.attempt(input, policy, signal);
+        }
+        if (raw.status === 429)
+          return fail('rate-limited', 'the service answered 429 Too Many Requests');
       }
-      if (raw.status === 429)
-        return fail('rate-limited', 'the service answered 429 Too Many Requests');
+      return this.finish(raw, input.accept);
+    } finally {
+      this.budget.release(raw.held);
     }
-    return this.finish(raw, input.accept);
   }
 
   private finish(raw: RawResponse, accept: FetchInput['accept']): FetchResult {
@@ -477,10 +367,17 @@ export class FetchProxy {
     let body: FetchOutput['body'] = null;
     if (accept === 'text') body = raw.body.toString('utf8');
     else if (accept === 'json' && raw.body.length > 0) {
+      const text = raw.body.toString('utf8');
       try {
-        body = JSON.parse(raw.body.toString('utf8')) as JsonValue;
+        body = JSON.parse(text) as JsonValue;
       } catch {
-        return fail('failed', 'response is not valid JSON');
+        // Many services answer an error (a 401 for a wrong key, a 404) in plain text. The plugin
+        // still gets the status, with the body as text, so it can tell those apart; only a
+        // success that is not the JSON asked for is a failed request.
+        if (raw.status >= 200 && raw.status < 300) {
+          return fail('failed', 'response is not valid JSON');
+        }
+        body = text;
       }
     }
     return { ok: true, response: { status: raw.status, headers, body } };
@@ -503,6 +400,8 @@ export class FetchProxy {
       if (!REDIRECT_STATUSES.has(raw.status)) return raw;
       const location = raw.headers.location;
       if (!location) return raw;
+      // A redirect's body is dropped.
+      this.budget.release(raw.held);
       if (hop >= MAX_REDIRECTS) throw new Failure(fail('refused', 'too many redirects'));
       let next: URL;
       try {
@@ -629,6 +528,7 @@ export class FetchProxy {
       : (this.deps.requestHttp ?? httpRequest);
     const cap = this.deps.limits.fetchBodyBytes;
     const drainOnly = input.accept === 'none';
+    const budget = this.budget;
 
     return new Promise<RawResponse>((resolve, reject) => {
       if (signal.aborted) {
@@ -637,6 +537,8 @@ export class FetchProxy {
       }
       let settled = false;
       let req: ReturnType<typeof send> | undefined;
+      // Budget bytes this response holds; handed to the RawResponse on success, given back otherwise.
+      let held = 0;
       const onAbort = () => {
         req?.destroy();
         done(() => reject(new Aborted()));
@@ -646,6 +548,40 @@ export class FetchProxy {
         settled = true;
         signal.removeEventListener('abort', onAbort);
         fn();
+        // Every way out but a complete response gives the bytes back here.
+        budget.release(held);
+        held = 0;
+      };
+      const failWith = (err: unknown) => {
+        req?.destroy();
+        done(() =>
+          reject(
+            err instanceof FetchBudgetError
+              ? new Failure(fail('failed', err.message))
+              : err instanceof Aborted
+                ? err
+                : new Failure(fail('failed', 'response interrupted')),
+          ),
+        );
+      };
+      /** Takes `bytes` more from the budget; the response is paused meanwhile. */
+      const take = (bytes: number, res: IncomingMessage): Promise<void> | null => {
+        if (bytes <= 0) return null;
+        const pending = budget.acquire(bytes, held, signal, () => new Aborted());
+        res.pause();
+        return pending.then(
+          () => {
+            if (settled) budget.release(bytes);
+            else {
+              held += bytes;
+              res.resume();
+            }
+          },
+          (err: unknown) => {
+            failWith(err);
+            throw err;
+          },
+        );
       };
       signal.addEventListener('abort', onAbort, { once: true });
       try {
@@ -665,7 +601,10 @@ export class FetchProxy {
               done(() => reject(new Failure(fail('failed', 'response larger than 16 MB'))));
               return;
             }
-            if (!drainOnly) chunks.push(chunk);
+            if (drainOnly) return;
+            chunks.push(chunk);
+            // A body without a declared length takes its bytes as they arrive.
+            take(size - held, res)?.catch(() => {});
           });
           res.on('end', () => {
             const headers: Record<string, string> = {};
@@ -673,13 +612,24 @@ export class FetchProxy {
               if (value !== undefined)
                 headers[name.toLowerCase()] = Array.isArray(value) ? value.join(', ') : value;
             }
-            done(() =>
-              resolve({ status: res.statusCode ?? 0, headers, body: Buffer.concat(chunks) }),
-            );
+            // A declared length that was more than arrived gives the rest back.
+            const body = Buffer.concat(chunks);
+            if (held > body.length) {
+              budget.release(held - body.length);
+              held = body.length;
+            }
+            done(() => {
+              resolve({ status: res.statusCode ?? 0, headers, body, held });
+              held = 0;
+            });
           });
           res.on('error', () =>
             done(() => reject(new Failure(fail('failed', 'response interrupted')))),
           );
+          // A declared length is taken whole before the body is read.
+          if (!drainOnly && Number.isFinite(declared) && declared > 0) {
+            take(declared, res)?.catch(() => {});
+          }
         });
       } catch {
         done(() => reject(new Failure(fail('failed', 'request failed'))));
@@ -693,4 +643,21 @@ export class FetchProxy {
       req.end(payload);
     });
   }
+}
+
+/**
+ * Makes each plugin's proxy. Every proxy one factory makes shares one budget for buffered response
+ * bytes, so `PluginService` (one per server) gets the server-wide budget (fetch-budget.ts).
+ */
+export function fetchProxies(
+  limits: FetchProxyDeps['limits'],
+  budgetBytes: number | undefined,
+  addresses: Pick<FetchProxyDeps, 'resolve' | 'classify'> = {},
+): (name: string, policy: FetchPolicy) => FetchProxy {
+  const budget = new FetchBudget(budgetBytes);
+  return (name, policy) => {
+    const proxy = new FetchProxy(name, { limits, budget, ...addresses });
+    proxy.setPolicy(policy);
+    return proxy;
+  };
 }

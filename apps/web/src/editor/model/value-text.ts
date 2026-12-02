@@ -14,6 +14,7 @@ const OPTION_LABELS: Record<string, string> = {
   av1: 'AV1',
   quality: 'Quality',
   bitrate: 'Bitrate',
+  vmaf: 'VMAF',
   never: 'Never',
   copy: 'Copy',
   reencode: 'Re-encode',

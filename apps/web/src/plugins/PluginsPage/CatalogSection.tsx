@@ -11,6 +11,7 @@ import {
   PURPOSE_GROUPS,
   type PurposeGroup,
 } from './plugin-groups.ts';
+import { testedWithText } from './tested-text.ts';
 
 /** Semver order of two versions (build metadata ignored); negative when `a` is older. */
 export function compareVersions(a: string, b: string): number {
@@ -121,6 +122,7 @@ function CatalogCardView({
   const { catalog, entry, version } = card;
   const reason = blockedReasonOf(card);
   const shownVersion = version?.version ?? entry.latest;
+  const tested = (version ?? latestVersion(entry))?.testedWith ?? null;
   const install = version
     ? catalog.official
       ? `Install ${entry.title} ${version.version}`
@@ -162,6 +164,7 @@ function CatalogCardView({
           )}
         </div>
         <p className="catalog-card-text">{cardDescription(entry.title, entry.description)}</p>
+        {tested ? <p className="catalog-card-tested">{testedWithText(tested)}</p> : null}
         <NodeChips nodes={entry.nodes} label={`Nodes ${entry.title} adds`} />
         {catalog.official ? null : (
           <p className="catalog-card-source">
