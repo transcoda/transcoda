@@ -10,6 +10,7 @@ import {
   ScriptCodeEditor,
   type ScriptCodeEditorProps,
   scriptCompletionSource,
+  scriptTooltipSpace,
 } from './ScriptCodeEditor.tsx';
 
 afterEach(cleanup);
@@ -128,6 +129,22 @@ describe('ScriptCodeEditor', () => {
     const { content, rerender } = renderEditor();
     rerender({ focus: true });
     expect(document.activeElement).toBe(content);
+  });
+});
+
+describe('scriptTooltipSpace', () => {
+  it('is the window less a margin on every side, so the completion list never touches its edge', () => {
+    const root = document.documentElement;
+    const width = vi.spyOn(root, 'clientWidth', 'get').mockReturnValue(1440);
+    const height = vi.spyOn(root, 'clientHeight', 'get').mockReturnValue(900);
+    const view = new EditorView({ state: EditorState.create({ doc: '' }) });
+    try {
+      expect(scriptTooltipSpace(view)).toEqual({ top: 8, left: 8, right: 1432, bottom: 892 });
+    } finally {
+      view.destroy();
+      width.mockRestore();
+      height.mockRestore();
+    }
   });
 });
 

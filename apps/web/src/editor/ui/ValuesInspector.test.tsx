@@ -68,6 +68,15 @@ describe('ValuesInspector', () => {
     expect(h.onDeleteCard).toHaveBeenCalled();
   });
 
+  it('read-only: the values show, with no Remove and no Delete card', () => {
+    show(true);
+    expect(
+      (screen.getByRole('textbox', { name: 'Name of Languages' }) as HTMLInputElement).readOnly,
+    ).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Remove Quality' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete card' })).toBeNull();
+  });
+
   it('says how to make a value when there is none', () => {
     cleanup();
     render(

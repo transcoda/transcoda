@@ -30,6 +30,8 @@ import {
   lineNumbers,
   MatchDecorator,
   placeholder,
+  type Rect,
+  tooltips,
   ViewPlugin,
   type ViewUpdate,
 } from '@codemirror/view';
@@ -68,6 +70,26 @@ export function scriptCompletionSource(context: CompletionContext): CompletionRe
   );
   if (result === null || result.options.length === 0) return null;
   return result;
+}
+
+/** How far the completion list and the other tooltips keep from the window's edges, in px. */
+const TOOLTIP_MARGIN = 8;
+
+/**
+ * The room the editor's tooltips may use: the window less TOOLTIP_MARGIN on every side. The code
+ * field sits at the window's right edge in the inspector, so CodeMirror's default (the whole
+ * window) put the completion list flush against it. Together with the list's `width: max-content`
+ * (styles/editor-script.css), which lets CodeMirror measure the list's real width and move it left,
+ * the list stays inside the window with its type labels whole.
+ */
+export function scriptTooltipSpace(view: EditorView): Rect {
+  const root = view.dom.ownerDocument.documentElement;
+  return {
+    top: TOOLTIP_MARGIN,
+    left: TOOLTIP_MARGIN,
+    right: root.clientWidth - TOOLTIP_MARGIN,
+    bottom: root.clientHeight - TOOLTIP_MARGIN,
+  };
 }
 
 /** `@output`, `@param` and `@value` in a header line, drawn apart from the rest of the comment. */
@@ -144,6 +166,7 @@ function extensions(
     javascript(),
     javascriptLanguage.data.of({ autocomplete: scriptCompletionSource }),
     autocompletion({ icons: false }),
+    tooltips({ tooltipSpace: scriptTooltipSpace }),
     syntaxHighlighting(classHighlighter),
     directives,
     linter((view) => scriptHeaderDiagnostics(view.state.doc.toString()), { delay: 300 }),

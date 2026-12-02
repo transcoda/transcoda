@@ -99,24 +99,24 @@ export function Inspector(props: InspectorProps) {
         <div className="inspector-body">
           <p className="inspector-multi">{plural(ids.length)} selected</p>
         </div>
-        <div className="inspector-footer">
-          <button
-            type="button"
-            className="btn btn-sm btn-secondary"
-            disabled={readOnly}
-            onClick={() => props.groupSelection(DEFAULT_GROUP_NAME)}
-          >
-            Group {plural(ids.length)}
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-danger-outline"
-            disabled={readOnly}
-            onClick={() => dispatch((g) => removeNodes(g, ids))}
-          >
-            Remove {plural(ids.length)}
-          </button>
-        </div>
+        {!readOnly && (
+          <div className="inspector-footer">
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary"
+              onClick={() => props.groupSelection(DEFAULT_GROUP_NAME)}
+            >
+              Group {plural(ids.length)}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-danger-outline"
+              onClick={() => dispatch((g) => removeNodes(g, ids))}
+            >
+              Remove {plural(ids.length)}
+            </button>
+          </div>
+        )}
       </section>
     );
   }
@@ -470,26 +470,29 @@ function NodeInspector({
         </Disclosure>
       </div>
 
-      <footer className="inspector-footer">
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost"
-          disabled={readOnly || catalog === null}
-          onClick={() => {
-            if (catalog) edit((g) => duplicateNode(g, id, catalog));
-          }}
-        >
-          Duplicate
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm btn-danger-outline"
-          disabled={readOnly}
-          onClick={() => edit((g) => removeNodes(g, [id]))}
-        >
-          Remove node
-        </button>
-      </footer>
+      {/* Read-only (a past version, a role without workflows:write, a narrow window): nothing to
+          duplicate or remove, so no buttons that only say no (issue 520). */}
+      {!readOnly && (
+        <footer className="inspector-footer">
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            disabled={catalog === null}
+            onClick={() => {
+              if (catalog) edit((g) => duplicateNode(g, id, catalog));
+            }}
+          >
+            Duplicate
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-danger-outline"
+            onClick={() => edit((g) => removeNodes(g, [id]))}
+          >
+            Remove node
+          </button>
+        </footer>
+      )}
     </section>
   );
 }
