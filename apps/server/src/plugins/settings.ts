@@ -2,7 +2,7 @@
 // integration. Secrets are stored only sealed (AES-GCM, see crypto.ts), opened only to hand to the
 // plugin process and the fetch proxy, and never logged or returned.
 import type { PluginSettingsGetOutput, PluginSummary, PluginTestOutput } from '@transcoda/contract';
-import { createPaths, secretPaths } from '@transcoda/sdk';
+import { createPaths, secretPaths, secretUrlPaths } from '@transcoda/sdk';
 import {
   type FetchPolicy,
   type JsonValue,
@@ -144,9 +144,11 @@ export function policyOf(
   if (!integration) return { allowedOrigins: [], allowInsecureTls: false };
   const declared =
     manifest.network === undefined ? integration.allowedOrigins : networkOrigins(manifest.network);
+  const secretUrls = secretUrlPaths(integration.settingsSchema);
   return {
     allowedOrigins: resolveAllowedOrigins(declared, settings),
     allowInsecureTls: settings.allowInsecureTls === true,
+    ...(secretUrls.length > 0 ? { secretUrls } : {}),
   };
 }
 

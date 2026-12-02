@@ -1,6 +1,6 @@
 # Writing a Transcoda plugin
 
-For plugin authors. The SDK is `@transcoda/sdk` (version `1.11.0`; the surface is frozen for 1.x and the full reference is [`packages/sdk/README.md`](../packages/sdk/README.md)). To start a plugin, `npx @transcoda/sdk create <name>` (see [Starting a plugin](#starting-a-plugin-create-sdk-18)); to try it in Transcoda as you build it, [Developer mode](#developer-mode). A plugin is one self-contained JavaScript file, built from TypeScript (or, for a simple REST integration, a [declarative](#declarative-plugins-sdk-111) JSON document), that Transcoda installs into `/config/plugins` and runs in its own sandboxed process. Official plugins live in the separate `transcoda-plugins` repository; its `plugins/example` is the smallest working one. Install the SDK from npm with `npm install --save-dev @transcoda/sdk zod` (plugins bundle it, so it is a dev dependency).
+For plugin authors. The SDK is `@transcoda/sdk` (version `1.12.0`; the surface is frozen for 1.x and the full reference is [`packages/sdk/README.md`](../packages/sdk/README.md)). To start a plugin, `npx @transcoda/sdk create <name>` (see [Starting a plugin](#starting-a-plugin-create-sdk-18)); to try it in Transcoda as you build it, [Developer mode](#developer-mode). A plugin is one self-contained JavaScript file, built from TypeScript (or, for a simple REST integration, a [declarative](#declarative-plugins-sdk-111) JSON document), that Transcoda installs into `/config/plugins` and runs in its own sandboxed process. Official plugins live in the separate `transcoda-plugins` repository; its `plugins/example` is the smallest working one. Install the SDK from npm with `npm install --save-dev @transcoda/sdk zod` (plugins bundle it, so it is a dev dependency).
 
 ## What a plugin is
 
@@ -153,6 +153,7 @@ What this does **not** protect, so write plugins accordingly:
 - A plugin's own error text is shown as written; only secrets are redacted from it, so do not put anything private in an error message.
 - The origin allow-list is the boundary for *where* a plugin may fetch. On top of it, the server resolves each request's host once per hop and connects to exactly the address it checked (so DNS rebinding cannot swap it): loopback, link-local, cloud-metadata and reserved addresses (multicast, and the documentation, benchmarking and protocol-assignment ranges) are always refused, and an IPv6 address that carries an IPv4 one (IPv4-mapped, NAT64, 6to4, Teredo) is judged by the IPv4 address; a private (LAN, Docker, Tailscale, ULA) address is allowed only when the configured origin is itself private: a private IP, a single-label name such as `sonarr`, or a LAN suffix (`.lan`, `.local`, `.home.arpa`, `.internal`, `.ts.net`, …). A public name that resolves into the LAN is refused; configure the service by its LAN name or IP instead. Sonarr on the server's own host must be reached by its LAN address, not `localhost`.
 - Prefixed-base64 or JSON-pre-serialized secret forms cannot be tokenised: build the value with `auth` or a structured JSON body instead.
+- A `secretUrl()` setting (SDK 1.12, see [Secret webhook urls](#secret-webhook-urls-sdk-112)) is a secret whose origin is also a network entry. The host sends it as its origin followed by a token, so the proxy checks that origin first, then puts the real url back in its place: only at the start of the request url, only for that url's own origin, and never with a `.` or `..` path segment after it. A token of it anywhere else (a header, the body, the middle of a url, another encoding) refuses the request. Redirects stay same-origin.
 
 ## Triggers
 
@@ -304,7 +305,7 @@ Most integrations are "call this endpoint with these settings": rescan a library
 
 **The document.** `transcoda` is `"declarative/1"`. `name`, `version` and `sdk` are those of any plugin (declarative plugins need a core with SDK 1.11 or later, so `sdk` is `"^1.11"`); `icon` is optional, as for code plugins. Every object is strict: a key the format does not know is an error, so a typo never passes silently.
 
-- **`integration`**: `title`, an optional `id` (default: the plugin's name), `settings`, `test` and an optional `discovery` (as in [Finding the service on the network](#finding-the-service-on-the-network-sdk-17)). A setting is `{ "type", "description", "optional"?, "advanced"?, "default"? }`; `description` is what `.describe()` is to a code plugin (the label, then a hint after the first comma). Types: `string` (`maxLength`), `number` (`min`, `max`, `integer`), `boolean`, `enum` (`values`), `url`, `secret` and `pathMappings`. Secrets are stored encrypted, shown and handled exactly like a code plugin's `secret()` fields (see [Secrets and `fetch`](#secrets-and-fetch)).
+- **`integration`**: `title`, an optional `id` (default: the plugin's name), `settings`, `test` and an optional `discovery` (as in [Finding the service on the network](#finding-the-service-on-the-network-sdk-17)). A setting is `{ "type", "description", "optional"?, "advanced"?, "default"? }`; `description` is what `.describe()` is to a code plugin (the label, then a hint after the first comma). Types: `string` (`maxLength`), `number` (`min`, `max`, `integer`), `boolean`, `enum` (`values`), `url`, `secret`, `secretUrl` (SDK 1.12, see [Secret webhook urls](#secret-webhook-urls-sdk-112)) and `pathMappings`. Secrets are stored encrypted, shown and handled exactly like a code plugin's `secret()` fields (see [Secrets and `fetch`](#secrets-and-fetch)).
 - **`nodes`**: finish steps (at most 32). Each has an `id` (the node type is `<name>:<id>`), `version` (default 1), `title`, `description`, `icon`, `phase` (`library-manager`, `media-server` or `notify`), `required` (default false: a failure is a warning; true: a problem), its own `settings` (`string`, `number`, `boolean` and `enum` only: secrets, urls and mappings belong to the integration), `migrations`, `request`, an optional `message`, and optional `outputs` with `output`.
 - **`request`**: `method` (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`), `url`, `query` (name to template), `headers` (name to template), `auth` (`{ "bearer" }`, `{ "basic": { "username", "password" } }`, `{ "header": { "name", "value" } }` or `{ "query": { "name", "value" } }`, applied by the server like a code plugin's `auth`), a body as `json` (any JSON) or `text`, `timeoutMs` (1 to 60 s) and `success` (the statuses that count as success; default any 2xx).
 
@@ -333,6 +334,29 @@ The test request may name only `{settings.…}`, and its `message` `{response.�
 **Secrets** (`{settings.<secret field>}`) may stand in `auth`, header values, query values and the body, and nowhere else: a document that puts one in the url or a message does not load. They reach the request the way a code plugin's do, as tokens the server's fetch proxy replaces after its origin check, and they are never logged.
 
 **The network.** The plugin may connect only to the url settings its requests start with: those are its `allowedOrigins`, and so its `network` list, shown before install. There are no fixed origins in a declarative plugin: every host comes from the settings.
+
+#### Secret webhook urls (SDK 1.12)
+
+Some services put the credential in the url itself: a chat webhook such as `https://chirpline.example/api/hooks/4417/<token>` needs no other key. Such a url is a `secretUrl` setting. The worked example is [`examples/plugins/chirpline.plugin.json`](../examples/plugins/chirpline.plugin.json) (Chirpline is an invented chat service):
+
+```json
+"settings": {
+  "webhook": { "type": "secretUrl", "description": "Webhook URL, from the channel's Integrations page in Chirpline" }
+},
+"request": {
+  "method": "POST",
+  "url": "{settings.webhook}?wait=true",
+  "query": { "thread_id": "{node.thread}" },
+  "json": { "content": "{file.name} is done ({job.outcome}) in {job.workflow}" }
+}
+```
+
+- It is a secret: stored encrypted, shown only as set (never its last characters), redacted from everything the plugin reports (by its whole value, and by the part after its address: the path and the query, together and apart), and sent to the fetch proxy only as a token.
+- It is a network entry by its **origin** only: `{settings.webhook}` starting a request url puts it in `allowedOrigins`, the install dialog lists it as "The Webhook URL you enter in its settings", and the proxy allows that url's scheme, host and port.
+- It may only **start** a request url, and only a query may follow it (`{settings.webhook}`, `{settings.webhook}?wait=true`, plus `query`): no path, so nothing can climb out of the secret path. The query is joined to the url's own query with `&`. It may not stand anywhere else: not in a header, the body, `auth`, a query value, a message, or later in a url.
+- The value must be an `http://` or `https://` url with a path or a query, without a user name, password or `#fragment`.
+
+A code plugin gets the same with `secretUrl()` from `@transcoda/sdk` and `allowedOrigins: ['$settings.webhook']`. Build the request url from `ctx.settings.webhook` exactly as it is (Transcoda hands it over normalized, as `new URL(value).href` writes it) and add only to its end; the proxy refuses a request where the url appears in any other form or place.
 
 **The answer.** The answer is read only when a `message` names `{response.…}` or the step has `output` (otherwise nothing of it is kept). A JSON answer is read as JSON; anything else counts as an answer without fields. A status outside `success` fails the step with `<title> answered HTTP <status>`, retryable for 5xx and 429; a request that cannot be sent (refused, timed out, unreachable) fails with its reason and is retryable. Check connection reports 401 and 403 as unauthorized and a failed request as unreachable; `test.version` names the field that holds the service's version.
 

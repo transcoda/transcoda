@@ -60,8 +60,12 @@ export {
   integrationDiscovery,
   integrationMetadata,
   pathMappings,
+  SECRET_URL_MARKER,
   secret,
   secretPaths,
+  secretUrl,
+  secretUrlPaths,
+  secretUrlProblem,
   url,
 } from './integration.ts';
 export {

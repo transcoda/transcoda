@@ -22,6 +22,7 @@ import {
   parseTemplate,
   placeholdersOf,
   renderJson,
+  renderSecretUrl,
   renderText,
   renderUrl,
   TemplateError,
@@ -34,6 +35,7 @@ import {
   type IntegrationTestOk,
   pathMappings,
   secret,
+  secretUrl,
   url,
 } from './integration.ts';
 import type { AnyNodeDefinition, NodeMigration } from './node.ts';
@@ -75,6 +77,9 @@ function settingSchema(s: IntegrationSetting | NodeSetting): z.ZodType {
     case 'secret':
       schema = secret();
       break;
+    case 'secretUrl':
+      schema = secretUrl();
+      break;
     case 'pathMappings':
       schema = pathMappings();
       break;
@@ -95,6 +100,8 @@ interface Checked {
   doc: DeclarativePluginDocument;
   secrets: Set<string>;
   urls: Set<string>;
+  /** `secretUrl` settings: only ever the very start of a request url. */
+  secretUrls: Set<string>;
 }
 
 function fail(where: string, message: string): never {
@@ -143,6 +150,9 @@ function checkTemplate(
       if (c.secrets.has(p.key) && !SECRET_PLACES.includes(place)) {
         fail(where, `${name} is a secret: use it in auth, a header, a query parameter or the body`);
       }
+      if (c.secretUrls.has(p.key) && place !== 'url') {
+        fail(where, `${name} is a secret url: it may only start the request url`);
+      }
     }
     if (p.scope === 'node' && !Object.hasOwn(nodeSettings, p.key)) {
       fail(where, `${name} names no setting of this node`);
@@ -163,6 +173,22 @@ function checkRequest(
   const [base, next] = parseTemplate(r.url);
   if (base === undefined || typeof base === 'string' || base.scope !== 'settings') {
     fail(`${where}.url`, 'must start with a url setting, such as {settings.url}');
+  }
+  const later = parseTemplate(r.url).slice(1);
+  if (
+    later.some((p) => typeof p !== 'string' && p.scope === 'settings' && c.secretUrls.has(p.key))
+  ) {
+    fail(`${where}.url`, 'a secret url may only start the request url');
+  }
+  if (c.secretUrls.has(base.key)) {
+    // Nothing may be added to the secret path: only a query, so no value can climb out of it.
+    if (next !== undefined && (typeof next !== 'string' || !next.startsWith('?'))) {
+      fail(`${where}.url`, 'a secret url may be followed only by a query ("?…")');
+    }
+    if (later.some((p) => typeof p === 'string' && p.includes('#'))) {
+      fail(`${where}.url`, 'a request url has no #fragment');
+    }
+    return;
   }
   if (!c.urls.has(base.key)) fail(`${where}.url`, `{settings.${base.key}} is not a url setting`);
   if (next !== undefined && (typeof next !== 'string' || !/^[/?]/.test(next))) {
@@ -209,6 +235,7 @@ export function checkDeclarative(doc: unknown): DeclarativePluginDocument {
     doc: d,
     secrets: new Set(settings.filter(([, s]) => s.type === 'secret').map(([k]) => k)),
     urls: new Set(settings.filter(([, s]) => s.type === 'url').map(([k]) => k)),
+    secretUrls: new Set(settings.filter(([, s]) => s.type === 'secretUrl').map(([k]) => k)),
   };
   checkRequest(c, 'integration.test.request', d.integration.test.request, ['settings'], {});
   if (d.integration.test.message !== undefined) {
@@ -227,7 +254,10 @@ export function checkDeclarative(doc: unknown): DeclarativePluginDocument {
   return d;
 }
 
-/** Where the plugin may connect: the url settings its requests start with, in order. */
+/**
+ * Where the plugin may connect: the url settings its requests start with, in order. A secret url
+ * is one of them too: the fetch policy takes only its origin (fetch-proxy.ts).
+ */
 function originsOf(d: DeclarativePluginDocument): string[] {
   const out = new Set<string>();
   for (const r of [d.integration.test.request, ...d.nodes.map((n) => n.request)]) {
@@ -247,6 +277,33 @@ type Sent =
   | { ok: true; status: number; body: JsonValue }
   | { ok: false; kind: 'unreachable' | 'status' | 'local'; status: number | null; message: string };
 
+/** The `secretUrl` settings of a document. */
+function secretUrlsOf(d: DeclarativePluginDocument): Set<string> {
+  const entries = Object.entries(d.integration.settings);
+  return new Set(entries.filter(([, s]) => s.type === 'secretUrl').map(([k]) => k));
+}
+
+/**
+ * The request url with its query. One that starts with a secret url is put together as text,
+ * never parsed and written again (see `renderSecretUrl`); any other is built as a URL.
+ */
+function requestUrl(r: DeclarativeRequest, values: TemplateValues, secretBase: boolean): string {
+  const query: [string, string][] = [];
+  for (const [name, template] of Object.entries(r.query ?? {})) {
+    const value = renderText(template, values);
+    if (value !== '') query.push([name, value]);
+  }
+  if (secretBase) {
+    const out = renderSecretUrl(r.url, values, query);
+    // Only to check it is a url; what is sent is `out` as it is.
+    new URL(out);
+    return out;
+  }
+  const target = new URL(renderUrl(r.url, values));
+  for (const [name, value] of query) target.searchParams.append(name, value);
+  return target.href;
+}
+
 /** Sends one request through `ctx.fetch`; values only ever reach it as data. */
 async function send(
   ctx: PluginContext,
@@ -254,6 +311,7 @@ async function send(
   values: TemplateValues,
   readAnswer: boolean,
   service: string,
+  secretUrls: ReadonlySet<string>,
 ): Promise<Sent> {
   const [base] = parseTemplate(r.url);
   if (base !== undefined && typeof base !== 'string' && !allSet(`{settings.${base.key}}`, values)) {
@@ -264,16 +322,13 @@ async function send(
       message: `${service}: the address is not set`,
     };
   }
-  let target: URL;
+  const secretBase = base !== undefined && typeof base !== 'string' && secretUrls.has(base.key);
+  let href: string;
   try {
-    target = new URL(renderUrl(r.url, values));
+    href = requestUrl(r, values, secretBase);
   } catch (e) {
     const why = e instanceof TemplateError ? e.message : 'the address is not a url';
     return { ok: false, kind: 'local', status: null, message: `${service}: ${why}` };
-  }
-  for (const [name, template] of Object.entries(r.query ?? {})) {
-    const value = renderText(template, values);
-    if (value !== '') target.searchParams.append(name, value);
   }
   const headers: Record<string, string> = {};
   for (const [name, template] of Object.entries(r.headers ?? {})) {
@@ -289,7 +344,7 @@ async function send(
     if (value !== '') headers[name] = value;
   }
   const input: PluginFetchInput = {
-    url: target.href,
+    url: href,
     method: r.method,
     headers,
     accept: readAnswer ? 'text' : 'none',
@@ -425,6 +480,7 @@ function migrationOf(m: NonNullable<DeclarativeNode['migrations']>[number]): Nod
 function nodeOf(d: DeclarativePluginDocument, n: DeclarativeNode): AnyNodeDefinition {
   const service = d.integration.title;
   const readAnswer = needsAnswer(n.message, n.output !== undefined);
+  const secretUrls = secretUrlsOf(d);
   return {
     type: `${d.name}:${n.id}`,
     version: n.version,
@@ -445,7 +501,7 @@ function nodeOf(d: DeclarativePluginDocument, n: DeclarativeNode): AnyNodeDefini
     },
     async run(ctx: FinishRunContext, settings: Record<string, unknown>): Promise<FinishRunResult> {
       const values = runValues(ctx, settings);
-      const sent = await send(ctx.plugin, n.request, values, readAnswer, service);
+      const sent = await send(ctx.plugin, n.request, values, readAnswer, service, secretUrls);
       if (!sent.ok) {
         const retryable =
           sent.kind === 'unreachable' ||
@@ -475,7 +531,14 @@ function integrationOf(d: DeclarativePluginDocument): AnyIntegration {
       : {}),
     async test(ctx: PluginContext): Promise<IntegrationTestOk | IntegrationTestFail> {
       const values: TemplateValues = { settings: ctx.settings, node: {}, file: {}, job: {} };
-      const sent = await send(ctx, t.request, values, readAnswer, d.integration.title);
+      const sent = await send(
+        ctx,
+        t.request,
+        values,
+        readAnswer,
+        d.integration.title,
+        secretUrlsOf(d),
+      );
       if (!sent.ok) {
         const kind =
           sent.kind === 'unreachable'

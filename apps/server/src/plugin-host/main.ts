@@ -17,6 +17,7 @@ import {
   parseSettings,
   pluginManifest,
   secretPaths,
+  secretUrlPaths,
   type TranscodaPlugin,
   triggerMetadata,
 } from '@transcoda/sdk';
@@ -172,21 +173,23 @@ function integrationSchema(): JsonValue | null {
 
 /** Secrets of candidate settings seen by `test`/`validate`; bounded, oldest dropped first. */
 const MAX_EXTRA_SECRETS = 32;
-const extraSecrets = new Map<string, string>();
+const extraSecrets = new Map<string, { path: string; url: boolean }>();
 
+/** The secret values of `values`, a secret url (`secretUrl()`) marked as one. */
 function secretEntries(values: JsonObject): SecretEntry[] {
   const schema = integrationSchema();
   if (schema === null) return [];
+  const urls = secretUrlPaths(schema);
   return secretPaths(schema).flatMap((path) => {
     const value = values[path];
-    return typeof value === 'string' ? [{ path, value }] : [];
+    return typeof value === 'string' ? [{ path, value, url: urls.includes(path) }] : [];
   });
 }
 
 function rememberCandidate(values: JsonObject): void {
-  for (const { path, value } of secretEntries(values)) {
+  for (const { path, value, url } of secretEntries(values)) {
     extraSecrets.delete(value);
-    extraSecrets.set(value, path);
+    extraSecrets.set(value, { path, url: url === true });
     if (extraSecrets.size > MAX_EXTRA_SECRETS) {
       const oldest = extraSecrets.keys().next();
       if (!oldest.done) extraSecrets.delete(oldest.value);
@@ -198,7 +201,7 @@ function rememberCandidate(values: JsonObject): void {
 function refreshRedactor(): void {
   const entries = [
     ...secretEntries(settings),
-    ...[...extraSecrets].map(([value, path]) => ({ path, value })),
+    ...[...extraSecrets].map(([value, { path, url }]) => ({ path, value, url })),
   ];
   redact = createRedactor(entries.map((e) => e.value));
   tokenize = createTokenizer(entries, redact);

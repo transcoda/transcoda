@@ -13,6 +13,9 @@ import { type HostHandle, spawnHost, startHost } from '../plugins/testing/spawn.
 const EXAMPLE = fileURLToPath(
   new URL('../../../../examples/plugins/larchlight.plugin.json', import.meta.url),
 );
+const CHIRPLINE = fileURLToPath(
+  new URL('../../../../examples/plugins/chirpline.plugin.json', import.meta.url),
+);
 const SETTINGS = { url: 'http://larchlight:7070', apiKey: 'K-SECRET-42', mappings: [] };
 
 const started: HostHandle[] = [];
@@ -87,6 +90,73 @@ describe('plugin host, declarative plugin', () => {
     });
     const result = (await h.next('result')) as Result;
     expect(result).toMatchObject({ id: 'run-1', ok: true, result: { ok: true } });
+  });
+
+  it('sends a secret webhook url only as its origin and a token', async () => {
+    const hook = 'https://chirpline.example.test/api/hooks/4417/s3cr3t-Token';
+    const h = await spawnHost({
+      hostPath: hostPath(),
+      bundlePath: CHIRPLINE,
+      settings: { webhook: hook },
+    });
+    started.push(h);
+    expect(h.ready.manifest).toMatchObject({
+      network: [{ setting: 'webhook', label: 'Webhook URL' }],
+    });
+    h.send({
+      v: PROTOCOL_VERSION,
+      id: 'run-1',
+      type: 'call',
+      hook: 'run',
+      nodeType: 'chirpline:post',
+      nodeVersion: 1,
+      ctx: {
+        ...jsonContext,
+        originalPath: '/media/a.mkv',
+        newPath: '/media/a.mkv',
+        replacedTo: null,
+        beforeBytes: 2,
+        afterBytes: 1,
+        outcome: 'replaced',
+        containerChanged: false,
+        problemsSoFar: [],
+        jobUrl: null,
+        workflowName: 'Shrink',
+      },
+      settings: { thread: '42' },
+    });
+    const fetch = await h.next('fetch');
+    expect(JSON.stringify(fetch)).not.toMatch(/s3cr3t|4417/);
+    expect(fetch.input).toMatchObject({
+      url: 'https://chirpline.example.test/__TRANSCODA_SECRET__webhook__surl__?wait=true&thread_id=42',
+      method: 'POST',
+    });
+    h.send({
+      v: PROTOCOL_VERSION,
+      id: fetch.id,
+      type: 'fetch-result',
+      ok: false,
+      error: { kind: 'refused', message: `echoed ${hook}` },
+    });
+    const result = (await h.next('result')) as Result;
+    expect(JSON.stringify(result)).not.toMatch(/s3cr3t|4417/);
+    expect(result).toMatchObject({ id: 'run-1', ok: true, result: { ok: false } });
+  });
+
+  it('tokenizes a candidate webhook url of Check connection as the plugin sees it', async () => {
+    const h = await spawnHost({ hostPath: hostPath(), bundlePath: CHIRPLINE, settings: {} });
+    started.push(h);
+    h.send({
+      v: PROTOCOL_VERSION,
+      id: 'test-1',
+      type: 'test',
+      settings: { webhook: 'https://Chirpline.example.test:443/api/hooks/4417/s3cr3t-Token' },
+    });
+    const fetch = await h.next('fetch');
+    expect(JSON.stringify(fetch)).not.toMatch(/s3cr3t|4417/);
+    expect(fetch.input).toMatchObject({
+      url: 'https://chirpline.example.test/__TRANSCODA_SECRET__webhook__surl__',
+    });
   });
 
   it('refuses a document that does not check, with the reason', async () => {

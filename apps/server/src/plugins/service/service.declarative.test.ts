@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { declarativePlugin, pluginManifest } from '@transcoda/sdk';
 import { describe, expect, it } from 'vitest';
-import { findPlugin } from '../../db/repos/plugins.ts';
+import { findPlugin, findPluginSettings } from '../../db/repos/plugins.ts';
 import { files, install, key, served, setup, signing, useTestCatalog } from './testing.ts';
 
 useTestCatalog();
@@ -58,5 +60,71 @@ describe('a declarative plugin from a catalog', () => {
       state: 'stopped',
       stateReason: expect.stringMatching(/reinstall/),
     });
+  });
+});
+
+const CHIRPLINE = readFileSync(
+  fileURLToPath(new URL('../../../../../examples/plugins/chirpline.plugin.json', import.meta.url)),
+  'utf8',
+);
+
+describe('a declarative plugin with a secret webhook url', () => {
+  it('stores it sealed, shows it only as set, and sends its path only to its own origin', async () => {
+    const seen: Array<{ method: string; url: string }> = [];
+    const target = createServer((req, res) => {
+      seen.push({ method: req.method ?? '', url: req.url ?? '' });
+      res.setHeader('content-type', 'application/json').end('{"channel":"general"}');
+    });
+    await new Promise<void>((resolve) => target.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${(target.address() as AddressInfo).port}`;
+    const hook = `${origin}/api/hooks/4417/s3cr3t-Token-0123456789`;
+    const candidate = `${origin}/api/hooks/4417/c4ndid4te-Token-0123456789`;
+    try {
+      served.set(key('chirpline', '1.0.0'), {
+        name: 'chirpline',
+        version: '1.0.0',
+        bundle: CHIRPLINE,
+        manifest: pluginManifest(declarativePlugin(JSON.parse(CHIRPLINE))),
+      });
+      const lines: unknown[] = [];
+      const t = setup({
+        // The target listens on loopback, which the proxy refuses: stand it in for a LAN service.
+        plugins: { fetchAddresses: { classify: () => 'private' } },
+        log: {
+          info: (m) => lines.push(m),
+          warn: (m) => lines.push(m),
+          error: (m) => lines.push(m),
+        },
+      });
+      await t.deps.plugins.start();
+      const installed = await install(t, 'chirpline', '1.0.0');
+      if (!installed.ok) throw new Error(installed.reason);
+
+      const saved = await t.deps.plugins.saveSettings('chirpline', { webhook: hook });
+      // Never a hint of its last characters: a url is not token-like.
+      expect(saved.settings).toEqual({ webhook: { set: true } });
+      expect(JSON.stringify(findPluginSettings(t.db, 'chirpline'))).not.toMatch(/s3cr3t|4417/);
+
+      const stored = await t.deps.plugins.testSettings('chirpline', { webhook: { set: true } });
+      expect(stored).toEqual({ ok: true, message: 'Connected to the Chirpline channel general' });
+      const tested = await t.deps.plugins.testSettings('chirpline', { webhook: candidate });
+      expect(tested).toMatchObject({ ok: true });
+      expect(seen).toEqual([
+        { method: 'GET', url: '/api/hooks/4417/s3cr3t-Token-0123456789' },
+        { method: 'GET', url: '/api/hooks/4417/c4ndid4te-Token-0123456789' },
+      ]);
+
+      const shown = [
+        lines,
+        t.events,
+        t.deps.plugins.list(),
+        t.deps.plugins.getSettings('chirpline'),
+        stored,
+        tested,
+      ];
+      expect(JSON.stringify(shown)).not.toMatch(/s3cr3t|c4ndid4te|4417/);
+    } finally {
+      target.close();
+    }
   });
 });

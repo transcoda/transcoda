@@ -206,4 +206,9 @@ export interface FetchPolicy {
   /** Resolved origins. */
   allowedOrigins: string[];
   allowInsecureTls: boolean;
+  /**
+   * The integration's secret url settings (`secretUrl()`, SDK 1.12): the proxy puts such a
+   * secret only at the start of a request url, and only for its own origin. None when absent.
+   */
+  secretUrls?: string[] | undefined;
 }
