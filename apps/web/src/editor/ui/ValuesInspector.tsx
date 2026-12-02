@@ -140,16 +140,13 @@ export function ValuesInspector({
           ))
         )}
       </div>
-      <footer className="inspector-footer">
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost"
-          disabled={readOnly}
-          onClick={onDeleteCard}
-        >
-          Delete card
-        </button>
-      </footer>
+      {!readOnly && (
+        <footer className="inspector-footer">
+          <button type="button" className="btn btn-sm btn-ghost" onClick={onDeleteCard}>
+            Delete card
+          </button>
+        </footer>
+      )}
     </section>
   );
 }

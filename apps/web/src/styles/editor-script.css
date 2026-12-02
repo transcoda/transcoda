@@ -126,6 +126,13 @@
   border-left: 3px solid var(--st-failed);
 }
 
+/* Its own width, not what is left between the cursor and the window's edge: CodeMirror measures
+   the list before it places it, so a list squeezed there stayed squeezed and touched the edge.
+   ScriptCodeEditor's tooltip space keeps it a margin inside the window. */
+.script-code .cm-tooltip-autocomplete {
+  width: max-content;
+}
+
 .script-code .cm-tooltip-autocomplete ul {
   font-family: var(--font-mono);
   font-size: var(--fs-mono);

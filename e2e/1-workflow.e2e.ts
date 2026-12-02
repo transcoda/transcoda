@@ -105,3 +105,32 @@ test('on a phone the inspector sheet shows a node in full above the issues', asy
     expect(layout.inspector.bottom).toBeLessThanOrEqual(layout.issues.top + 1);
   }
 });
+
+// The Script code field sits at the window's right edge; its completion list stays inside the
+// window with a margin, and no suggestion is cut short. The draft is never saved.
+test('the Script code completion list stays inside a 1440 px window', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Save space' }).click();
+  await page
+    .getByRole('complementary', { name: 'Node palette' })
+    .getByRole('button', { name: 'Script', exact: true })
+    .click();
+  const code = page.locator('.script-code .cm-content');
+  await code.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Delete');
+  await page.keyboard.type('if (facts.audio[0].pi');
+  const list = page.locator('.cm-tooltip-autocomplete');
+  await expect(list.getByRole('option', { name: /pixelFormat/ })).toBeVisible();
+
+  const placed = await list.evaluate((el) => ({
+    left: el.getBoundingClientRect().left,
+    right: el.getBoundingClientRect().right,
+    window: document.documentElement.clientWidth,
+    cut: [...el.querySelectorAll('li')].filter((li) => li.scrollWidth > li.clientWidth).length,
+  }));
+  expect(placed.left).toBeGreaterThanOrEqual(8);
+  expect(placed.right).toBeLessThanOrEqual(placed.window - 8);
+  expect(placed.cut).toBe(0);
+});

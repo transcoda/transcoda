@@ -126,16 +126,13 @@ export function GroupInspector({
           onChange={(v) => onCollapse(v === true)}
         />
       </div>
-      <footer className="inspector-footer">
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost"
-          disabled={readOnly}
-          onClick={onUngroup}
-        >
-          {isNote ? 'Delete note' : 'Ungroup'}
-        </button>
-      </footer>
+      {!readOnly && (
+        <footer className="inspector-footer">
+          <button type="button" className="btn btn-sm btn-ghost" onClick={onUngroup}>
+            {isNote ? 'Delete note' : 'Ungroup'}
+          </button>
+        </footer>
+      )}
     </section>
   );
 }

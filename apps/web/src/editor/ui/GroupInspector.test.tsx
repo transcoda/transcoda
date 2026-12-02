@@ -101,9 +101,7 @@ describe('GroupInspector', () => {
     expect((screen.getByRole('switch', { name: 'Collapsed' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
-    expect((screen.getByRole('button', { name: 'Ungroup' }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
+    expect(screen.queryByRole('button', { name: 'Ungroup' })).toBeNull();
     expect(h.onRename).not.toHaveBeenCalled();
   });
 });
