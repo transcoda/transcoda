@@ -49,7 +49,7 @@ For people who write plugins. With `TRANSCODA_PLUGIN_DEV_DIR` set to a folder of
 
 ## Declarative plugins
 
-A simple integration (rescan a library, post a notice, call a webhook) can be written as a declarative plugin: a document that lists its settings and the requests it sends, with no code of its own. You install, configure, update and remove it like any other plugin, from the same signed catalog, and it runs in the same sandbox. It can only reach the addresses you enter in its settings. A webhook URL that holds its own token (as chat services hand out) is a secret like a key: stored encrypted, shown only as "Stored", and the plugin may reach only that URL's server. Writing one: [plugin-sdk.md](plugin-sdk.md#declarative-plugins-sdk-111).
+A simple integration (rescan a library, post a notice, call a webhook) can be written as a declarative plugin: a document that lists its settings and the requests it sends, with no code of its own. You install, configure, update and remove it like any other plugin, from the same signed catalog, and it runs in the same sandbox. It can only reach the addresses you enter in its settings. The Plugins page marks it **No plugin code**, and its install dialog says "No plugin code: requests only". Transcoda shows that only after checking that the file really is such a document: when the catalog, the plugin's manifest and the file disagree, it refuses to install or start the plugin. A webhook URL that holds its own token (as chat services hand out) is a secret like a key: stored encrypted, shown only as "Stored", and the plugin may reach only that URL's server. Writing one: [plugin-sdk.md](plugin-sdk.md#declarative-plugins-sdk-111).
 
 ## Official plugins
 

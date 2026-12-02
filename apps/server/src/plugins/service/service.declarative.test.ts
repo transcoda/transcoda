@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { declarativePlugin, pluginManifest } from '@transcoda/sdk';
 import { describe, expect, it } from 'vitest';
-import { findPlugin, findPluginSettings } from '../../db/repos/plugins.ts';
-import { files, install, key, served, setup, signing, useTestCatalog } from './testing.ts';
+import { findPlugin, findPluginSettings, updatePlugin } from '../../db/repos/plugins.ts';
+import { files, install, key, serve, served, setup, signing, useTestCatalog } from './testing.ts';
 
 useTestCatalog();
 
@@ -59,6 +59,99 @@ describe('a declarative plugin from a catalog', () => {
     expect(t.deps.plugins.get('larchlight')).toMatchObject({
       state: 'stopped',
       stateReason: expect.stringMatching(/reinstall/),
+    });
+  });
+});
+
+// "No plugin code: requests only" (#492): shown only for a claim the catalog entry, the bytes and
+// the host all confirm.
+describe('the declarative claim', () => {
+  it('a signed catalog install of a document claims it in the catalog and on the list', async () => {
+    signing.on = true;
+    serveExample();
+    const t = setup({ catalogKeys: signing.keys });
+    await t.deps.plugins.start();
+    const catalog = await t.deps.plugins.catalog(true);
+    const entry = catalog.catalogs[0]?.plugins.find((p) => p.name === 'larchlight');
+    expect(entry?.versions[0]?.declarative).toBe(true);
+    const result = await install(t, 'larchlight', '1.0.0');
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.plugin).toMatchObject({ declarative: true, state: 'running' });
+    expect(t.deps.plugins.list().find((p) => p.name === 'larchlight')?.declarative).toBe(true);
+    expect(findPlugin(t.db, 'larchlight')?.manifest.declarative).toBe(true);
+  });
+
+  it('a code bundle claiming it is refused at install, even when the catalog agrees', async () => {
+    const example = await serve('example');
+    served.set(key('example', '0.1.0'), {
+      ...example,
+      manifest: { ...example.manifest, declarative: true },
+    });
+    const t = setup();
+    await t.deps.plugins.start();
+    const result = await install(t, 'example');
+    expect(result).toEqual({
+      ok: false,
+      reason: 'the manifest says the plugin is declarative, but its bundle is JavaScript',
+    });
+    expect(findPlugin(t.db, 'example')).toBeNull();
+    expect(await files(t)).toEqual([]);
+  });
+
+  it('a claim the catalog entry contradicts is refused, either way round', async () => {
+    serveExample();
+    const entry = served.get(key('larchlight', '1.0.0'));
+    if (!entry) throw new Error('not served');
+    entry.indexDeclarative = false;
+    const t = setup();
+    await t.deps.plugins.start();
+    expect(await install(t, 'larchlight', '1.0.0')).toEqual({
+      ok: false,
+      reason: 'the manifest says the plugin is declarative, but the catalog entry does not',
+    });
+    const example = await serve('example');
+    example.indexDeclarative = true;
+    await t.deps.plugins.catalog(true);
+    expect(await install(t, 'example')).toEqual({
+      ok: false,
+      reason: 'the catalog entry says the plugin is declarative, but its manifest does not',
+    });
+  });
+
+  it('a catalog that does not say installs the document without the claim', async () => {
+    serveExample();
+    const entry = served.get(key('larchlight', '1.0.0'));
+    if (!entry) throw new Error('not served');
+    entry.indexDeclarative = null;
+    const t = setup();
+    await t.deps.plugins.start();
+    const result = await install(t, 'larchlight', '1.0.0');
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.plugin).toMatchObject({ declarative: false, state: 'running' });
+    expect(findPlugin(t.db, 'larchlight')?.manifest).not.toHaveProperty('declarative');
+  });
+
+  it('a stored claim the bytes refute stops the plugin at start and is no longer shown', async () => {
+    await serve('example');
+    const first = setup();
+    await first.deps.plugins.start();
+    expect((await install(first, 'example')).ok).toBe(true);
+    await first.deps.plugins.stop();
+    // A row that says more than was ever checked (written by hand, or by a broken build).
+    const row = findPlugin(first.db, 'example');
+    if (!row) throw new Error('not installed');
+    updatePlugin(
+      first.db,
+      'example',
+      { manifest: { ...row.manifest, declarative: true } },
+      new Date(),
+    );
+    const second = setup({ db: first.db, pluginsDir: first.deps.config.pluginsDir });
+    await second.deps.plugins.start();
+    expect(second.deps.plugins.get('example')).toMatchObject({
+      state: 'stopped',
+      stateReason: 'the manifest says the plugin is declarative, but its bundle is JavaScript',
+      declarative: false,
     });
   });
 });

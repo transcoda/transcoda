@@ -12,6 +12,8 @@ import { cardDescription } from './plugin-groups.ts';
 import {
   ATTESTATION_TIP,
   CUSTOM_CATALOG_WARNING,
+  DECLARATIVE_TEXT,
+  DECLARATIVE_TIP,
   installFailureText,
   provenanceSignature,
   provenanceSource,
@@ -133,6 +135,15 @@ export function InstallDialog({
       ) : null}
       {target ? (
         <dl className="plugin-facts" aria-label="Where this plugin comes from">
+          {target.version.declarative ? (
+            <div>
+              <dt>
+                Kind
+                <InfoTip label="What is a declarative plugin?" text={DECLARATIVE_TIP} />
+              </dt>
+              <dd>{DECLARATIVE_TEXT}</dd>
+            </div>
+          ) : null}
           <div>
             <dt>Source</dt>
             <dd>{provenanceSource(target.catalog.official)}</dd>

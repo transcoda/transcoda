@@ -38,7 +38,13 @@ import {
 } from '../../testing/fixtures/plugins.ts';
 import { renderAt } from '../../testing/render.tsx';
 import { PluginsPage } from './PluginsPage.tsx';
-import { NETWORK_NONE, NETWORK_NOTE, NETWORK_UNLISTED } from './plugin-text.ts';
+import {
+  DECLARATIVE_CHIP,
+  DECLARATIVE_TIP,
+  NETWORK_NONE,
+  NETWORK_NOTE,
+  NETWORK_UNLISTED,
+} from './plugin-text.ts';
 import {
   catalogWith,
   fake,
@@ -91,6 +97,18 @@ describe('PluginsPage installed plugins', () => {
     expect(screen.getByText('A development bundle was not loaded:')).toBeTruthy();
     expect(screen.getByText('tidy-names.js')).toBeTruthy();
     expect(screen.getByText(/sdk \^2 is not supported by this server/)).toBeTruthy();
+  });
+
+  it('a declarative plugin says it has no plugin code; any other plugin says nothing', async () => {
+    mocks.plugins.list.mockResolvedValue(listOf([plugin({ declarative: true })]));
+    await open();
+    const chip = within(row()).getByText(DECLARATIVE_CHIP);
+    expect(chip.className).toBe('chip chip-neutral');
+    expect(chip.getAttribute('title')).toBe(DECLARATIVE_TIP);
+    cleanup();
+    mocks.plugins.list.mockResolvedValue(listOf([plugin()]));
+    await open();
+    expect(within(row()).queryByText(DECLARATIVE_CHIP)).toBeNull();
   });
 
   it('a row lists the hosts the installed build connects to, as the install dialog does', async () => {

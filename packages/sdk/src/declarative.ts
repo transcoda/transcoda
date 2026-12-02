@@ -39,7 +39,7 @@ import {
   url,
 } from './integration.ts';
 import type { AnyNodeDefinition, NodeMigration } from './node.ts';
-import { definePlugin, type TranscodaPlugin } from './plugin.ts';
+import { definePlugin, markDeclarative, type TranscodaPlugin } from './plugin.ts';
 
 export { DECLARATIVE_FORMAT } from './declarative-schema.ts';
 
@@ -565,14 +565,17 @@ function integrationOf(d: DeclarativePluginDocument): AnyIntegration {
  */
 export function declarativePlugin(doc: unknown): TranscodaPlugin {
   const d = checkDeclarative(doc);
-  return definePlugin({
-    name: d.name,
-    version: d.version,
-    sdk: d.sdk,
-    ...(d.icon !== undefined ? { icon: d.icon } : {}),
-    integration: integrationOf(d),
-    nodes: d.nodes.map((n) => nodeOf(d, n)),
-  });
+  // Its manifest says `declarative: true`; the host still decides by the bytes, never by this.
+  return markDeclarative(
+    definePlugin({
+      name: d.name,
+      version: d.version,
+      sdk: d.sdk,
+      ...(d.icon !== undefined ? { icon: d.icon } : {}),
+      integration: integrationOf(d),
+      nodes: d.nodes.map((n) => nodeOf(d, n)),
+    }),
+  );
 }
 
 /**

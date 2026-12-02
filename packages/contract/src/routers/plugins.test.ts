@@ -189,10 +189,13 @@ describe('plugin schemas', () => {
       releasedAt: '2026-10-17',
       blocked: null,
       network: null,
+      declarative: false,
       notes: [],
       releaseUrl: null,
     };
     const version = PluginCatalogVersionSchema;
+    expect(version.safeParse({ ...v, declarative: true }).success).toBe(true);
+    expect(version.safeParse({ ...v, declarative: undefined }).success).toBe(false);
     expect(
       version.safeParse({ ...v, notes: [{ type: 'breaking', text: 'Set the URL again.' }] })
         .success,
@@ -258,6 +261,7 @@ describe('plugin schemas', () => {
       updatedAt: '2026-10-17T12:00:00.000Z',
       icon: null,
       network: [{ origin: 'https://discord.com' }],
+      declarative: false,
       usedBy: [{ id: 'w1', name: 'TV cleanup', active: true }],
       lastTest: { at: '2026-10-17T12:00:00.000Z', ok: false, kind: 'unreachable' },
       development: false,
