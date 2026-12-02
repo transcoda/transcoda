@@ -13,7 +13,7 @@ The rules for `core:script` (#477). User docs: [script-node.md](../script-node.m
 | The child process: entry and one run | `apps/server/src/script-host/main.ts`, `sandbox.ts`, `protocol.ts` |
 | The server side: start, queue, recycle | `apps/server/src/script-host/script-host.ts` (`ScriptHost`, `deps.scripts`) |
 | Save gate, audit, version marker | `apps/server/src/rpc/script-gate.ts` |
-| Acceptance (hashes) | `apps/server/src/workflows/scripts.ts`, `db/repos/scripts.ts`, migration `0034_script_acceptance.ts` |
+| Acceptance (hashes) | `apps/server/src/workflows/scripts.ts`, `db/repos/scripts.ts`, migration `0035_script_acceptance.ts` |
 | Editor | `apps/web/src/editor/ui/ScriptInspector.tsx`; ports through `nodeDef` (`hooks/use-catalog.ts`) |
 
 ## Two layers of isolation

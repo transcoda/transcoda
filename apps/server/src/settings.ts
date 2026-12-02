@@ -13,6 +13,8 @@ import {
   AUDIT_RETENTION_DAYS_MAX,
   AUDIT_RETENTION_DAYS_MIN,
   DEFAULT_LIMITS,
+  USER_LINK_DAYS_MAX,
+  USER_LINK_DAYS_MIN,
 } from '@transcoda/shared';
 import { type ZodType, z } from 'zod';
 import { ALWAYS_ALLOWED_HOSTS } from './auth/host-check.ts';
@@ -72,6 +74,7 @@ const ROW_SCHEMAS = {
   gpuOrder: z.array(GpuIdSchema).max(16),
   pluginDevMode: z.boolean(),
   auditRetentionDays: z.number().int().min(AUDIT_RETENTION_DAYS_MIN).max(AUDIT_RETENTION_DAYS_MAX),
+  userLinkDays: z.number().int().min(USER_LINK_DAYS_MIN).max(USER_LINK_DAYS_MAX),
 } satisfies Partial<Record<keyof typeof SETTING_KEYS, ZodType>>;
 
 const FINISH_RUN_KEY = 'plugins.limits.finishRunTimeoutMs';
@@ -301,6 +304,7 @@ export function readSettings(deps: SettingsDeps): Settings {
       devDir: fromEnv(deps, 'TRANSCODA_PLUGIN_DEV_DIR', config.pluginDevDir),
     },
     audit: { retentionDays: editable(deps, 'auditRetentionDays') },
+    users: { linkDays: editable(deps, 'userLinkDays') },
     about: { version: deps.version, node: process.versions.node },
   };
 }
@@ -317,6 +321,7 @@ const FIELD_KEYS = {
   gpuOrder: SETTING_KEYS.gpuOrder,
   pluginDevMode: SETTING_KEYS.pluginDevMode,
   auditRetentionDays: SETTING_KEYS.auditRetentionDays,
+  userLinkDays: SETTING_KEYS.userLinkDays,
 } as const satisfies Record<keyof SettingsUpdateInput, SettingKey>;
 
 /**

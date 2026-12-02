@@ -8,15 +8,15 @@ import { migrations } from './index.ts';
 
 const T = '2026-01-01T00:00:00.000Z';
 
-describe('migration 0034', () => {
+describe('migration 0035', () => {
   let dir: string;
   let backupDir: string;
   let db: Database;
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transcoda-0034-'));
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'transcoda-0035-'));
     backupDir = path.join(dir, 'backups');
     db = openDatabase(path.join(dir, 'app.sqlite'));
-    migrate(db, migrations.slice(0, 33), { backupDir });
+    migrate(db, migrations.slice(0, 34), { backupDir });
     db.prepare(
       `INSERT INTO workflows (id, kind, name, current_version, created_at, updated_at)
        VALUES ('w1', 'workflow', 'Shrink', 1, ?, ?)`,
@@ -32,8 +32,8 @@ describe('migration 0034', () => {
   });
 
   it('keeps the versions, with no script changes recorded before', () => {
-    expect(migrate(db, migrations.slice(0, 34), { backupDir }).applied).toEqual([
-      '0034_script_acceptance',
+    expect(migrate(db, migrations.slice(0, 35), { backupDir }).applied).toEqual([
+      '0035_script_acceptance',
     ]);
     expect(db.prepare('SELECT created_by, script_changes FROM workflow_versions').get()).toEqual({
       created_by: 'u1',
@@ -43,7 +43,7 @@ describe('migration 0034', () => {
   });
 
   it('takes one row per SHA-256 hash', () => {
-    migrate(db, migrations.slice(0, 34), { backupDir });
+    migrate(db, migrations.slice(0, 35), { backupDir });
     const accept = db.prepare(
       `INSERT INTO accepted_scripts (sha256, accepted_by, accepted_by_token_id, accepted_at)
        VALUES (?, 'u1', NULL, ?)`,

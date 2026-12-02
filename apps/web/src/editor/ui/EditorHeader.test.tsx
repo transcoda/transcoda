@@ -42,6 +42,17 @@ describe('EditorHeader heading', () => {
     header();
     expect(screen.getByRole('heading', { level: 1, name: 'TV cleanup' })).toBeTruthy();
   });
+
+  it('shows the name as a rename button, or as plain text for a role that cannot rename', () => {
+    header({ readOnly: false });
+    const nav = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(nav).getByRole('button', { name: 'TV cleanup' })).toBeTruthy();
+    cleanup();
+    header({ readOnly: false, onRename: undefined });
+    const plain = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(plain).queryByRole('button', { name: 'TV cleanup' })).toBeNull();
+    expect(within(plain).getByText('TV cleanup')).toBeTruthy();
+  });
 });
 
 const items = () =>

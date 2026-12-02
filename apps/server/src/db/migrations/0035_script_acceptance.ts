@@ -8,8 +8,8 @@ import type { Migration } from '../migrate.ts';
  * changed (null when none and for every row before this). Purely additive.
  */
 export const scriptAcceptance: Migration = {
-  version: 34,
-  name: '0034_script_acceptance',
+  version: 35,
+  name: '0035_script_acceptance',
   up(db) {
     db.exec(`
 CREATE TABLE accepted_scripts (
