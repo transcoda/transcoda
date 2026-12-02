@@ -80,6 +80,9 @@ plugins/         settings, crypto, installer, errors
   network/       fetch proxy, address policy, catalog-token hosts
   discovery/     discovery.ts (entry, Auto-discover), run, targets, probe, jellyfin-udp; testing.ts
   testing/       build, sign, spawn, global setup, fake child; fixtures/ (the fixture plugins)
+script-host/     the Script node sandbox: main.ts (the child process entry, bundled on its own),
+                 sandbox.ts (one QuickJS run), protocol.ts, script-host.ts (ScriptHost, the
+                 server side: start, queue, recycle)
 engine/
   model/         what to do to a file: model.ts (entry, re-exports what code outside uses),
                  changes.ts, render.ts, targets.ts, retarget.ts, fallback.ts, streams.ts (the

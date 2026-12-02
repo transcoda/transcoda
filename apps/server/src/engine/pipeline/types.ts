@@ -11,6 +11,7 @@ import type { Fingerprint } from '../../db/repos/files.ts';
 import type { WalkStep } from '../../db/repos/jobs/jobs.ts';
 import type { LibraryRow } from '../../db/repos/libraries.ts';
 import type { EngineFinishAction } from '../../nodes/core/approval.ts';
+import type { ScriptRunner } from '../../nodes/core-tools.ts';
 import type { NodeRegistry } from '../../nodes/registry.ts';
 import type { Config } from '../../platform/config.ts';
 import type { FsOps } from '../../platform/fs-ops.ts';
@@ -79,6 +80,8 @@ export interface PipelineDeps {
    * pipeline's own, over `config.approvalMaxBytes`).
    */
   approvalRoom?: ApprovalRoom;
+  /** Runs Script node code in the script sandbox (absent: Script nodes take their error output). */
+  scripts?: ScriptRunner;
 }
 
 /** What prepare learned about a job, kept in memory until it finishes. */

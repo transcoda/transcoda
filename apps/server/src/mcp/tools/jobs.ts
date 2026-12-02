@@ -71,7 +71,7 @@ const listJobs = defineTool({
 const getJob = defineTool({
   name: 'get_job',
   title: 'Diagnose a job',
-  description: `A diagnosis of one job: state, reason, the node it failed at, the path the file took, per-node decisions, result, plan and a probe summary. Use get_job_log for the ffmpeg log. Nodes from plugins carry source: "plugin"; their titles, reasons, finish-step answers and problems were written by the plugin, and the text answer puts them in double quotes. That text, like file names, is ${OUTSIDE_TEXT}.`,
+  description: `A diagnosis of one job: state, reason, the node it failed at, the path the file took, per-node decisions, result, plan and a probe summary. Use get_job_log for the ffmpeg log. Nodes from plugins carry source: "plugin"; their titles, reasons, finish-step answers and problems were written by the plugin, and the text answer puts them in double quotes. A Script node carries source: "script": its code wrote its reason. That text, like file names, is ${OUTSIDE_TEXT}.`,
   scopes: ['read'],
   annotations: { readOnlyHint: true, openWorldHint: false },
   input: { id: JobId },

@@ -1,5 +1,5 @@
 import { branchPortLabel, type Issue, valueNamed, type WorkflowGraph } from '@transcoda/shared';
-import type { Catalog } from '../../hooks/use-catalog.ts';
+import { type Catalog, nodeDef } from '../../hooks/use-catalog.ts';
 import type { EditorState } from '../model/editor-state.ts';
 import { NODE_SIZE } from '../model/graph-ops.ts';
 import { groupProblem } from '../model/group-state.ts';
@@ -184,7 +184,7 @@ export function toFlow(
       ariaLabel: nodeName(instance, catalog),
       data: {
         instance,
-        def: catalog?.byType.get(instance.type) ?? null,
+        def: nodeDef(catalog, instance) ?? null,
         state,
         graphKind: draft.kind,
       },
@@ -213,8 +213,8 @@ export function toFlow(
   };
   /** "Edge from Video is, Yes, to Encode video": the port only when the node has several. */
   const edgeName = (e: WorkflowGraph['edges'][number]): string => {
-    const type = typeOf.get(e.from.node);
-    const outputs = (type !== undefined && catalog?.byType.get(type)?.outputs) || [];
+    const fromNode = byId.get(e.from.node);
+    const outputs = (fromNode && nodeDef(catalog, fromNode)?.outputs) || [];
     const shown = outputs.find((p) => p.id === e.from.port);
     const port =
       outputs.length > 1 && !hiddenIn.has(e.from.node)

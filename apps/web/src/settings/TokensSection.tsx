@@ -20,6 +20,7 @@ const SCOPE_HINTS: Record<TokenScope, string> = {
   'jobs:manage': 'cancel, retry',
   'jobs:approve': 'approve, reject results',
   'workflows:write': 'can change what runs on files',
+  'workflows:scripts': 'write and change Script node code',
   'libraries:write': 'add, change and remove libraries',
   'audit:read': 'who changed what, from where',
   metrics: 'counts for Prometheus, Home Assistant',
@@ -219,6 +220,16 @@ export function TokensSection() {
               ))}
             </div>
           </fieldset>
+          {scopes.includes('workflows:scripts') && (
+            // Script code runs on every file the workflow sees (docs/script-node.md).
+            <div className="alert alert-warning" role="status">
+              <Icon name="alert" round />
+              <span>
+                This token can write code that runs on your files: anyone who has it can change
+                Script nodes. Give it only to a tool you trust.
+              </span>
+            </div>
+          )}
           <div className="form-actions">
             <button
               type="submit"

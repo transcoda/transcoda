@@ -15,7 +15,7 @@ import {
   type TraceTrack,
   type WorkflowGraph,
 } from '@transcoda/shared';
-import type { Catalog } from '../../hooks/use-catalog.ts';
+import { type Catalog, nodeDef } from '../../hooks/use-catalog.ts';
 import { type CurrentNode, findingText, nodeTitle, pathKey, runTitle } from './trace-overlay.ts';
 
 type Children = ReadonlyMap<string, WorkflowGraph | null | undefined>;
@@ -146,7 +146,7 @@ function outputLabel(
 ): string | null {
   if (port === null) return null;
   const node = graphAt(ref.workflowPath, graph, children)?.nodes.find((n) => n.id === ref.nodeId);
-  const def = node ? catalog?.byType.get(node.type) : undefined;
+  const def = node ? nodeDef(catalog, node) : undefined;
   return def?.outputs.find((p) => p.id === port)?.label ?? port;
 }
 

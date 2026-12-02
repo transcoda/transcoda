@@ -52,6 +52,7 @@ export {
   RENDER_DONE_PORT,
   RENDER_TYPE,
 } from './workflows/render.ts';
+export * from './workflows/script.ts';
 export { shortId } from './workflows/short-id.ts';
 export { type UpgradeNodeType, upgradeGraphJson } from './workflows/upgrade-v2.ts';
 export { linkedNodes, syncLinkedSettings, valueNamed } from './workflows/values.ts';

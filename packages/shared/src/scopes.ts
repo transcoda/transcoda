@@ -10,6 +10,8 @@ export const TOKEN_SCOPES = [
   'jobs:manage',
   'jobs:approve',
   'workflows:write',
+  // Adds or changes Script node code; never implied by `workflows:write` (docs/script-node.md).
+  'workflows:scripts',
   'libraries:write',
   'audit:read',
   'metrics',

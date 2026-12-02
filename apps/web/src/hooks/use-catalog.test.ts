@@ -15,7 +15,7 @@ vi.mock('../api/client.ts', () => ({
   },
 }));
 
-import { buildCatalog, resetCatalogCache, useCatalog } from './use-catalog.ts';
+import { buildCatalog, nodeDef, resetCatalogCache, useCatalog } from './use-catalog.ts';
 
 beforeEach(() => {
   resetCatalogCache();
@@ -36,6 +36,25 @@ describe('buildCatalog', () => {
     expect(c.portType('core:video-is', 'pass')).toBe('file');
     expect(c.portType('core:video-is', 'nope')).toBeNull();
     expect(c.portType('core:does-not-exist', 'in')).toBeNull();
+  });
+});
+
+describe('nodeDef', () => {
+  it('gives a Script node the outputs its code declares, then Error; other nodes as listed', () => {
+    const catalog = buildCatalog(nodesFixture);
+    const settings = { script: '// @output big Big\n// @output small', params: {} };
+    const def = nodeDef(catalog, { type: 'core:script', settings });
+    expect(def?.outputs.map((p) => [p.id, p.label])).toEqual([
+      ['big', 'Big'],
+      ['small', 'small'],
+      ['error', 'Error'],
+    ]);
+    // The same settings object gives the same entry (React Flow's node data stays stable).
+    expect(nodeDef(catalog, { type: 'core:script', settings })).toBe(def);
+    expect(nodeDef(catalog, { type: 'core:remux', settings: {} })).toBe(
+      catalog.byType.get('core:remux'),
+    );
+    expect(nodeDef(catalog, { type: 'test:nope', settings: {} })).toBeUndefined();
   });
 });
 

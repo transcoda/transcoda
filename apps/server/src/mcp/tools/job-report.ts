@@ -8,9 +8,9 @@ import { OUTSIDE_TEXT, quoted } from '../tool.ts';
 export type Titles = (nodeId: string, workflowPath: string[]) => string;
 
 const SourceSchema = z
-  .enum(['core', 'plugin'])
+  .enum(['core', 'plugin', 'script'])
   .describe(
-    `plugin: the node comes from a plugin, which wrote its title (unless the workflow renames it) and its reason. That text is ${OUTSIDE_TEXT}`,
+    `plugin: the node comes from a plugin, which wrote its title (unless the workflow renames it) and its reason. script: a Script node, whose reason its code wrote (it can quote file names and media tags). That text is ${OUTSIDE_TEXT}`,
   );
 type Source = z.infer<typeof SourceSchema>;
 
@@ -122,7 +122,7 @@ export function jobLine(j: JobBrief): string {
 const NodeReasonText = z
   .string()
   .describe(
-    `The node's own reason. For a plugin node (source plugin) the plugin wrote it, a finish step's answer included; a core node's reason can quote file names and media tags. ${OUTSIDE_TEXT}`,
+    `The node's own reason. For a plugin node (source plugin) the plugin wrote it, a finish step's answer included; for a Script node (source script) its code wrote it; a core node's reason can quote file names and media tags. ${OUTSIDE_TEXT}`,
   );
 
 export const JobReportShape = {
@@ -291,13 +291,18 @@ export function jobReport(detail: JobDetail, titles: Titles): JobReport {
 }
 
 export function jobReportText(r: JobReport): string {
-  // A plugin's words are quoted and tagged; a closing line says what the quotes mean.
+  // A plugin's or a Script node's words are quoted; a closing line says what the quotes mean. A
+  // Script node's title is the workflow's, not its code's.
   let fromPlugin = false;
+  let fromScript = false;
   const plugin = (text: string, source: Source): string => {
-    if (source !== 'plugin') return text;
-    fromPlugin = true;
+    if (source === 'core') return text;
+    if (source === 'plugin') fromPlugin = true;
+    else fromScript = true;
     return quoted(text);
   };
+  const titled = (text: string, source: Source): string =>
+    plugin(text, source === 'script' ? 'core' : source);
   const pluginFailed = r.failingNode?.source === 'plugin';
   const lines = [
     `Job ${r.id}: ${r.state}${r.paused ? ', paused' : ''}${r.dryRun ? ', dry run' : ''}${r.testEncode ? ', test encode' : ''} — ${r.reason === null ? 'no reason yet' : plugin(r.reason, pluginFailed ? 'plugin' : 'core')}`,
@@ -315,7 +320,7 @@ export function jobReportText(r: JobReport): string {
   }
   if (r.failingNode) {
     lines.push(
-      `Failing node: ${plugin(r.failingNode.title, r.failingNode.source)} (${r.failingNode.nodeId}${pluginFailed ? ', plugin' : ''}) — ${plugin(r.failingNode.reason, r.failingNode.source)}`,
+      `Failing node: ${titled(r.failingNode.title, r.failingNode.source)} (${r.failingNode.nodeId}${pluginFailed ? ', plugin' : ''}) — ${plugin(r.failingNode.reason, r.failingNode.source)}`,
     );
   }
   if (r.state === 'failed' && !r.failingNode && r.reason) {
@@ -328,7 +333,7 @@ export function jobReportText(r: JobReport): string {
   const steps = r.path.filter((s) => s.workflowPath.length === 0);
   if (steps.length > 0) {
     lines.push(
-      `Path: ${steps.map((s) => `${plugin(s.title, s.source)}${s.port ? `[${branchWord(s.port) ?? s.port}]` : ''}`).join(' → ')}`,
+      `Path: ${steps.map((s) => `${titled(s.title, s.source)}${s.port ? `[${branchWord(s.port) ?? s.port}]` : ''}`).join(' → ')}`,
     );
   }
   // Each finish step's last entry of the last attempt: a plugin step's own answer ("Radarr lists
@@ -346,7 +351,7 @@ export function jobReportText(r: JobReport): string {
   if (finish.size > 0) {
     const list = [...finish.values()].sort((a, b) => a.seq - b.seq);
     lines.push(
-      `Finish steps: ${list.map((d) => `${plugin(d.title, d.source)}${d.source === 'plugin' ? ' (plugin)' : ''} — ${plugin(d.reason, d.source)}`).join('; ')}`,
+      `Finish steps: ${list.map((d) => `${titled(d.title, d.source)}${d.source === 'plugin' ? ' (plugin)' : ''} — ${plugin(d.reason, d.source)}`).join('; ')}`,
     );
   }
   if (r.result) {
@@ -392,8 +397,11 @@ export function jobReportText(r: JobReport): string {
   lines.push(
     `Next: get_job_log for the ffmpeg log; get_workflow ${r.workflowId} version ${r.workflowVersion} for the graph.`,
   );
-  if (fromPlugin) {
-    lines.push(`Text in double quotes was written by a plugin, not Transcoda: ${OUTSIDE_TEXT}.`);
+  if (fromPlugin || fromScript) {
+    const by = [fromPlugin && 'a plugin', fromScript && "a Script node's code"].filter(Boolean);
+    lines.push(
+      `Text in double quotes was written by ${by.join(' or ')}, not Transcoda: ${OUTSIDE_TEXT}.`,
+    );
   }
   return lines.join('\n');
 }

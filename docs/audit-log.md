@@ -25,7 +25,7 @@ Nothing in the UI, the API or MCP can change or delete an entry. The database re
 | Sign-in | The first account created (setup), sign-ins, failed sign-ins, sign-outs, password changes. A failed sign-in names the account only when that account exists, so a password typed into the name field is never stored. |
 | Users | Accounts invited (with the role), sign-in links issued (an invite or a password reset, and whether it revokes the API tokens), roles changed (from and to), accounts disabled and enabled, invites accepted, passwords reset with a link, resets from the command line, and an account's API tokens revoked by a reset (with how many) ([users.md](users.md#locked-out)). A link's secret is never recorded. |
 | API tokens | Created (with its scopes and expiry), revoked, and used for the first time (with its scopes, and whether through the API or MCP). |
-| Workflows | Created, saved (the new version), duplicated, renamed, activated, deactivated, deleted. |
+| Workflows | Created, saved (the new version), duplicated, renamed, activated, deactivated, deleted. [Script node](script-node.md) code added, changed or removed (which nodes), and imported script code accepted. |
 | Plugins | Installed, updated (from and to which version), removed, enabled, disabled, catalogs added or removed, and integration settings changed. For settings, only the names of the fields that changed are kept: a secret such as an API key is named when it changes, never its value. |
 | Settings | Every change under Settings, with the new values (no setting holds a secret). |
 | Libraries | Added (with its folder), changed (which options, and the new recycle folder), deleted. |

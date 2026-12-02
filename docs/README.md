@@ -7,6 +7,7 @@ Installing Transcoda and the main settings are in the [README](../README.md#inst
 - [Environment variables](env.md), reverse proxies included
 - [Encode video: scale down, deinterlace, crop and aim at a VMAF score](encode-video.md)
 - [Likely savings: what a workflow would save on a library](likely-savings.md)
+- [Script node: small decisions in JavaScript](script-node.md)
 - [Plugins: install and set up](plugins.md)
 - [MCP server for AI assistants](mcp.md)
 - [Users, roles and API tokens](users.md)

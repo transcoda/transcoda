@@ -63,6 +63,7 @@ beforeEach(() => {
         createdBy: 'u1',
         by: { userId: 'u1', username: null, token: null },
         createdAt: minutesAgo(90),
+        scriptChanges: { added: [], changed: ['s'], removed: [] },
       },
       {
         version: 6,
@@ -90,7 +91,7 @@ describe('VersionsPanel', () => {
     const links = await within(panel).findAllByRole('link');
     expect(links.map((l) => l.textContent)).toEqual([
       'v8 · Layout only · saved by you 2 min ago',
-      'v7 · saved by you 1 h ago · active',
+      'v7 · saved by you 1 h ago · script changed · active',
       'v6 · Updated Bump 1→2 · automatic update 3 h ago',
       'v5 · saved by another user 5 h ago',
     ]);
@@ -106,7 +107,7 @@ describe('VersionsPanel', () => {
     expect(mocks.versions).toHaveBeenCalledWith({ id: 'wf1' });
     expect(links.map((l) => l.textContent)).toEqual([
       'v8 · Layout only · saved by you 2 min ago',
-      'v7 · saved by you 1 h ago',
+      'v7 · saved by you 1 h ago · script changed',
       'v6 · Updated Bump 1→2 · automatic update 3 h ago',
       'v5 · saved by another user 5 h ago',
     ]);

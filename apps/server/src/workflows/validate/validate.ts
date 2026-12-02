@@ -21,6 +21,7 @@ import { adjacency, checkKindRules, findCycle } from './graph.ts';
 import { defOf, error, title, warning } from './issues.ts';
 import { checkEdges, checkNodes } from './nodes.ts';
 import { checkPaths } from './paths.ts';
+import { checkScripts } from './scripts.ts';
 import { checkSubworkflowRefs, createValidationCache } from './subworkflows.ts';
 import type { NodeState, ValidationContext } from './types.ts';
 
@@ -228,6 +229,7 @@ export function validateWorkflow(sent: WorkflowGraph, ctx: ValidationContext): I
   checkKindRules(graph, states, edges, next, issues);
   checkPaths(graph, states, edges, issues);
   checkSettingValues(graph, states, ctx, issues);
+  checkScripts(graph, states, issues);
   checkSubworkflowRefs(graph, states, ctx, cache, issues, validateWorkflow);
   for (const n of graph.nodes) {
     const def = defOf(states.get(n.id));
@@ -244,6 +246,7 @@ export function validateWorkflow(sent: WorkflowGraph, ctx: ValidationContext): I
     }
     const availability = nodeAvailability(entry, ctx.capabilities, {
       outputRoots: ctx.outputRoots,
+      scripts: ctx.scripts,
     });
     if (!availability.available) {
       issues.push(

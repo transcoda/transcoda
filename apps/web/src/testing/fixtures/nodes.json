@@ -400,6 +400,66 @@
       }
     },
     {
+      "type": "core:script",
+      "version": 1,
+      "kind": "condition",
+      "title": "Script",
+      "description": "A short JavaScript function that decides which output the file takes, from read-only facts about it.",
+      "icon": "code",
+      "inputs": [
+        {
+          "id": "file",
+          "label": "File",
+          "type": "file"
+        }
+      ],
+      "outputs": [
+        {
+          "id": "error",
+          "label": "Error",
+          "type": "file"
+        }
+      ],
+      "settingsSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "script": {
+            "default": "",
+            "description": "Script",
+            "x-transcoda": "script",
+            "type": "string",
+            "maxLength": 20000
+          },
+          "params": {
+            "default": {},
+            "description": "Parameters",
+            "x-transcoda": "script-params",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        }
+      },
+      "onNodeSettings": [],
+      "finishPhase": null,
+      "source": {
+        "kind": "core"
+      },
+      "availability": {
+        "available": true
+      }
+    },
+    {
       "type": "core:subworkflow-start",
       "version": 1,
       "kind": "subworkflow-io",

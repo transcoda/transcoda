@@ -47,10 +47,14 @@ const withIssues = (head: string, issues: z.infer<typeof IssueSchema>[]): string
 export const WEBHOOK_HINT =
   "A webhook URL shown as 'an invalid URL' or 'scheme://host/…' is hidden or empty: to set one, send a full real URL, never the placeholder.";
 
+/** Script node code: the save gate (docs/script-node.md) applies to tools as to the API. */
+const SCRIPT_HINT =
+  'Adding or changing Script node code also needs the workflows:scripts scope; code a created workflow brings waits for an admin to accept it before activation.';
+
 const createWorkflow = defineTool({
   name: 'create_workflow',
   title: 'Create a workflow',
-  description: `Create a workflow or sub-workflow as version 1 (an empty graph unless one is given). It is not active: real runs stay off until a person activates a version in the UI. ${WEBHOOK_HINT}`,
+  description: `Create a workflow or sub-workflow as version 1 (an empty graph unless one is given). It is not active: real runs stay off until a person activates a version in the UI. ${WEBHOOK_HINT} ${SCRIPT_HINT}`,
   scopes: ['workflows:write'],
   annotations: { openWorldHint: false },
   input: {
@@ -84,7 +88,7 @@ const createWorkflow = defineTool({
 const saveWorkflow = defineTool({
   name: 'save_workflow',
   title: 'Save a workflow version',
-  description: `Save a graph as a new version. It never changes which version runs for real: the active version keeps running and a person activates the new one in the UI. baseVersion must be the current version (VERSION_CONFLICT otherwise). ${WEBHOOK_HINT}`,
+  description: `Save a graph as a new version. It never changes which version runs for real: the active version keeps running and a person activates the new one in the UI. baseVersion must be the current version (VERSION_CONFLICT otherwise). ${WEBHOOK_HINT} ${SCRIPT_HINT}`,
   scopes: ['workflows:write'],
   annotations: { openWorldHint: false },
   input: {

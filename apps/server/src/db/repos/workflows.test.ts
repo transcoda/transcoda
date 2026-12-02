@@ -113,6 +113,7 @@ describe('workflow repository', () => {
         createdBy: 'system:upgrade',
         createdByTokenId: null,
         createdAt: later.toISOString(),
+        scriptChanges: null,
       },
       {
         workflowId: 'w1',
@@ -121,6 +122,7 @@ describe('workflow repository', () => {
         createdBy: 'u1',
         createdByTokenId: null,
         createdAt: now.toISOString(),
+        scriptChanges: null,
       },
     ]);
   });

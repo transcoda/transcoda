@@ -14,6 +14,7 @@ import {
   readSavingsFiles,
 } from '../../db/repos/library-savings.ts';
 import { findWorkflow } from '../../db/repos/workflows.ts';
+import type { ScriptRunner } from '../../nodes/core-tools.ts';
 import type { NodeRegistry } from '../../nodes/registry.ts';
 import type { Logger } from '../../platform/logger.ts';
 import type { WorkflowService } from '../../workflows/service.ts';
@@ -40,6 +41,8 @@ export interface SavingsDeps {
   batchSize?: number;
   /** How long the walk runs before it lets the server do other work (default 20 ms). */
   sliceMs?: number;
+  /** Runs Script node code for the estimate (absent: Script nodes take their error output). */
+  scripts?: ScriptRunner;
 }
 
 /** What one estimate walks: a workflow version, ready to run, on a library. */
@@ -94,6 +97,7 @@ export async function estimateSavings(
     graph: input.graph,
     workflowId: input.workflowId,
     version: input.version,
+    ...(deps.scripts ? { scripts: deps.scripts } : {}),
     deps: {
       registry: estimateRegistry(deps.registry),
       resolveChild: (id, version, overrides) =>

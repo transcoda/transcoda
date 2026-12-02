@@ -26,10 +26,11 @@ A role is a set of permissions. The first ones are also the scopes an API token 
 | `jobs:manage` | Pausing, resuming, canceling and retrying jobs and the queue; deleting a kept test output | Operator, Editor, Admin |
 | `jobs:approve` | Approving or rejecting a result that waits at an Approval step | Operator, Editor, Admin |
 | `workflows:write` | Creating, saving, renaming, duplicating and deleting workflows | Editor, Admin |
+| `workflows:scripts` | Adding or changing [Script node](script-node.md) code; a token with it gets a warning when it is made | Admin |
 | `libraries:write` | Adding, changing and removing libraries, and browsing server folders for them | Admin |
 | `audit:read` | Reading the [audit log](audit-log.md) | Admin |
 
-These are for a signed-in person only, never for an API token: `workflows:activate` (activate and deactivate), `settings:write`, `plugins:manage`, `backups:manage` (back up now, download a backup), `recycle:manage` (restore, delete for good, empty) and `users:manage` (the Users page). All are Admin only.
+These are for a signed-in person only, never for an API token: `workflows:activate` (activate and deactivate; accepting an imported workflow's script code also needs `workflows:scripts`), `settings:write`, `plugins:manage`, `backups:manage` (back up now, download a backup), `recycle:manage` (restore, delete for good, empty) and `users:manage` (the Users page). All are Admin only.
 
 ## Adding people
 

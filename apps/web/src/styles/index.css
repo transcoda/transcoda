@@ -51,6 +51,7 @@
 @import "./editor-banners.css";
 @import "./editor-legend.css";
 @import "./editor-inspector.css";
+@import "./editor-script.css";
 @import "./editor-subworkflows.css";
 @import "./jobs.css";
 @import "./jobs-overview.css";

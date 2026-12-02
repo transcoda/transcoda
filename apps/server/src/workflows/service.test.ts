@@ -64,6 +64,7 @@ describe('WorkflowService', () => {
         createdBy: USER,
         by: { userId: USER, username: null, token: null },
         createdAt: NOW.toISOString(),
+        scriptChanges: null,
       },
     ]);
     expect(svc.versions('nope')).toBeNull();

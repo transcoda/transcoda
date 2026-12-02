@@ -6,8 +6,10 @@ import {
   linkedNodes,
   type NodeInstance,
   RUN_SUBWORKFLOW_TYPE,
+  SCRIPT_TYPE,
 } from '@transcoda/shared';
 import { useEffect, useId, useMemo, useState } from 'react';
+import { useCan } from '../../auth/use-auth.ts';
 import { KIND_WORD, KindEyebrow } from '../../components/Chips.tsx';
 import { Disclosure } from '../../components/Disclosure.tsx';
 import { Icon } from '../../components/Icon.tsx';
@@ -50,6 +52,7 @@ import { GroupInspector } from './GroupInspector.tsx';
 import { messageUnder } from './IssuesPanel.tsx';
 import { NodeForm } from './NodeForm.tsx';
 import { RunSubworkflowInspector } from './RunSubworkflowInspector.tsx';
+import { ScriptInspector } from './ScriptInspector.tsx';
 import { ValuesInspector } from './ValuesInspector.tsx';
 
 /** The page's guarded apply: refusals become toasts, read-only drafts never change. */
@@ -270,6 +273,9 @@ function NodeInspector({
   // Already processed picks a workflow by name: its own inspector, like the Run node's.
   const processedInline =
     def !== null && node.type === ALREADY_PROCESSED_TYPE && isSettingsObject(node.settings);
+  // Script: the code, its header's outputs and parameters (docs/script-node.md).
+  const scriptInline = def !== null && node.type === SCRIPT_TYPE;
+  const can = useCan();
   const fields = useMemo(
     () => (def && !runInline ? fieldsFor(def.settingsSchema) : null),
     [def, runInline],
@@ -351,6 +357,15 @@ function NodeInspector({
             // A sub-workflow never runs itself.
             subworkflows={(subworkflows ?? []).filter((w) => w.id !== state.workflow.id)}
             readOnly={readOnly}
+            dispatch={dispatch}
+            focusField={focusField}
+          />
+        ) : scriptInline ? (
+          <ScriptInspector
+            instance={node}
+            state={nodeState}
+            readOnly={readOnly}
+            mayWrite={can('workflows:scripts')}
             dispatch={dispatch}
             focusField={focusField}
           />

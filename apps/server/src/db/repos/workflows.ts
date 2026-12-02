@@ -1,3 +1,4 @@
+import type { WorkflowScriptChanges } from '@transcoda/contract';
 import {
   LIBRARY_INPUT_TYPE,
   libraryInputOf,
@@ -7,6 +8,7 @@ import {
   type WorkflowKind,
 } from '@transcoda/shared';
 import type { Database } from '../open.ts';
+import { parseScriptChanges } from './scripts.ts';
 
 export interface WorkflowRow {
   id: string;
@@ -39,9 +41,13 @@ export interface WorkflowVersionRow {
   createdAt: string;
 }
 
-/** A version without its graph; `createdByTokenId`: saved through that API token, else null. */
+/**
+ * A version without its graph; `createdByTokenId`: saved through that API token, else null;
+ * `scriptChanges`: the Script node code it changed (repos/scripts.ts), else null.
+ */
 export type VersionInfo = Omit<WorkflowVersionRow, 'graph' | 'formatVersion'> & {
   createdByTokenId: string | null;
+  scriptChanges: WorkflowScriptChanges | null;
 };
 
 /**
@@ -337,11 +343,12 @@ export function listCurrentVersions(
 export function listVersions(db: Database, id: string): VersionInfo[] {
   const rows = db
     .prepare(
-      `SELECT workflow_id, version, note, created_by, created_by_token_id, created_at
+      `SELECT workflow_id, version, note, created_by, created_by_token_id, created_at, script_changes
        FROM workflow_versions WHERE workflow_id = ? ORDER BY version DESC`,
     )
     .all(id) as (Omit<DbVersion, 'graph' | 'format_version'> & {
     created_by_token_id: string | null;
+    script_changes: string | null;
   })[];
   return rows.map((r) => ({
     workflowId: r.workflow_id,
@@ -350,6 +357,7 @@ export function listVersions(db: Database, id: string): VersionInfo[] {
     createdBy: r.created_by,
     createdByTokenId: r.created_by_token_id,
     createdAt: r.created_at,
+    scriptChanges: parseScriptChanges(r.script_changes),
   }));
 }
 

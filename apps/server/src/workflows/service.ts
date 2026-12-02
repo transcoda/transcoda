@@ -49,7 +49,7 @@ import {
   VersionConflictError,
   type WorkflowRow,
 } from '../db/repos/workflows.ts';
-import { nodeAvailability } from '../nodes/availability.ts';
+import { type AvailabilityEnv, nodeAvailability } from '../nodes/availability.ts';
 import type { NodeRegistry } from '../nodes/registry.ts';
 import type { Config } from '../platform/config.ts';
 import type { Logger } from '../platform/logger.ts';
@@ -81,7 +81,7 @@ export interface WorkflowServiceDeps {
   now: () => Date;
   log: Logger;
   /** Server settings validation depends on; defaults to no output roots. */
-  config?: Pick<Config, 'outputRoots'>;
+  config?: Pick<Config, 'outputRoots'> & Partial<Pick<Config, 'scripts'>>;
 }
 
 export class CorruptGraphError extends Error {
@@ -198,7 +198,7 @@ export class WorkflowService {
     }
     // Availability is recomputed per call: capabilities are a function and a plugin may stop.
     const caps = this.deps.capabilities();
-    const env = { outputRoots: this.outputRoots() };
+    const env = this.availabilityEnv();
     return this.metadata.nodes.flatMap((info) => {
       // undefined only if a plugin was removed after the cache was built (generation moved on); skip it.
       const entry = registry.get(info.type);
@@ -664,15 +664,10 @@ export class WorkflowService {
   versions(id: string): WorkflowVersionInfo[] | null {
     if (!findWorkflow(this.deps.db, id)) return null;
     const { db } = this.deps;
-    return listVersions(db, id).map(
-      ({ version, note, createdBy, createdByTokenId, createdAt }) => ({
-        version,
-        note,
-        createdBy,
-        by: actorFor(db, createdBy, createdByTokenId),
-        createdAt,
-      }),
-    );
+    return listVersions(db, id).map(({ workflowId: _, createdByTokenId, ...v }) => ({
+      ...v,
+      by: actorFor(db, v.createdBy, createdByTokenId),
+    }));
   }
 
   /**
@@ -940,15 +935,15 @@ export class WorkflowService {
     return row !== null && row.deletedAt === null;
   }
 
-  private outputRoots(): string[] {
-    return this.deps.config?.outputRoots ?? [];
+  private availabilityEnv(): AvailabilityEnv {
+    return { outputRoots: this.deps.config?.outputRoots ?? [], scripts: this.deps.config?.scripts };
   }
 
   private validationContext(selfId?: string, cache?: ValidationCache): ValidationContext {
     return {
       registry: this.deps.registry,
       capabilities: this.deps.capabilities(),
-      outputRoots: this.outputRoots(),
+      ...this.availabilityEnv(),
       resolveSubworkflow: (id, version) => this.resolveSubworkflow(id, version),
       libraryExists: (id) => this.liveLibrary(id),
       ...(selfId === undefined ? {} : { self: { id: selfId } }),

@@ -25,7 +25,9 @@ export const AUDIT_ACTIONS = [
   'user.password_reset',
   'user.reset_via_cli',
   'user.tokens_revoked',
-  // Workflows. Script text changes (Script nodes) will be `workflow.script_changed`, here.
+  // Workflows. A save that adds, changes or removes Script node code also records
+  // `workflow.script_changed`; an admin accepting an imported workflow's scripts records
+  // `workflow.scripts_accepted`.
   'workflow.created',
   'workflow.saved',
   'workflow.duplicated',
@@ -33,6 +35,8 @@ export const AUDIT_ACTIONS = [
   'workflow.activated',
   'workflow.deactivated',
   'workflow.deleted',
+  'workflow.script_changed',
+  'workflow.scripts_accepted',
   // Plugins and their catalogs.
   'plugin.installed',
   'plugin.updated',

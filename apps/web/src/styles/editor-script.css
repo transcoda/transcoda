@@ -1,0 +1,48 @@
+/* ---------- Script node inspector (editor/ui/ScriptInspector; docs/script-node.md) ---------- */
+
+.tc-field .tc-input.script-code {
+  height: auto;
+  min-height: 240px;
+  padding: var(--sp-2) var(--sp-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  line-height: 1.5;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+  resize: vertical;
+  tab-size: 2;
+  /* Code reads as typed: no ">=" drawn as one glyph. */
+  font-variant-ligatures: none;
+}
+
+.script-outputs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+}
+
+.script-outputs code,
+.script-facts code,
+.script-inspector .tc-field-notset code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  color: var(--muted);
+}
+
+.script-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+}
+
+.script-facts dd {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}

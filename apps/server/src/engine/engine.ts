@@ -51,6 +51,7 @@ import { findActiveRestore } from '../db/repos/restores.ts';
 import { getSettingOr, SETTING_DEFAULTS, SETTING_KEYS } from '../db/repos/settings.ts';
 import { usernameOf } from '../db/repos/users.ts';
 import { findVersion } from '../db/repos/workflows.ts';
+import type { ScriptRunner } from '../nodes/core-tools.ts';
 import type { NodeRegistry } from '../nodes/registry.ts';
 import type { Config } from '../platform/config.ts';
 import type { FsOps } from '../platform/fs-ops.ts';
@@ -115,6 +116,8 @@ export interface EngineDeps {
   restartGate?: PluginRestartGate;
   /** The zone libraries' run hours are read in (default the server's). */
   timeZone?: string;
+  /** Runs Script node code (script-host/script-host.ts; absent: Script nodes take their error output). */
+  scripts?: ScriptRunner;
 }
 
 export type { Answerer };
@@ -211,6 +214,7 @@ export class EngineService {
       spaceWaits: this.spaceWaits,
       ...(deps.hooks ? { hooks: deps.hooks } : {}),
       ...(deps.restartGate ? { restartGate: deps.restartGate } : {}),
+      ...(deps.scripts ? { scripts: deps.scripts } : {}),
       testOutputs: this.testOutputs,
       approvals: this.approvals,
       approvalRoom: this.approvalRoom,

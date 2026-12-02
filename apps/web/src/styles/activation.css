@@ -133,3 +133,38 @@
   gap: var(--sp-2);
   color: var(--danger-text);
 }
+
+/* Imported Script node code an admin accepts before activating (docs/script-node.md). */
+.activate-scripts {
+  margin: var(--sp-3) 0;
+}
+
+.activate-scripts h3 {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-small);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.activate-scripts figure {
+  margin: var(--sp-3) 0 0;
+}
+
+.activate-scripts figcaption {
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+.activate-script-code {
+  max-height: 240px;
+  margin: var(--sp-2) 0 0;
+  padding: var(--sp-2) var(--sp-3);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  font-variant-ligatures: none;
+  line-height: 1.5;
+  white-space: pre;
+}

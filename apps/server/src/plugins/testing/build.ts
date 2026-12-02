@@ -45,6 +45,11 @@ export function hostPath(): string {
   return built(join(BUILD_DIR, 'plugin-host.js'));
 }
 
+/** The Script node sandbox host (script-host/main.ts). */
+export function scriptHostPath(): string {
+  return built(join(BUILD_DIR, 'script-host.js'));
+}
+
 export function fixturePluginPath(name: FixtureName): string {
   return built(join(BUILD_DIR, 'fixtures', `${name}-${FIXTURE_VERSION}.js`));
 }

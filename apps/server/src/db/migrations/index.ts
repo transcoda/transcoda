@@ -33,6 +33,7 @@ import { auditLog } from './0031_audit_log.ts';
 import { userRoles } from './0032_user_roles.ts';
 import { actorTokens } from './0033_actor_tokens.ts';
 import { userLinks } from './0034_user_links.ts';
+import { scriptAcceptance } from './0035_script_acceptance.ts';
 
 export const migrations: Migration[] = [
   initial,
@@ -69,4 +70,5 @@ export const migrations: Migration[] = [
   userRoles,
   actorTokens,
   userLinks,
+  scriptAcceptance,
 ];

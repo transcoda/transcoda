@@ -107,6 +107,7 @@ COPY --from=deps /deploy/package.json /app/package.json
 COPY --from=deps /deploy/node_modules /app/node_modules
 COPY --from=build /src/apps/server/dist/main.js /app/server/main.js
 COPY --from=build /src/apps/server/dist/plugin-host.js /app/server/plugin-host.js
+COPY --from=build /src/apps/server/dist/script-host.js /app/server/script-host.js
 COPY --from=build /src/apps/server/dist/fixtures/denial-0.1.0.js /app/server/fixtures/denial.js
 COPY --from=build /src/apps/web/dist /app/web
 COPY --from=build /src/apps/server/third-party.json /src/apps/server/THIRD_PARTY_NOTICES.txt /app/

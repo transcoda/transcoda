@@ -60,7 +60,18 @@ function rowText(
   me: { id: string; username: string } | null,
   active: boolean,
 ): string {
-  return `${versionLine(v, me)}${active ? ' · active' : ''}`;
+  return `${versionLine(v, me)}${scriptText(v)}${active ? ' · active' : ''}`;
+}
+
+/** " · script changed": the version added, changed or removed Script node code (an audit marker). */
+function scriptText(v: WorkflowVersionInfo): string {
+  const c = v.scriptChanges;
+  if (!c) return '';
+  const n = c.added.length + c.changed.length + c.removed.length;
+  if (n === 0) return '';
+  if (c.added.length + c.changed.length === 0)
+    return n === 1 ? ' · script removed' : ' · scripts removed';
+  return n === 1 ? ' · script changed' : ' · scripts changed';
 }
 
 /**
