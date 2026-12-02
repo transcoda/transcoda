@@ -8,7 +8,11 @@ useTestServer();
 // A secret url (`secretUrl()`, SDK 1.12): the host sends `<origin>/<surl token>` for the url the
 // plugin built, and the proxy puts the real url back after the origin check.
 describe('FetchProxy secret urls', () => {
-  const PATH = '/hooks/T0001/B0002/s3cr3t-Path-Token';
+  // Long, distinctive segments, so the leak check cannot match other result text by chance.
+  const TEAM = 'T0001-team-7c2e91d4';
+  const BOT = 'B0002-bot-4f8d36a0';
+  const TOKEN = 's3cr3t-Path-Token-5b19e7c4';
+  const PATH = `/hooks/${TEAM}/${BOT}/${TOKEN}`;
   const OTHER = 'http://other.lan';
   let hook = '';
   const seen: Array<{ method: string; url: string; headers: IncomingMessage['headers'] }> = [];
@@ -33,8 +37,7 @@ describe('FetchProxy secret urls', () => {
 
   const expectNoSecret = (result: unknown) => {
     const text = JSON.stringify(result);
-    expect(text).not.toContain('s3cr3t');
-    expect(text).not.toContain('B0002');
+    for (const part of [TEAM, BOT, TOKEN]) expect(text).not.toContain(part);
   };
 
   beforeEach(() => {
