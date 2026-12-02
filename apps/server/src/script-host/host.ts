@@ -52,6 +52,7 @@ async function onMessage(raw: unknown): Promise<void> {
   const msg = parsed.data;
   const { result, recycle } = await runInSandbox(newModule, {
     script: msg.script,
+    entry: msg.entry,
     facts: msg.facts,
     params: msg.params,
     limits: msg.limits,

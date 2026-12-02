@@ -26,7 +26,7 @@ export function entry(
     workflowPath?: string[];
     findings?: Record<string, JsonValue>;
     attempt?: number;
-    source?: 'core' | 'plugin';
+    source?: 'core' | 'plugin' | 'script';
     changes?: TraceChanges;
     input?: TraceInput;
   } = {},

@@ -85,3 +85,78 @@ describe('Script node validation', () => {
     expect(JSON.stringify(issues)).toContain('TRANSCODA_SCRIPTS=false');
   });
 });
+
+describe('Script node values', () => {
+  const COMPUTE = `// @value language language Original language
+function compute() { return { language: 'eng' }; }
+`;
+  const read = (from: string, to: string) => ({
+    ...edge(from, to, { from: 'language', to: 'language' }),
+    id: `${from}-${to}-language`,
+  });
+  /** in → s (compute) → k → render → replace; with `first`, in → k → s → render. */
+  function valueGraph(first = false): WorkflowGraph {
+    return bareGraph(
+      [
+        node('in', 'core:input-manual'),
+        node('s', 'core:script', { script: COMPUTE } as never),
+        node('k', 'core:keep-languages'),
+        node('r', 'core:render'),
+        node('ro', 'core:replace-original'),
+      ],
+      [
+        ...(first
+          ? [edge('in', 'k'), edge('k', 's'), edge('s', 'r', { from: 'next' })]
+          : [edge('in', 's'), edge('s', 'k', { from: 'next' }), edge('k', 'r')]),
+        edge('r', 'ro', { from: 'done' }),
+        read('s', 'k'),
+      ],
+    );
+  }
+  const errors = (g: WorkflowGraph) => issuesOf(g).filter((i) => i.severity === 'error');
+
+  it('a step after the Script node reads its value through a data port', () => {
+    expect(errors(valueGraph())).toEqual([]);
+  });
+
+  it('refuses a reader the file reaches before the Script node', () => {
+    expect(errors(valueGraph(true))).toContainEqual(
+      expect.objectContaining({
+        code: 'SCRIPT_VALUE_BEFORE',
+        edgeId: 's-k-language',
+        message:
+          'Keep languages reads a value of Script, but the file can reach Keep languages without passing Script first; connect it after Script',
+      }),
+    );
+  });
+
+  it('refuses a reader on a path around the Script node', () => {
+    const g = bareGraph(
+      [
+        node('in', 'core:input-manual'),
+        node('c', 'core:file-matches', { pathGlob: '**/*.mkv' } as never),
+        node('s', 'core:script', { script: COMPUTE } as never),
+        node('k', 'core:keep-languages'),
+        node('r', 'core:render'),
+        node('ro', 'core:replace-original'),
+      ],
+      [
+        edge('in', 'c'),
+        edge('c', 's', { from: 'pass' }),
+        edge('c', 'k', { from: 'else' }),
+        edge('s', 'k', { from: 'next' }),
+        edge('k', 'r'),
+        edge('r', 'ro', { from: 'done' }),
+        read('s', 'k'),
+      ],
+    );
+    expect(errors(g).map((i) => i.code)).toContain('SCRIPT_VALUE_BEFORE');
+  });
+
+  it('checks the port types: a number value cannot feed a language input', () => {
+    const g = valueGraph();
+    const s = g.nodes.find((n) => n.id === 's');
+    if (s) s.settings = { script: '// @value language number\nfunction compute() {}' };
+    expect(errors(g).map((i) => i.code)).toContain('PORT_TYPE_MISMATCH');
+  });
+});

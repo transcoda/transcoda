@@ -7,9 +7,10 @@ The rules for `core:script` (#477). User docs: [script-node.md](../script-node.m
 | What | Where |
 | --- | --- |
 | Header parser, limits, facts type, `nodeOutputsOf`, `scriptChanges` | `packages/shared/src/workflows/script.ts` |
+| Value types, their port types, the check of returned values | `packages/shared/src/workflows/script-values.ts` |
 | The node (`decide`, `scriptFacts`) | `apps/server/src/nodes/core/script.ts` |
-| The steps before it (`facts.steps`) | `apps/server/src/engine/walk/script-steps.ts` |
-| Validation (empty code, header, parameters, no linked code) | `apps/server/src/workflows/validate/scripts.ts` |
+| The steps before it (`facts.steps`), its values for later nodes (`scriptValuePorts`) | `apps/server/src/engine/walk/script-steps.ts` |
+| Validation (empty code, header, parameters, no linked code, values read after the node) | `apps/server/src/workflows/validate/scripts.ts` |
 | The child process: entry and one run | `apps/server/src/script-host/main.ts` (entry), `host.ts`, `sandbox.ts`, `protocol.ts` |
 | The server side: start, queue, recycle | `apps/server/src/script-host/script-host.ts` (`ScriptHost`, `deps.scripts`) |
 | The in-image check | `apps/server/src/script-host/check.ts` (`--check-script-host`), `apps/server/src/script-host/testing/probe-host.ts`, `scripts/check-script-host-image.sh` |
@@ -33,11 +34,25 @@ How it differs from the plugin host, and why:
 
 ## Limits
 
-`SCRIPT_LIMITS` in `packages/shared/src/workflows/script.ts` is the one source: 1 s CPU (QuickJS interrupt), 32 MB QuickJS memory, 256 KB stack (below the WebAssembly engine's own, so QuickJS reports the overflow), 20,000 characters of code, 8 outputs, 16 parameters, 20 console lines of 500 characters, a 300-character reason, a 4 KB answer. The server checks the answer against the header again (`decide` in `nodes/core/script.ts`): an id that is not a declared output leaves by Error.
+`SCRIPT_LIMITS` in `packages/shared/src/workflows/script.ts` is the one source: 1 s CPU (QuickJS interrupt), 32 MB QuickJS memory, 256 KB stack (below the WebAssembly engine's own, so QuickJS reports the overflow), 20,000 characters of code, 8 outputs, 16 parameters, 8 values, 20 console lines of 500 characters, a 300-character reason, a 4 KB answer (values included), 1,000 characters per text value. The server checks the answer against the header again (`decide` in `nodes/core/script.ts`): an id that is not a declared output, or values that do not check (`checkScriptValues`), leave by Error.
 
 ## Outputs come from the header
 
 A Script node's outputs are its header's `@output` lines, then its own Error. Everything that asks for a node's outputs goes through `nodeOutputsOf(type, outputs, settings)` (server: validation, finish order; web: `nodeDef`), so a header change redraws the ports and an edge from an output that is no longer declared is `UNKNOWN_PORT`. Script code can't follow a shared value and a parent's Run node can't override it (`NOT_OVERRIDABLE`): code changes only on its own node, where the gate sees it.
+
+## Values for later nodes
+
+A header's `@value <id> <type>` lines (#508) declare values the script returns: `text`, `number`, `boolean`, `language`, or a choice (`low|high`); a trailing `?` lets it be null. `decide` returns them as `{ output, values }`; a header with values and no `@output` is a compute script: the sandbox calls `compute(facts, params)` (the run message's `entry`, protocol version 2), its answer is the values, and the file leaves by Next (`SCRIPT_NEXT_PORT`).
+
+They reuse the data-port mechanism, nothing new:
+
+- Each value is a `data:*` output of the node (`nodeOutputsOf`, after Error): `language` is `data:language`, so it feeds the language inputs core nodes have; a choice is `data:text`. Ports must match exactly, as for any data edge.
+- The node checks the values (`checkScriptValues`: every declared value of its type, a nullable one may be missing, nothing undeclared) and puts them in `findings.values`. The walk copies them into the data memo under the node's key when it decides (`scriptValuePorts`), so a later node's `dataFor` reads them like a data node's memoised outputs, in the decide and the build. On Error every value is `'unknown'`.
+- Validation (`checkScriptValueEdges`, `SCRIPT_VALUE_BEFORE`) refuses a data edge from a value to a node the file can reach without passing the Script node first (before it, beside it, around it, or a data node off the path), so a reader never runs before the value is set.
+- A later Script node sees them in `facts.steps[].values`.
+- The trace shows them as the node's findings and on its data edges; `get_job` gives them as `decisions[].values` on the Script node's decision (source `script`) and quotes text values.
+
+Values are data: JSON from the sandbox, parsed by the server and checked against declared types; nothing evaluates them, and they never become code or settings. The code that writes them is under the same gate, acceptance and limits as any script.
 
 ## The save gate
 
@@ -56,13 +71,13 @@ A save with any change records `script_changes` (`{ added, changed, removed }`) 
 - every host ran as a plugin user, not the server's uid, with no capabilities, `no_new_privs`, niced and first for the OOM killer (`/proc`), started with only `PATH` and `NODE_ENV`;
 - from inside, the probe reads nothing (its own file, its folder, the node binary, `/etc/passwd`, `/proc/self/environ`), writes nothing, starts no process, worker, addon, WASI or inspector, gets no `process.binding`, no `eval` or `new Function` from strings, no `fetch`, cannot signal the server, sees only `PATH` and `NODE_ENV`, has exactly the host's flags and a V8 heap limit under 256 MB (Node 26 reports 108 on Linux for the 96 MB old space);
 - the network is closed: TCP, TLS and Unix connects, a TCP listen, UDP bind and send, an HTTP request and both DNS calls all fail with `ERR_ACCESS_DENIED` (Node 26's permission model refuses sockets without `--allow-net`);
-- a plain run answers, an endless one times out, and 100 runs that each fill the 32 MB limit all fail as out of memory, served 50 by one process and 50 by the next;
+- for both entries, `decide` and `compute`: a plain run answers (an output, values), an endless one times out, and 100 runs that each fill the 32 MB limit (alternating between the two) all fail as out of memory, served 50 by one process and 50 by the next;
 - the host's resident memory, sampled every 25 ms through those 100 runs, peaks at no more than 85% of `MAX_RSS_MB` (217.6 of 256 MiB; `RSS_MARGIN`), and the container's memory limit (cgroup `memory.max`, when set) is above the cap, so the host is replaced before the kernel's OOM killer acts;
 - with a cap every host is over, the RSS watchdog replaces the host after a short run and kills it during a long one (that run fails as out of memory).
 
 `scripts/check-script-host-image.sh` runs it with the compose file's flags and `--memory=512m`, checks the main fields of the JSON again with `jq` and prints the RSS numbers. With no argument it builds `docker/Dockerfile` first. CI runs it in `script-host-image.yml` on pull requests that touch the script host, the plugin host's process code or the image, and in `docker.yml`'s `sandbox` job on the pushed image (amd64 and arm64, natively).
 
-Measured on Node 26.13.1, natively on arm64: before the WebAssembly memory cap, the first run that filled its memory took the host past 256 MiB (the watchdog killed it, a QuickJS `setMemoryLimit` of 8 MB made no difference); with the cap but without the collection after each run, the peak was 234 MiB; with both, 185 to 200 MiB (an idle host is about 95 MiB, the median after a run 140 MiB), so the cap leaves about 55 MiB.
+Measured on Node 26.13.1, natively on arm64: before the WebAssembly memory cap, the first run that filled its memory took the host past 256 MiB (the watchdog killed it, a QuickJS `setMemoryLimit` of 8 MB made no difference); with the cap but without the collection after each run, the peak was 234 MiB; with both, 180 to 210 MiB (an idle host is about 95 MiB, the median after a run 140 to 150 MiB), so the cap leaves about 45 MiB.
 
 ## Tests
 
@@ -70,4 +85,6 @@ Measured on Node 26.13.1, natively on arm64: before the WebAssembly memory cap, 
 - `script-host/check.test.ts`: `checkScriptHost` against the real probe host, as the server's user (fewer runs), and its expectations.
 - `script-host/script-host.test.ts`: the real process (built by the vitest global setup), timeouts, recycling, a dead host, the identity check and the flags, with a fake fork.
 - `rpc/script-gate.test.ts`: the gate through a session, a token and MCP, the audit entries and version marker, acceptance and the off switch.
-- `engine/pipeline/pipeline.script.test.ts`: a dry run decided by a real script host.
+- `engine/pipeline/pipeline.script.test.ts`: a dry run decided by a real script host; a value read by Keep languages, and one that does not check.
+- `workflows/validate/validate.scripts.test.ts`: values read before, around and after the node, port types.
+- `packages/shared/src/workflows/script-values.test.ts`, `engine/walk/script-steps.test.ts`: the value check, the memo and `facts.steps`.

@@ -27,7 +27,7 @@ import { MAX_RSS_MB, RECYCLE_AFTER_RUNS, ScriptHost, scriptHostExecArgv } from '
 const PROBE_LINE_PREFIX = 'script-host-probe ';
 /**
  * The measured peak RSS must stay below this share of `MAX_RSS_MB` (217.6 of 256 MiB). Measured on
- * Linux: about 95 MiB for an idle host, a peak of 185 to 200 MiB while runs fill their memory.
+ * Linux: about 95 MiB for an idle host, a peak of 180 to 210 MiB while runs fill their memory.
  */
 export const RSS_MARGIN = 0.85;
 /**
@@ -50,6 +50,13 @@ const FILL_SCRIPT = `// @output a A
 function decide() { const a = []; for (;;) a.push('x'.repeat(65536) + a.length); }`;
 const SPIN_SCRIPT = `// @output a A
 function decide() { for (;;) {} }`;
+/** The same three for a script that computes values (#508): `compute` instead of `decide`. */
+const COMPUTE_OK_SCRIPT = `// @value gb number
+function compute() { return { gb: 2 }; }`;
+const COMPUTE_FILL_SCRIPT = `// @value gb number
+function compute() { const a = []; for (;;) a.push('x'.repeat(65536) + a.length); }`;
+const COMPUTE_SPIN_SCRIPT = `// @value gb number
+function compute() { for (;;) {} }`;
 /** Runs past the RSS watchdog's first look (500 ms), inside the CPU limit (1 s). */
 const SLOW_SCRIPT = `// @output a A
 function decide() { const end = Date.now() + 800; while (Date.now() < end) {} return 'a'; }`;
@@ -74,7 +81,15 @@ export interface ScriptHostCheckReport {
   /** The environment the host was started with (the server's side of it). */
   spawnEnvKeys: string[];
   heapLimitMb: number | null;
-  runs: { okOutput: string | null; timeout: string | null; memory: string | null };
+  /** The fill runs alternate between `decide` and `compute`; each entry also runs plainly and endlessly. */
+  runs: {
+    okOutput: string | null;
+    timeout: string | null;
+    memory: string | null;
+    computeValues: string | null;
+    computeTimeout: string | null;
+    computeMemory: string | null;
+  };
   recycle: { runs: number; recycleAfter: number; hosts: number };
   rss: {
     capMb: number;
@@ -293,19 +308,29 @@ export async function checkScriptHost(
     probed.add(newest);
     await newest.report;
   };
-  const results: { ok: ScriptRunResult | null; spin: ScriptRunResult | null } = {
+  const results: Record<'ok' | 'spin' | 'computeOk' | 'computeSpin', ScriptRunResult | null> = {
     ok: null,
     spin: null,
+    computeOk: null,
+    computeSpin: null,
   };
   let memoryKind: string | null = null;
+  let computeMemoryKind: string | null = null;
   try {
     for (let i = 0; i < runs; i++) {
-      const r = await host.run({ script: FILL_SCRIPT, facts: FACTS, params: {} });
+      const compute = i % 2 === 1;
+      const r = await host.run({
+        script: compute ? COMPUTE_FILL_SCRIPT : FILL_SCRIPT,
+        entry: compute ? 'compute' : 'decide',
+        facts: FACTS,
+        params: {},
+      });
       servedBy.push(children.length - 1);
-      memoryKind = r.ok ? 'ok' : r.kind;
+      if (compute) computeMemoryKind = r.ok ? 'ok' : r.kind;
+      else memoryKind = r.ok ? 'ok' : r.kind;
       if (r.ok || r.kind !== 'memory' || r.error !== 'the script ran out of memory') {
         failures.push({
-          probe: `fill run ${i + 1}`,
+          probe: `fill run ${i + 1} (${compute ? 'compute' : 'decide'})`,
           expected: 'memory: the script ran out of memory',
           got: r.ok ? `ok: ${r.output}` : `${r.kind}: ${r.error}`,
         });
@@ -313,9 +338,13 @@ export async function checkScriptHost(
       }
       await probeNewest();
     }
-    results.ok = await host.run({ script: OK_SCRIPT, facts: FACTS, params: {} });
+    const run = (script: string, entry: 'decide' | 'compute') =>
+      host.run({ script, entry, facts: FACTS, params: {} });
+    results.ok = await run(OK_SCRIPT, 'decide');
     await probeNewest();
-    results.spin = await host.run({ script: SPIN_SCRIPT, facts: FACTS, params: {} });
+    results.computeOk = await run(COMPUTE_OK_SCRIPT, 'compute');
+    results.spin = await run(SPIN_SCRIPT, 'decide');
+    results.computeSpin = await run(COMPUTE_SPIN_SCRIPT, 'compute');
   } finally {
     sampler.stop();
     await host.stop();
@@ -325,6 +354,15 @@ export async function checkScriptHost(
     'run.timeout',
     'timeout',
     results.spin?.ok === false ? results.spin.kind : 'not a failure',
+  );
+  const computeValues = results.computeOk?.ok
+    ? JSON.stringify(results.computeOk.values)
+    : JSON.stringify(results.computeOk);
+  expect('run.computeValues', '{"gb":2}', computeValues);
+  expect(
+    'run.computeTimeout',
+    'timeout',
+    results.computeSpin?.ok === false ? results.computeSpin.kind : 'not a failure',
   );
 
   // Recycling: run i is served by host floor(i / recycleAfter).
@@ -419,10 +457,20 @@ export async function checkScriptHost(
   let afterRunReplaced = false;
   let midRun: string | null = null;
   try {
-    const first = await watchdogHost.run({ script: OK_SCRIPT, facts: FACTS, params: {} });
+    const first = await watchdogHost.run({
+      script: OK_SCRIPT,
+      entry: 'decide',
+      facts: FACTS,
+      params: {},
+    });
     expect('watchdog.shortRun', 'yes', first.ok ? first.output : JSON.stringify(first));
     afterRunReplaced = watched.length === 1 && (await exitedSoon(watched[0]));
-    const slow = await watchdogHost.run({ script: SLOW_SCRIPT, facts: FACTS, params: {} });
+    const slow = await watchdogHost.run({
+      script: SLOW_SCRIPT,
+      entry: 'decide',
+      facts: FACTS,
+      params: {},
+    });
     midRun = slow.ok ? `ok: ${slow.output}` : `${slow.kind}: ${slow.error}`;
     expect('watchdog.hosts', '2', watched.length);
   } finally {
@@ -451,6 +499,9 @@ export async function checkScriptHost(
       okOutput: results.ok?.ok ? results.ok.output : null,
       timeout: results.spin?.ok === false ? results.spin.kind : null,
       memory: memoryKind,
+      computeValues: results.computeOk?.ok ? computeValues : null,
+      computeTimeout: results.computeSpin?.ok === false ? results.computeSpin.kind : null,
+      computeMemory: computeMemoryKind,
     },
     recycle: { runs: servedBy.length, recycleAfter, hosts: pidsServed.size },
     rss: {

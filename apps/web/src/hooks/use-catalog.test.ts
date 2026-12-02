@@ -56,6 +56,19 @@ describe('nodeDef', () => {
     );
     expect(nodeDef(catalog, { type: 'test:nope', settings: {} })).toBeUndefined();
   });
+
+  it("gives a Script node's values as data outputs, typed, and Next for a compute script", () => {
+    const catalog = buildCatalog(nodesFixture);
+    const settings = { script: '// @value language language Language\n// @value n number?' };
+    expect(
+      nodeDef(catalog, { type: 'core:script', settings })?.outputs.map((p) => [p.id, p.type]),
+    ).toEqual([
+      ['next', 'file'],
+      ['error', 'file'],
+      ['language', 'data:language'],
+      ['n', 'data:number'],
+    ]);
+  });
 });
 
 describe('useCatalog', () => {

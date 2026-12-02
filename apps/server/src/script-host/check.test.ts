@@ -25,12 +25,20 @@ describe('checkScriptHost (the real probe host, as the server user)', () => {
         scriptHostExpectations({ probePath: probe, isolatedUid: null, ownUid: 0, rosetta: false }),
       ).length,
       spawnEnvKeys: ['NODE_ENV', 'PATH'],
-      runs: { okOutput: 'yes', timeout: 'timeout', memory: 'memory' },
+      runs: {
+        okOutput: 'yes',
+        timeout: 'timeout',
+        memory: 'memory',
+        computeValues: '{"gb":2}',
+        computeTimeout: 'timeout',
+        computeMemory: 'memory',
+      },
       recycle: { runs: 6, recycleAfter: 3, hosts: 2 },
       watchdog: { capMb: 1, afterRunReplaced: true },
     });
-    // Two hosts for the fill runs, a third for the plain and the endless run.
-    expect(report.hosts).toHaveLength(3);
+    // Two hosts for the fill runs, then four plain and endless runs: three on a third host, one on
+    // a fourth (recycleAfter 3).
+    expect(report.hosts).toHaveLength(4);
     expect(report.rss.peakMb).toBeGreaterThan(0);
     expect(report.rss.peakMb).toBeLessThan(report.rss.capMb * RSS_MARGIN);
     expect(report.heapLimitMb).toBeGreaterThanOrEqual(96);

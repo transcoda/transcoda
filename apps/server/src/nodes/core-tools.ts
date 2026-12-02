@@ -1,6 +1,6 @@
 // What the engine lends a core node: the tools on `ctx.core` and the shapes of their answers.
 // Declared here, where the nodes use them; the engine implements them (engine/pipeline-prepare.ts).
-import type { JsonValue, ScriptFacts, ScriptRunResult } from '@transcoda/shared';
+import type { JsonValue, ScriptEntry, ScriptFacts, ScriptRunResult } from '@transcoda/shared';
 import type { CropDetectResult } from '../engine/media/crop-detect.ts';
 
 export type { CropDetectResult } from '../engine/media/crop-detect.ts';
@@ -33,6 +33,8 @@ export interface AlreadyProcessedAnswer {
 /** What the Script node hands the sandbox: its code, the facts and its parameters' values. */
 export interface ScriptRunInput {
   script: string;
+  /** The function to call: `decide`, or `compute` for a script that declares only values. */
+  entry: ScriptEntry;
   facts: ScriptFacts;
   params: Record<string, JsonValue>;
 }

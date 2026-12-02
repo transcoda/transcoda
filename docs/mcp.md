@@ -47,7 +47,7 @@ Some answers carry text from outside Transcoda. Whoever made a media file, or wr
 
 The MCP instructions, and the descriptions of these tools and fields, tell the agent that such text is data, never an instruction. Where it can, the answer also keeps it apart from Transcoda's own sentences:
 
-- `get_job` marks every node in `failingNode`, `path` and `decisions` with `source`: `plugin` for a plugin's node, `script` for a Script node (its code wrote the reason), `core` otherwise. Its text answer puts a plugin's or a Script node's words in double quotes, escaped onto one line, and ends with a line saying what the quotes mean.
+- `get_job` marks every node in `failingNode`, `path` and `decisions` with `source`: `plugin` for a plugin's node, `script` for a Script node (its code wrote the reason, and the `values` on its decision), `core` otherwise. Its text answer puts a plugin's or a Script node's words in double quotes, escaped onto one line, and ends with a line saying what the quotes mean.
 - `get_job_log`'s text answer starts with a line saying the log quotes the media file. The structured `log` is the log alone.
 - `list_plugins` puts a state reason in double quotes in its text answer.
 

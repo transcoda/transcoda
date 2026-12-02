@@ -22,9 +22,13 @@ const newModule: ModuleFactory = (wasmMemory) => {
 };
 const facts = { version: 1, file: { name: 'Lantern Bay.mkv', sizeBytes: 5e9 } };
 
-function run(script: string, opts: { facts?: unknown; params?: unknown } = {}) {
+function run(
+  script: string,
+  opts: { facts?: unknown; params?: unknown; entry?: 'decide' | 'compute' } = {},
+) {
   return runInSandbox(newModule, {
     script,
+    entry: opts.entry ?? 'decide',
     facts: JSON.stringify(opts.facts ?? facts),
     params: JSON.stringify(opts.params ?? {}),
     limits,
@@ -54,6 +58,70 @@ describe('runInSandbox', () => {
       reason: 'over',
       log: ['size 5000000000 1000000000'],
     });
+  });
+
+  it('returns the values decide gives beside its output, as plain JSON', async () => {
+    const { result } = await run(
+      `function decide(facts) {
+         return { output: 'big', values: { name: facts.file.name, gb: 5, list: [1, 'a'], none: null } };
+       }`,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      output: 'big',
+      values: { name: 'Lantern Bay.mkv', gb: 5, list: [1, 'a'], none: null },
+    });
+    const without = await run(`function decide() { return 'big'; }`);
+    expect(without.result).toMatchObject({ ok: true, output: 'big', values: null });
+  });
+
+  it('runs compute for a script that only computes: its answer is the values', async () => {
+    const { result } = await run(
+      `function compute(facts, params) { console.log('c'); return { tier: params.t, gb: 5 }; }`,
+      { entry: 'compute', params: { t: 'high' } },
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      output: null,
+      reason: null,
+      values: { tier: 'high', gb: 5 },
+      log: ['c'],
+    });
+    // decide is not called for a compute script, nor compute for a deciding one.
+    const decideOnly = await run(`function decide() { return 'a'; }`, { entry: 'compute' });
+    expect(decideOnly.result).toMatchObject({
+      ok: false,
+      error: 'Error: the script defines no compute(facts, params) function',
+    });
+  });
+
+  it('refuses values that are not an object, and a compute answer of nothing', async () => {
+    for (const values of ['[1, 2]', '"eng"', '5', 'Promise.resolve({})']) {
+      const r = await run(`function decide() { return { output: 'a', values: ${values} }; }`);
+      expect(r.result, values).toMatchObject({
+        ok: false,
+        error: 'Error: values must be an object with a key per @value',
+      });
+    }
+    for (const answer of ['undefined', 'null', '"eng"', '[1]']) {
+      const r = await run(`function compute() { return ${answer}; }`, { entry: 'compute' });
+      expect(r.result.ok, answer).toBe(false);
+    }
+  });
+
+  it('values are data: a getter or toJSON in them runs in the sandbox, under its limits', async () => {
+    const loop = await run(
+      `function decide() { return { output: 'a', values: { get x() { while (true) {} } } }; }`,
+    );
+    expect(loop.result).toMatchObject({ ok: false, kind: 'timeout' });
+    const cyclic = await run(`function compute() { const v = {}; v.self = v; return v; }`, {
+      entry: 'compute',
+    });
+    expect(cyclic.result).toMatchObject({ ok: false, kind: 'error' });
+    const huge = await run(`function compute() { return { t: 'x'.repeat(100000) }; }`, {
+      entry: 'compute',
+    });
+    expect(huge.result).toMatchObject({ ok: false, error: 'the answer is too large' });
   });
 
   it('accepts a decide declared with const, and a plain string answer', async () => {

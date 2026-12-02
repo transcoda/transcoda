@@ -5,10 +5,10 @@
 //
 // No host function is handed to the script. `console` is plain JavaScript inside the sandbox that
 // fills a private, capped list; `facts` and `params` go in as JSON text and are parsed and frozen
-// inside. What comes out is read through handles taken before the script ran, as text of bounded
-// length, and checked again by the server.
+// inside. What comes out (an output id, a reason, values) is read through handles taken before the
+// script ran, as JSON text of bounded length, and checked again by the server.
 
-import type { ScriptFailureKind, ScriptRunResult } from '@transcoda/shared';
+import type { JsonValue, ScriptEntry, ScriptFailureKind, ScriptRunResult } from '@transcoda/shared';
 import type { QuickJSContext, QuickJSHandle, QuickJSWASMModule } from 'quickjs-emscripten-core';
 import type { ScriptRunLimits } from './protocol.ts';
 
@@ -45,6 +45,8 @@ export function runMemory(memoryMb: number): WasmMemory {
 
 export interface SandboxRun {
   script: string;
+  /** `decide` picks an output (and may return values); `compute` returns only values. */
+  entry: ScriptEntry;
   facts: string;
   params: string;
   limits: ScriptRunLimits;
@@ -85,12 +87,21 @@ const PRELUDE = `(() => {
     return v;
   };
   // The answer as JSON from a null-prototype object, so a toJSON the script put on
-  // Object.prototype or Array.prototype can't change it.
-  const answerJson = (output, reason) => {
+  // Object.prototype or Array.prototype can't change it. Values are the script's own object: what
+  // it serialises to is checked by the server like anything else the script returns.
+  const answerJson = (output, reason, values) => {
     const o = create(null);
     o.output = output;
     o.reason = reason;
+    o.values = values;
     return stringify(o);
+  };
+  const plainValues = (v, what) => {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== 'object' || isArray(v) || typeof v.then === 'function') {
+      throw new Err(what + ' must be an object with a key per @value');
+    }
+    return v;
   };
   const text = (v) => {
     try {
@@ -112,9 +123,19 @@ const PRELUDE = `(() => {
     push(lines, slice(line, 0, MAX_CHARS));
   };
   globalThis.console = freeze({ log, info: log, warn: log, error: log, debug: log });
-  const run = (factsJson, paramsJson) => {
+  const run = (factsJson, paramsJson, entry) => {
     const facts = deepFreeze(parse(factsJson));
     const params = deepFreeze(parse(paramsJson));
+    if (entry === 'compute') {
+      if (typeof compute !== 'function') {
+        throw new Err('the script defines no compute(facts, params) function');
+      }
+      const values = compute(facts, params);
+      if (values === undefined || values === null) {
+        throw new Err('compute returned nothing: it must return an object with a key per @value');
+      }
+      return answerJson(null, null, plainValues(values, 'the answer of compute'));
+    }
     if (typeof decide !== 'function') {
       throw new Err('the script defines no decide(facts, params) function');
     }
@@ -122,14 +143,15 @@ const PRELUDE = `(() => {
     if (answer !== null && typeof answer === 'object' && typeof answer.then === 'function') {
       throw new Err('decide returned a promise: it must return an output id');
     }
-    if (typeof answer === 'string') return answerJson(answer, null);
+    if (typeof answer === 'string') return answerJson(answer, null, null);
     if (answer !== null && typeof answer === 'object' && !isArray(answer)) {
       const output = answer.output, reason = answer.reason;
       if (typeof output !== 'string') throw new Err('decide returned an object without output');
       if (reason !== undefined && reason !== null && typeof reason !== 'string') {
         throw new Err('decide returned a reason that is not text');
       }
-      return answerJson(output, reason == null ? null : slice(reason, 0, MAX_REASON));
+      const values = plainValues(answer.values, 'values');
+      return answerJson(output, reason == null ? null : slice(reason, 0, MAX_REASON), values);
     }
     throw new Err('decide must return an output id, got ' + (answer === null ? 'null' : typeof answer));
   };
@@ -148,19 +170,31 @@ function prelude(limits: ScriptRunLimits): string {
     .replace('__MAX_REASON__', String(limits.maxReasonChars));
 }
 
-/** The prelude's answer JSON, or null when it is not `{ output: string, reason?: unknown }`. */
-function readAnswer(json: string): { output: string; reason?: unknown } | null {
+interface Answer {
+  output: string | null;
+  reason?: unknown;
+  values: Record<string, JsonValue> | null;
+}
+
+const isRecord = (v: unknown): v is Record<string, JsonValue> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * The prelude's answer JSON, or null when it is not `{ output, reason?, values }`: the output an
+ * id (`decide`) or null (`compute`), the values an object or null.
+ */
+function readAnswer(json: string, entry: ScriptEntry): Answer | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
   } catch {
     return null;
   }
-  if (parsed === null || typeof parsed !== 'object') return null;
-  const answer = parsed as { output?: unknown; reason?: unknown };
-  return typeof answer.output === 'string'
-    ? { output: answer.output, reason: answer.reason }
-    : null;
+  if (!isRecord(parsed)) return null;
+  const { output, reason, values } = parsed;
+  const outputOk = entry === 'compute' ? output === null : typeof output === 'string';
+  if (!outputOk || !(values === null || values === undefined || isRecord(values))) return null;
+  return { output: output as string | null, reason, values: values ?? null };
 }
 
 /** A string handle's text when it is a string of at most `max` characters, else null. */
@@ -184,9 +218,9 @@ function failureText(kind: ScriptFailureKind, message: string, cpuMs: number): s
 }
 
 /**
- * Runs `decide(facts, params)` of `script` once. Never throws: a failure of the script is a
- * failed result; a failure of the engine itself (the WebAssembly instance aborted) is one too,
- * with `recycle` set.
+ * Runs `decide(facts, params)` (or `compute`, by `run.entry`) of `script` once. Never throws: a
+ * failure of the script is a failed result; a failure of the engine itself (the WebAssembly
+ * instance aborted) is one too, with `recycle` set.
  */
 export async function runInSandbox(
   newModule: ModuleFactory,
@@ -259,6 +293,7 @@ export async function runInSandbox(
       ctx.undefined,
       ctx.newString(run.facts),
       ctx.newString(run.params),
+      ctx.newString(run.entry),
     );
     if (answer.error) return failed(answer.error);
     inScript = false;
@@ -271,15 +306,16 @@ export async function runInSandbox(
         recycle: false,
       };
     }
-    const parsed = readAnswer(json);
+    const parsed = readAnswer(json, run.entry);
     if (parsed === null) {
       // The script spoiled its own answer: its error, not the engine's.
-      const error = 'decide returned an answer that could not be read';
+      const error = `${run.entry} returned an answer that could not be read`;
       return { result: { ok: false, kind: 'error', error, log, ms: ms() }, recycle: false };
     }
     const reason =
       typeof parsed.reason === 'string' ? parsed.reason.slice(0, limits.maxReasonChars) : null;
-    return { result: { ok: true, output: parsed.output, reason, log, ms: ms() }, recycle: false };
+    const { output, values } = parsed;
+    return { result: { ok: true, output, reason, values, log, ms: ms() }, recycle: false };
   } catch (e) {
     // The WebAssembly instance itself failed (an abort, the engine's own stack): the instance is
     // dropped with this run, and the host is replaced to be sure.

@@ -36,7 +36,8 @@ tail -n 1 "$out" | jq -e --arg zero "$zero" '
     and .identity.capEff == $zero and .identity.capPrm == $zero and .identity.capAmb == $zero
     and .identity.noNewPrivs == 1 and .identity.nice >= 10 and .identity.oomScoreAdj == 1000)
   and .heapLimitMb <= 256
-  and .runs == {okOutput: "yes", timeout: "timeout", memory: "memory"}
+  and .runs == {okOutput: "yes", timeout: "timeout", memory: "memory",
+    computeValues: "{\"gb\":2}", computeTimeout: "timeout", computeMemory: "memory"}
   and .recycle == {runs: 100, recycleAfter: 50, hosts: 2}
   and .rss.capMb == 256 and .rss.peakMb <= .rss.capMb * 0.85 and .rss.containerLimitMb > .rss.capMb
   and .watchdog.afterRunReplaced

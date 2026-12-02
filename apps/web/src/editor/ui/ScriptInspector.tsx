@@ -5,7 +5,11 @@ import {
   SCRIPT_FACT_FIELDS,
   SCRIPT_LIMITS,
   SCRIPT_TEMPLATE,
+  SCRIPT_VALUE_TEMPLATE,
   type ScriptParam,
+  scriptEntry,
+  scriptFileOutputs,
+  scriptValueTypeText,
 } from '@transcoda/shared';
 import { useEffect, useId, useRef } from 'react';
 import { Disclosure } from '../../components/Disclosure.tsx';
@@ -35,8 +39,9 @@ export function readScriptSettings(settings: JsonValue): ScriptSettings {
 }
 
 /**
- * Script's settings (docs/script-node.md): the code, the outputs and parameters its header
- * declares, the parameters' values and the facts it gets. Without `workflows:scripts`
+ * Script's settings (docs/script-node.md): the code, the outputs, values and parameters its header
+ * declares, the parameters' values and the facts it gets. Each value is a port on the node that a
+ * later step's data input takes, so it is listed with its type. Without `workflows:scripts`
  * (`mayWrite` false) the code is shown read-only: the server refuses a save that changes it.
  */
 export function ScriptInspector({
@@ -63,6 +68,7 @@ export function ScriptInspector({
   const id = instance.id;
   const settings = readScriptSettings(instance.settings);
   const header = parseScriptHeader(settings.script);
+  const computes = scriptEntry(header) === 'compute';
   const codeLocked = readOnly || !mayWrite;
 
   const write = (next: ScriptSettings, key: string) =>
@@ -86,13 +92,22 @@ export function ScriptInspector({
             Code
           </label>
           {settings.script === '' && !codeLocked && (
-            <button
-              type="button"
-              className="tc-field-clear"
-              onClick={() => write({ ...settings, script: SCRIPT_TEMPLATE }, 'script')}
-            >
-              Start from the example
-            </button>
+            <span className="script-examples">
+              <button
+                type="button"
+                className="tc-field-clear"
+                onClick={() => write({ ...settings, script: SCRIPT_TEMPLATE }, 'script')}
+              >
+                Start from the example
+              </button>
+              <button
+                type="button"
+                className="tc-field-clear"
+                onClick={() => write({ ...settings, script: SCRIPT_VALUE_TEMPLATE }, 'script')}
+              >
+                Example that computes a value
+              </button>
+            </span>
           )}
         </div>
         <textarea
@@ -114,7 +129,9 @@ export function ScriptInspector({
         <span id={`${fieldId}-hint`} className="tc-field-hint">
           {!mayWrite && !readOnly
             ? 'Only an admin can change the code (the workflows:scripts permission)'
-            : 'decide(facts, params) returns the id of an output. “Try this node” on the canvas runs it on a file in a dry run.'}
+            : computes
+              ? 'compute(facts, params) returns an object with a key per value. “Try this node” on the canvas runs it on a file in a dry run.'
+              : 'decide(facts, params) returns the id of an output. “Try this node” on the canvas runs it on a file in a dry run.'}
         </span>
         {scriptIssue && (
           <p className="tc-field-issue">
@@ -129,7 +146,7 @@ export function ScriptInspector({
           <span className="tc-field-label">Outputs</span>
         </div>
         <ul className="script-outputs">
-          {header.outputs.map((o) => (
+          {scriptFileOutputs(header).map((o) => (
             <li key={o.id}>
               <span>{o.label}</span> <code>{o.id}</code>
             </li>
@@ -140,6 +157,26 @@ export function ScriptInspector({
           </li>
         </ul>
       </div>
+
+      {header.values.length > 0 && (
+        <div className="tc-field">
+          <div className="tc-field-head">
+            <span className="tc-field-label">Values</span>
+          </div>
+          <ul className="script-outputs" aria-label="Values">
+            {header.values.map((v) => (
+              <li key={v.id}>
+                <span>{v.label}</span> <code>{v.id}</code>{' '}
+                <span className="tc-field-notset">{scriptValueTypeText(v)}</span>
+              </li>
+            ))}
+          </ul>
+          <span className="tc-field-hint">
+            Connect a value’s port to a later step’s input of the same type. On Error they are
+            unknown.
+          </span>
+        </div>
+      )}
 
       {header.params.map((p) => (
         <ParamField
