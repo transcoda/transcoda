@@ -2,6 +2,20 @@
 
 All notable changes to Transcoda, newest first. Generated from the notes in `.changes/` when a release is cut.
 
+## 0.12.0 — 2026-12-01
+
+### New
+
+- Plugins for simple integrations, such as rescanning a library or posting a notice, can now be written as a short settings-and-requests document instead of code. They install from the signed catalog and run in the same sandbox as other plugins, and they can only reach the addresses you enter in their settings.
+- Encode video can aim at a VMAF score instead of a fixed quality: choose **vmaf** as the rate control and set a target (95 by default). Before each encode it tries a few quality settings on short samples of the file and encodes with the one that gives the smallest file still reaching the score. When no setting it tries reaches the score, it encodes at the best one tried and the job shows a warning. The job shows "Finding the quality setting" while it searches, and the job page shows the setting it chose.
+- Plugin authors can try their plugins without a catalog: point `TRANSCODA_PLUGIN_DEV_DIR` at a folder of plugin builds and turn on Developer mode in Settings → Plugins. The plugins load unsigned, marked Development, in the same sandbox as any plugin, and reload when they change; a banner shows on every page while the mode is on. `npx @transcoda/sdk create` starts a new plugin from a template.
+- Plugin authors: the SDK's `transcoda-plugin dev` rebuilds a plugin on every save and puts it into the developer-mode folder, and `transcoda-plugin lint` checks a built plugin against the review rules before a release.
+
+### Improved
+
+- Plugins that download large responses at the same time can no longer take a lot of Transcoda's memory: their buffered responses now share one budget, 64 MB by default (`TRANSCODA_PLUGIN_FETCH_BUDGET_MB`). A request that does not fit waits briefly and then fails with a clear message. The official plugins are not affected.
+- Before it installs or updates a plugin from the official catalog, Transcoda now checks the plugin's build attestation: proof from GitHub that the plugins repository's release workflow built exactly that file from a release tag. Without it the install or update is refused with the reason. Plugins you already have keep running, and plugins from custom catalogs are not affected.
+
 ## 0.11.1 — 2026-11-30
 
 ### Improved
