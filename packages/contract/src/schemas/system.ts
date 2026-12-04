@@ -39,6 +39,11 @@ export const GpuSchema = z.object({
   renderNode: z.string().optional(),
   /** Intel and AMD only, e.g. `0000:07:00.0`. */
   pci: z.string().optional(),
+  /**
+   * Intel only: the video engines (VCS) the driver lists for the GPU, when sysfs says. An Intel
+   * GPU with two or more gets two encode slots.
+   */
+  videoEngines: z.number().int().positive().optional(),
 });
 export type Gpu = z.infer<typeof GpuSchema>;
 

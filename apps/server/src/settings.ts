@@ -241,10 +241,18 @@ function pinnedVendorWorkflows(
   return out;
 }
 
-/** The encode lane: one job, or one per GPU when the scheduler gives each GPU its own slot. */
+/**
+ * The encode lane: one job, or one per GPU when the scheduler gives each GPU its own slot (two on
+ * an Intel GPU with two video engines).
+ */
 function encodeLaneLabel(caps: Capabilities, stored: string, order: string[]): string {
-  const n = encodeSlots(caps, parseEncodeDevice(stored), order).length;
-  return n > 1 ? `Encode ×${n} (one per GPU)` : 'Encode';
+  const slots = encodeSlots(caps, parseEncodeDevice(stored), order);
+  const n = slots.length;
+  if (n <= 1) return 'Encode';
+  const gpus = new Set(slots.map((s) => s.gpuId)).size;
+  if (gpus === n) return `Encode ×${n} (one per GPU)`;
+  if (gpus === 1) return `Encode ×${n} (one per video engine)`;
+  return `Encode ×${n} (one per GPU, two on an Intel GPU with two video engines)`;
 }
 
 function isolationMode(config: Config): Settings['plugins']['isolation']['mode'] {

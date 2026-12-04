@@ -5,6 +5,7 @@
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ProbeResult, StreamPlan } from '@transcoda/sdk';
+import { slotGpuLabel } from '../../capabilities/devices.ts';
 import type { JobRow } from '../../db/repos/jobs/jobs.ts';
 import { errorCode } from '../../platform/fs-ops.ts';
 import type { ProgressSample } from '../encode/progress.ts';
@@ -209,7 +210,7 @@ export async function encode(
       const { slot } = p;
       const failed = slot?.gpuId ? [...job.failedGpus, slot.gpuId] : null;
       if (slot && failed && p.fit !== 'software' && core.deps.otherGpuFor?.(p.fit, failed)) {
-        const reason = `${slot.label} failed (${cause ?? why})${TRYING_ANOTHER_GPU}`;
+        const reason = `${slotGpuLabel(slot, core.deps.capabilities())} failed (${cause ?? why})${TRYING_ANOTHER_GPU}`;
         core.gpuWarnings.set(job.id, [...(core.gpuWarnings.get(job.id) ?? []), reason]);
         core.deps.log.warn({ msg: 'GPU encode failed, trying another GPU', job: job.id });
         if (job.encodedOn !== null) core.update(job, ctl, { encodedOn: null });
