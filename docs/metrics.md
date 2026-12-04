@@ -71,7 +71,7 @@ All sizes are bytes (Grafana's `decbytes` unit shows them in SI units, 1 GB = 1,
 | `transcoda_job_media_seconds_total` | counter | `lane`, `outcome` | Video duration of the same jobs as `transcoda_job_duration_seconds` (0 for a job never probed), so the two divide into an encode speed. |
 | `transcoda_encoder_busy` | gauge | `encoder` | 1 while the encode slot runs a job. `encoder` is the slot: `encode` with one encoder, a GPU id (`nvidia:0`, `intel:…`) with several. |
 | `transcoda_encoder_busy_seconds_total` | counter | `encoder` | Seconds the encode slot ran a job since the server started. |
-| `transcoda_gpu_utilization_ratio` | gauge | `gpu`, `engine` | The GPU's video encoder or decoder load at the last sample, 0 to 1 (`engine`: `encoder`, `decoder`). The same readings as the Jobs page graph; absent without a GPU. |
+| `transcoda_gpu_utilization_ratio` | gauge | `gpu`, `engine` | The GPU's video encoder or decoder load at the last sample, 0 to 1 (`engine`: `encoder`, `decoder`). The same readings as the Jobs page graph; absent without a GPU. An Intel GPU's figure covers all the card's video engines, so one encode on a card with two reads about half. |
 | `transcoda_recycle_bytes` | gauge | `library` | Size of the files in the library's recycle folder. |
 | `transcoda_recycle_files` | gauge | `library` | Files in the library's recycle folder. |
 | `transcoda_library_files` | gauge | `library` | Files Transcoda has seen in the library. |

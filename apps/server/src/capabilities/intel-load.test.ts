@@ -138,6 +138,54 @@ describe('IntelLoadReader', () => {
     expect(reader.sample([pci]).get(pci)).toBe(0);
   });
 
+  it('counts a client first seen after the first scan from 0, so a job change does not dip', () => {
+    let t = 0;
+    let fds: Record<string, { link: string; info: string }> = {
+      '10/3': { link: render, info: fdinfo('1', 0, 1) },
+    };
+    const reader = new IntelLoadReader({
+      proc: {
+        readdir: (p) => fakeProc(fds).readdir(p),
+        readlink: (p) => fakeProc(fds).readlink(p),
+        readFile: (p) => fakeProc(fds).readFile(p),
+      },
+      now: () => t,
+    });
+    reader.sample([pci]);
+    t = 5000;
+    fds = { '10/3': { link: render, info: fdinfo('1', 5e9, 1) } };
+    expect(reader.sample([pci]).get(pci)).toBe(100);
+    // the first encode ends at 7 s and the next opens the render node at once; the card stays busy
+    t = 10_000;
+    fds = { '11/3': { link: render, info: fdinfo('2', 3e9, 1) } };
+    // the new encode's 3 s count; the ended one's last 2 s are gone with its process
+    expect(reader.sample([pci]).get(pci)).toBe(60);
+    t = 15_000;
+    fds = { '11/3': { link: render, info: fdinfo('2', 8e9, 1) } };
+    expect(reader.sample([pci]).get(pci)).toBe(100);
+  });
+
+  it('sets baselines only for clients on a card it was not reading yet, and never reads below 0', () => {
+    let t = 0;
+    let ns = 4e9;
+    const reader = new IntelLoadReader({
+      proc: {
+        readdir: (p) => (p === '/proc' ? ['10'] : ['3']),
+        readlink: () => render,
+        readFile: asFfmpeg(() => fdinfo('1', ns, 1)),
+      },
+      now: () => t,
+    });
+    expect(reader.sample([])).toEqual(new Map());
+    // the card joins the list: its client has been busy before, so its counter is only a baseline
+    t = 5000;
+    expect(reader.sample([pci]).get(pci)).toBe(0);
+    // a counter that goes backwards reads 0, not a negative load
+    t = 10_000;
+    ns = 1e9;
+    expect(reader.sample([pci]).get(pci)).toBe(0);
+  });
+
   it('only reads the render-node fds of ffmpeg processes', () => {
     let t = 0;
     let ns = 0;
