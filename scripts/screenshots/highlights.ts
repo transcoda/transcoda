@@ -3,7 +3,7 @@
 // version), each cropped to what its paragraph is about. Add the next release's list at the top.
 // A shot that needs plugins names them: take.ts then installs them from the fixture catalog
 // (plugin-catalog.ts) on a server that trusts it, after the README's shots.
-import type { Locator, Page } from '@playwright/test';
+import { type APIRequestContext, type Locator, type Page, request } from '@playwright/test';
 import type { PluginInstall } from './plugin-catalog.ts';
 
 /** What take.ts's showcase made: the ids the shots open. */
@@ -87,8 +87,123 @@ async function pluginsPage(page: Page) {
   await page.locator('section[aria-labelledby="group-media-servers"]').waitFor();
 }
 
+/** Calls the API as `ctx`'s session: the page's own (`page.request`), or another one. */
+async function call<T>(ctx: APIRequestContext, origin: string, path: string, data: unknown) {
+  const me = await ctx.get(`${origin}/api/v1/auth/me`);
+  const body = me.ok() ? ((await me.json()) as { csrfToken?: unknown }) : {};
+  const csrf = typeof body.csrfToken === 'string' ? body.csrfToken : '';
+  const res = await ctx.post(`${origin}/api/v1${path}`, {
+    headers: { 'x-csrf-token': csrf, origin },
+    data,
+  });
+  if (!res.ok()) throw new Error(`POST ${path}: ${res.status()} ${await res.text()}`);
+  return (await res.json()) as T;
+}
+
+/**
+ * Invites `username` with `role` as the signed-in admin; with `accept`, the account then sets its
+ * password from the link (in a session of its own, so the page stays signed in as the admin).
+ */
+async function invite(page: Page, username: string, role: string, accept: boolean) {
+  const origin = new URL(page.url()).origin;
+  const out = await call<{ link: { token: string } }>(page.request, origin, '/users', {
+    username,
+    role,
+  });
+  if (!accept) return;
+  const own = await request.newContext();
+  try {
+    await call(own, origin, '/auth/link', {
+      token: out.link.token,
+      password: `${username}-showcase-password`,
+    });
+  } finally {
+    await own.dispose();
+  }
+}
+
+/**
+ * A Script node's code, typed up to `facts.video[0].` so the editor suggests the stream's fields:
+ * the code before the cursor, and after it.
+ */
+const SCRIPT_BEFORE = `// @output uhd 4K or HDR
+// @output hd HD
+// @output keep Already small
+// @param keepUnderGb number Keep HEVC files under (GB)
+
+function decide(facts, params) {
+  const { codec, height } = facts.video[0];
+  const gb = facts.file.sizeBytes / 1e9;
+  console.log(\`\${codec} \${height}p, \${gb.toFixed(1)} GB\`);
+
+  if (codec === 'hevc' && gb < (params.keepUnderGb ?? 6)) {
+    return { output: 'keep', reason: \`already HEVC at \${gb.toFixed(1)} GB\` };
+  }
+  if (height > 1080 || facts.video[0].`;
+const SCRIPT_AFTER = `
+}
+`;
+
+/**
+ * Adds a Script node to the workflow, opens its code in the full-size editor and types the code
+ * above, the suggestions open at the cursor; answers the editor's dialog. The node is never saved,
+ * so take this page's shot last before a new browser context.
+ */
+export async function scriptEditorInUse(page: Page, workflowId: string): Promise<Locator> {
+  await page.goto(`/workflows/${workflowId}`);
+  await page.locator('[aria-roledescription="node"]').first().waitFor();
+  await page
+    .getByRole('complementary', { name: 'Node palette' })
+    .getByRole('button', { name: 'Script', exact: true })
+    .click();
+  await page
+    .getByRole('complementary', { name: 'Inspector' })
+    .getByRole('button', { name: 'Edit code' })
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'Script code' });
+  await dialog.locator('.cm-lineNumbers').waitFor();
+  await dialog.locator('.cm-content').click();
+  // The end first, then the start: the cursor stays where the suggestions open.
+  await page.keyboard.insertText(SCRIPT_AFTER);
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText(SCRIPT_BEFORE);
+  await page.keyboard.type('h');
+  await page.locator('.cm-tooltip-autocomplete').getByRole('option', { name: /hdr/ }).waitFor();
+  return dialog;
+}
+
 /** Newest release first. */
 export const HIGHLIGHTS: Record<string, Shot[]> = {
+  '0.13.0': [
+    {
+      // Settings → Users: the admin, two people who took their invite and one still invited.
+      name: 'users',
+      async take({ page, atServerNow }) {
+        await page.goto('/settings/users');
+        await page.getByRole('button', { name: 'Invite user' }).waitFor();
+        await invite(page, 'marta', 'editor', true);
+        await invite(page, 'theo', 'operator', true);
+        await invite(page, 'june', 'viewer', false);
+        await atServerNow();
+        await page.reload();
+        const table = page.getByRole('region', { name: 'Accounts' });
+        await table.getByText('june').waitFor();
+        // The settings' own nav beside it names Users and Audit log.
+        return box(page, page.getByRole('heading', { name: 'Settings', level: 1 }), table);
+      },
+    },
+    {
+      // The Script node's code in its full-size editor, the suggestions open over the code. Last:
+      // the workflow is left with a node not saved.
+      name: 'script-editor',
+      async take({ page, ids }) {
+        const dialog = await scriptEditorInUse(page, ids.workflows.quality);
+        // The dialog's top and sides, down to just under the suggestions (the rest is empty).
+        const list = page.locator('.cm-tooltip-autocomplete');
+        return box(page, dialog, list, 0, dialog, 48);
+      },
+    },
+  ],
   '0.11.0': [
     {
       // Sonarr's settings: the URL with Auto-discover under it, and the API key.

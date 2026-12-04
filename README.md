@@ -27,7 +27,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 
 ## Features
 
-- **Workflows you can see.** Drag nodes onto a canvas and wire them up: conditions ("is it HEVC?", "has a German audio track?", "already been through this workflow?"), actions (encode, keep languages, set default tracks, reorder, remux) and finish steps. Notes on the canvas explain what a workflow does, and shared values let one list of languages feed every node that needs it.
+- **Workflows you can see.** Drag nodes onto a canvas and wire them up: conditions ("is it HEVC?", "has a German audio track?", "already been through this workflow?"), actions (encode, keep languages, set default tracks, reorder, remux) and finish steps. Notes on the canvas explain what a workflow does, and shared values let one list of languages feed every node that needs it. When no condition fits, a Script node runs a few lines of JavaScript of your own, in a sandbox, written in a full-size code editor that suggests the file's facts as you type ([details](docs/script-node.md)).
 - **Try before anything changes.** A dry run on one file encodes it for real, verifies it and measures the saving, but writes nothing to your library. Play or download the result from the job page. When a file went the wrong way, open its job in the editor: the file stays pinned, so you change the workflow and dry run that same file again. When it looks right, activate that version of the workflow; saving never changes what runs.
 - **Safe by default.** Every file is rewritten at most once. The result is checked (duration, streams, a decode test) before it replaces the original, a Quality gate can keep the original when the result scores too low on VMAF, the original goes to a recycle folder, and a crash halfway through never leaves a broken file behind. Add an Approval step and nothing is replaced until you approve the result on the job page.
 - **Uses your GPU.** NVIDIA (NVENC) and Intel (Quick Sync) encoders are detected and used automatically, with a software fallback if a hardware encode fails. AMD GPUs can encode through VA-API when you choose a VA-API encoder in Encode video; that path is new and not yet checked on real AMD hardware, so `auto` does not pick it.
@@ -85,8 +85,8 @@ More in [`examples/workflows`](examples/workflows).
 | **Path taken**: step through the graph and see why. | **Dry run**: encode and measure for real, change nothing. |
 | ![A result waiting for approval: 12.1 GB to 5.31 GB, with Approve and Reject, and before and after per track](docs/images/approval.png) | ![A movie library's statistics: 45 files, 83.8 GB saved, and a likely saving of 43.3 to 54.8 GB if Save space ran on the rest](docs/images/library-stats.png) |
 | **Approval**: a person says yes before the original goes. | **Statistics**: what a library holds, and what it would still save. |
-| ![The Plugins page with the official catalog: Bazarr, Radarr, Seerr and Sonarr](docs/images/plugins.png) | |
-| **Plugins**: signed, sandboxed integrations. | |
+| ![The Plugins page with the official catalog: Bazarr, Radarr, Seerr and Sonarr](docs/images/plugins.png) | ![A Script node's code in the full-size editor: a script that sends a file to 4K or HDR, HD or Already small by its codec, height and size, with suggestions for the video stream's fields open at the cursor and the outputs, parameter and facts listed beside the code](docs/images/script-editor.png) |
+| **Plugins**: signed, sandboxed integrations. | **Script node**: your own rule, with suggestions as you type. |
 
 ## Install
 
