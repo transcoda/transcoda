@@ -214,6 +214,12 @@ export const INTEL_SLOT: EncodeSlot = {
   device: qsv('/dev/dri/renderD128'),
   gpuId: 'intel:0000:07:00.0',
 };
+/** The second slot on the same Intel GPU (one with two video engines). */
+export const INTEL_SLOT_2: EncodeSlot = {
+  ...INTEL_SLOT,
+  id: 'gpu:intel:0000:07:00.0#2',
+  label: 'Intel Arc A310 · 07:00.0 (2)',
+};
 
 export const row = (id: string): JobRow => {
   const r = findJob(db, id);

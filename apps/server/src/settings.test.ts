@@ -225,6 +225,20 @@ describe('readSettings: encoding device', () => {
     });
   });
 
+  it('the encode lane counts two slots on an Intel GPU with two video engines', () => {
+    const arc2 = { ...ARC, videoEngines: 2 };
+    const both = withGpus([RTX, arc2], ['libx265', 'hevc_nvenc', 'hevc_qsv']);
+    expect(readSettings(make({ capabilities: both })).queue.lanes[0]).toEqual({
+      id: 'encode',
+      label: 'Encode ×3 (one per GPU, two on an Intel GPU with two video engines)',
+    });
+    const alone = withGpus([arc2], ['libx265', 'hevc_qsv']);
+    expect(readSettings(make({ capabilities: alone })).queue.lanes[0]).toEqual({
+      id: 'encode',
+      label: 'Encode ×2 (one per video engine)',
+    });
+  });
+
   it('lanes: one encode slot per GPU on auto with two GPUs, else the one encode lane', () => {
     const two = make({ capabilities: withGpus([RTX, { ...RTX, id: 'nvidia:1', index: 1 }]) });
     expect(readSettings(two).queue.lanes).toEqual([
