@@ -36,7 +36,7 @@
     "@biomejs/biome": "2.6.8",
     "@playwright/test": "1.65.1",
     "@transcoda/dev-config": "github:transcoda/.github#v1.3.1",
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "knip": "6.48.0",
     "tsdown": "0.23.7",
     "tsx": "4.23.15",
