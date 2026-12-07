@@ -1,7 +1,7 @@
 # The one place the browser tests run for screenshots: the same Linux, fonts and Chromium locally
 # and in CI, so a baseline made on one matches the other. scripts/e2e-docker.sh builds and runs it.
 # Its tag moves with @playwright/test (Renovate groups them).
-FROM mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+FROM mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
 
 # Node (the node_image build context), corepack (the corepack build context: docker/corepack's
 # lockfile, as docker/Dockerfile installs it) and jellyfin-ffmpeg at the version docker/Dockerfile
