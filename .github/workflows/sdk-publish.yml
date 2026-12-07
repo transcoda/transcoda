@@ -40,7 +40,7 @@ jobs:
             echo "::error::tag $TAG is not on main"; exit 1
           fi
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       - uses: transcoda/.github/actions/lockfile@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
@@ -85,7 +85,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: .node-version
           sparse-checkout-cone-mode: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           registry-url: https://registry.npmjs.org
