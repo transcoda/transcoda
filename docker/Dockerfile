@@ -2,7 +2,7 @@
 # Build from the repo root: docker build -f docker/Dockerfile -t transcoda:dev .
 
 # Pinned by digest (multi-arch index) next to its tag; Renovate updates both together.
-ARG NODE_IMAGE=node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
+ARG NODE_IMAGE=node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
 
 # 1. Build the web UI and the server bundle on the build host's platform.
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS build
