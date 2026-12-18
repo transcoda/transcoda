@@ -1,0 +1,400 @@
+/* ---------- Script node (editor/ui/ScriptInspector, ScriptCodeOverlay; docs/script-node.md) ---------- */
+
+/* The inspector's preview of the code: the first lines, read-only, under the Code label. */
+.script-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  margin: 0;
+  border-radius: var(--r-md);
+  background: var(--raised);
+  overflow: hidden;
+}
+
+.script-preview pre {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  line-height: 1.5;
+  white-space: pre;
+  font-variant-ligatures: none;
+  tab-size: 2;
+}
+
+.script-preview .tok-comment {
+  color: var(--faint);
+}
+
+.script-preview .script-preview-directive {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.script-preview-more,
+.script-preview-empty {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.script-edit-code {
+  align-self: flex-start;
+}
+
+/* The overlay: the editor beside a side panel of what the header declares and the facts. */
+.dialog-full .dialog-body {
+  padding: var(--sp-4) var(--sp-6);
+  overflow: hidden;
+}
+
+.script-overlay {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: var(--sp-6);
+}
+
+.script-overlay-code {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-height: 0;
+}
+
+.script-overlay-side {
+  min-height: 0;
+  overflow-y: auto;
+  padding-left: var(--sp-6);
+  border-left: 1px solid var(--line);
+  color: var(--text);
+}
+
+.script-overlay-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-5);
+}
+
+.script-overlay-list h3 {
+  margin: 0;
+}
+
+.script-overlay-status {
+  margin-right: auto;
+  align-self: center;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+/* On a phone the overlay is the whole screen: the code fills it, the side panel opens under it. */
+@media (max-width: 639px) {
+  .dialog-full .dialog-body {
+    padding: var(--sp-3) var(--sp-4);
+  }
+
+  .script-overlay {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: var(--sp-3);
+  }
+
+  .script-overlay-side {
+    max-height: 40dvh;
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+/* The code: CodeMirror (editor/ui/ScriptCodeEditor, loaded with the overlay), or the plain text
+   field while it loads. It fills the overlay's code column. */
+.input.tc-input.script-code {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  padding: var(--sp-2) var(--sp-3);
+  font-family: var(--font-mono);
+  /* Larger than the inspector's preview: this is where the code is read and written. */
+  font-size: var(--fs-ui);
+  line-height: 1.5;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+  resize: none;
+  tab-size: 2;
+  /* Code reads as typed: no ">=" drawn as one glyph. */
+  font-variant-ligatures: none;
+}
+
+/* ScriptCodeEditor's own element, around CodeMirror's. */
+.script-code-host {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* CodeMirror's own theme draws in fixed colours from a style tag placed before this stylesheet;
+   the rules below match it selector for selector (or beat it) and use the tokens, so both themes
+   follow DESIGN.md. */
+.input.tc-input.script-code.cm-editor {
+  padding: 0;
+  overflow: hidden;
+}
+
+.script-code.cm-editor.cm-focused {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.script-code .cm-scroller {
+  font-family: var(--font-mono);
+  line-height: 1.5;
+}
+
+.script-code .cm-content {
+  padding: var(--sp-2) 0;
+  caret-color: var(--text);
+}
+
+.script-code .cm-line {
+  padding: 0 var(--sp-3) 0 var(--sp-2);
+}
+
+.script-code .cm-gutters {
+  border-right: 1px solid var(--line);
+  border-radius: var(--r-md) 0 0 var(--r-md);
+  background: var(--raised);
+  color: var(--faint);
+}
+
+.script-code .cm-placeholder {
+  color: var(--faint);
+}
+
+.script-code .cm-matchingBracket {
+  background: var(--line-strong);
+}
+
+.script-code .cm-activeLine {
+  background: var(--surface);
+}
+
+.script-code .cm-gutters .cm-activeLineGutter {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.script-code .cm-selectionMatch {
+  background: var(--line);
+}
+
+.script-code .cm-searchMatch {
+  background: var(--st-dry-bg);
+  outline: 1px solid var(--st-dry);
+}
+
+.script-code .cm-searchMatch-selected {
+  background: var(--line-strong);
+}
+
+/* Syntax, by @lezer/highlight's classHighlighter. Kind colours pass AA on --raised in both themes. */
+.script-code .tok-keyword {
+  color: var(--kind-condition);
+}
+
+.script-code .tok-string,
+.script-code .tok-string2 {
+  color: var(--kind-finish);
+}
+
+.script-code .tok-number,
+.script-code .tok-bool,
+.script-code .tok-atom,
+.script-code .tok-literal {
+  color: var(--kind-action);
+}
+
+.script-code .tok-propertyName {
+  color: var(--kind-trigger);
+}
+
+.script-code .tok-comment {
+  color: var(--faint);
+}
+
+.script-code .tok-invalid {
+  color: var(--danger-text);
+}
+
+/* The header's @output, @param and @value words. */
+.script-code .cm-script-directive {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* A header problem: a wavy underline, and the message in a tip on hover or with the lint panel. */
+.script-code .cm-lintRange-error {
+  background-image: none;
+  text-decoration: underline wavy var(--st-failed);
+  text-decoration-skip-ink: none;
+}
+
+.script-code .cm-lintRange-active {
+  background: var(--st-failed-bg);
+}
+
+.script-code .cm-tooltip,
+.script-code .cm-panels {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 24px var(--toolbar-shadow);
+}
+
+/* The search panel (Ctrl/Cmd+F) at the top of the code. */
+.script-code .cm-panels-top {
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.script-code .cm-panel.cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-12) var(--sp-2) var(--sp-3);
+  font-family: var(--font-ui);
+  font-size: var(--fs-ui);
+}
+
+.script-code .cm-panel.cm-search label {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.script-code .cm-textfield,
+.script-code .cm-button {
+  margin: 0;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1.5px solid var(--line-control);
+  border-radius: var(--r-sm);
+  background: var(--raised);
+  background-image: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-ui);
+}
+
+.script-code .cm-panel.cm-search [name="close"] {
+  top: var(--sp-1);
+  right: var(--sp-1);
+  width: var(--target-min);
+  height: var(--target-min);
+  color: var(--muted);
+  font-size: var(--fs-h3);
+}
+
+.script-code .cm-diagnostic {
+  padding: var(--sp-1) var(--sp-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-small);
+}
+
+.script-code .cm-diagnostic-error {
+  border-left: 3px solid var(--st-failed);
+}
+
+/* Its own width, not what is left between the cursor and the window's edge: CodeMirror measures
+   the list before it places it, so a list squeezed there stayed squeezed and touched the edge.
+   ScriptCodeEditor's tooltip space keeps it a margin inside the window. */
+.script-code .cm-tooltip-autocomplete {
+  width: max-content;
+}
+
+.script-code .cm-tooltip-autocomplete ul {
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+}
+
+.script-code .cm-tooltip-autocomplete ul li {
+  padding: var(--sp-1) var(--sp-2);
+}
+
+.script-code .cm-tooltip-autocomplete ul li[aria-selected] {
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1.5px var(--line-control);
+}
+
+.script-code .cm-completionMatchedText {
+  text-decoration: none;
+  color: var(--accent-text);
+}
+
+.script-code .cm-completionDetail {
+  margin-left: var(--sp-2);
+  font-style: normal;
+  color: var(--muted);
+}
+
+.script-code .cm-tooltip.cm-completionInfo {
+  max-width: 280px;
+  padding: var(--sp-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-small);
+}
+
+.script-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+
+.script-outputs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+}
+
+.script-outputs code,
+.script-facts code,
+.script-facts-group code,
+.script-inspector .tc-field-notset code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  color: var(--muted);
+}
+
+.script-facts-reference {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.script-facts-group {
+  margin: 0;
+}
+
+.script-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+}
+
+.script-facts dd {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}

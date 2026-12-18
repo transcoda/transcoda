@@ -16,8 +16,8 @@ describe('tokens', () => {
   });
 
   it("revokeToken returns false for another user's token", () => {
-    const a = createUser(db, { username: 'a', passwordHash: 'h' }, now);
-    const b = createUser(db, { username: 'b', passwordHash: 'h' }, now);
+    const a = createUser(db, { username: 'a', passwordHash: 'h', role: 'admin' }, now);
+    const b = createUser(db, { username: 'b', passwordHash: 'h', role: 'admin' }, now);
     insertToken(db, {
       id: 't1',
       userId: a.id,

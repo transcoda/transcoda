@@ -1,9 +1,8 @@
 import type { Context } from 'hono';
-import { requestHost } from '../auth/request-info.ts';
 import { findJob } from '../db/repos/jobs/jobs.ts';
 import type { AppDeps } from '../rpc/context.ts';
-import { sameOriginOk } from '../rpc/middleware.ts';
 import type { ResolvedAuth } from './auth-context.ts';
+import { guardRoute, type RouteRule } from './route-guard.ts';
 import { fileResponse, jobDownloadName, openRegularFile } from './test-output.ts';
 
 /**
@@ -11,6 +10,13 @@ import { fileResponse, jobDownloadName, openRegularFile } from './test-output.ts
  * `jobs.log` answers only its tail).
  */
 export const JOB_LOG_PATH = '/api/v1/jobs/:id/log/download';
+
+/** Who may call it (docs/dev/server-api.md, "Auth"). */
+export const JOB_LOG_RULE: RouteRule = {
+  permission: 'read',
+  humanOnly: 'Job logs are downloaded in the UI',
+  sameOrigin: true,
+};
 
 /**
  * Downloads the job's ffmpeg log as it is now (a running job's log may grow after; the download
@@ -24,17 +30,8 @@ export async function jobLogResponse(
   resolved: ResolvedAuth,
   remoteAddr: string,
 ): Promise<Response> {
-  const { auth } = resolved;
-  if (auth.kind === 'none') {
-    return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
-  }
-  if (auth.kind === 'token') {
-    return c.json({ code: 'FORBIDDEN', message: 'Job logs are downloaded in the UI' }, 403);
-  }
-  const host = requestHost(c.req.raw, remoteAddr, deps.trustedProxies);
-  if (!sameOriginOk(c.req.raw, host, deps.allowedHosts())) {
-    return c.json({ code: 'CSRF_FAILED', message: 'Cross-site request refused' }, 403);
-  }
+  const refused = guardRoute(c, deps, resolved, remoteAddr, JOB_LOG_RULE);
+  if (refused) return refused;
   const id = c.req.param('id') ?? '';
   const path = deps.engine.jobLogPath(id);
   // Named before the open, so nothing between the open and the response can throw.

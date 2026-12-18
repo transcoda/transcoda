@@ -12,6 +12,8 @@ import { cardDescription } from './plugin-groups.ts';
 import {
   ATTESTATION_TIP,
   CUSTOM_CATALOG_WARNING,
+  DECLARATIVE_TEXT,
+  DECLARATIVE_TIP,
   installFailureText,
   provenanceSignature,
   provenanceSource,
@@ -19,6 +21,8 @@ import {
   SERVER_LOG_DOCS,
   webLink,
 } from './plugin-text.ts';
+import { TestedBuildList } from './TestedWith.tsx';
+import { TESTED_WITH_TIP } from './tested-text.ts';
 
 export type Entry = CatalogView['plugins'][number];
 export type Version = Entry['versions'][number];
@@ -133,6 +137,15 @@ export function InstallDialog({
       ) : null}
       {target ? (
         <dl className="plugin-facts" aria-label="Where this plugin comes from">
+          {target.version.declarative ? (
+            <div>
+              <dt>
+                Kind
+                <InfoTip label="What is a declarative plugin?" text={DECLARATIVE_TIP} />
+              </dt>
+              <dd>{DECLARATIVE_TEXT}</dd>
+            </div>
+          ) : null}
           <div>
             <dt>Source</dt>
             <dd>{provenanceSource(target.catalog.official)}</dd>
@@ -145,6 +158,17 @@ export function InstallDialog({
             <dt>Checksum (SHA-256)</dt>
             <Checksum sha256={target.version.sha256} />
           </div>
+          {target.version.testedWith ? (
+            <div>
+              <dt>
+                Tested with
+                <InfoTip label="What does tested with mean?" text={TESTED_WITH_TIP} />
+              </dt>
+              <dd>
+                <TestedBuildList testedWith={target.version.testedWith} />
+              </dd>
+            </div>
+          ) : null}
           {attestation ? (
             <div>
               <dt>

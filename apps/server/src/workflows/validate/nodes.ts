@@ -9,6 +9,7 @@ import {
   type Issue,
   type JsonValue,
   type NodeInstance,
+  nodeOutputsOf,
   portShown,
   type WorkflowGraph,
 } from '@transcoda/shared';
@@ -151,7 +152,9 @@ export function checkEdges(
     }
     // An edge touching an unknown-type node gets only the existence check.
     if (!fromDef || !toDef) continue;
-    const out = fromDef.outputs.find((p) => p.id === e.from.port);
+    const out = nodeOutputsOf(from.type, fromDef.outputs, from.settings).find(
+      (p) => p.id === e.from.port,
+    );
     if (!out || !input) {
       const problems = [
         ...(out ? [] : [`${title(from, fromDef)} has no output ${e.from.port}`]),

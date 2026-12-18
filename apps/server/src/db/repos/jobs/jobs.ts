@@ -18,10 +18,12 @@ import {
 export {
   deleteApproval,
   findApproval,
+  findApprovalAnswer,
   findApprovalResume,
   insertApproval,
   listApprovals,
   parkedBytes,
+  recordApprovalAnswer,
   setApprovalResume,
 } from './approvals.ts';
 export {

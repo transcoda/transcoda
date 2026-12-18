@@ -1,6 +1,6 @@
 // A declarative plugin (a JSON document) in the real host: read as data, run by the SDK's runner,
 // with the same secret tokens and fetch channel as a code plugin.
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,16 @@ import { type HostHandle, spawnHost, startHost } from '../plugins/testing/spawn.
 const EXAMPLE = fileURLToPath(
   new URL('../../../../examples/plugins/larchlight.plugin.json', import.meta.url),
 );
+const CHIRPLINE = fileURLToPath(
+  new URL('../../../../examples/plugins/chirpline.plugin.json', import.meta.url),
+);
 const SETTINGS = { url: 'http://larchlight:7070', apiKey: 'K-SECRET-42', mappings: [] };
+
+// Long, distinctive parts of the secret webhook url, so a leak check cannot match other message
+// text by chance; each is longer than the redactor's minimum, so each is redacted on its own too.
+const HOOK_ID = 'HookId-2b6e0f9d71a4';
+const HOOK_TOKEN = 'S3cr3tHookToken-c5a17e3f08d2';
+const LEAK = new RegExp(`${HOOK_ID}|${HOOK_TOKEN}`);
 
 const started: HostHandle[] = [];
 afterEach(async () => {
@@ -22,7 +31,8 @@ afterEach(async () => {
 
 let dir = '';
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'declarative-host-'));
+  // The real path: the sandbox's read grant names the file itself, not a link to it.
+  dir = await realpath(await mkdtemp(join(tmpdir(), 'declarative-host-')));
 });
 afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
@@ -42,6 +52,20 @@ describe('plugin host, declarative plugin', () => {
       network: [{ setting: 'url', label: 'Larchlight URL' }],
     });
     expect(h.ready.integration).toMatchObject({ allowedOrigins: ['$settings.url'] });
+    // Read as a document, so it says so; the server holds a stored claim to this.
+    expect(h.ready.manifest.declarative).toBe(true);
+  });
+
+  it('a JavaScript bundle never reports itself declarative, whatever it exports', async () => {
+    const code = join(dir, 'claims.js');
+    await writeFile(
+      code,
+      'export default { name: "claims", version: "1.0.0", sdk: "^1", nodes: [], declarative: true };\n',
+    );
+    const h = await spawnHost({ hostPath: hostPath(), bundlePath: code, settings: {} });
+    started.push(h);
+    expect(h.ready.manifest.name).toBe('claims');
+    expect(h.ready.manifest).not.toHaveProperty('declarative');
   });
 
   it('runs a step through the fetch channel with the secret as a token', async () => {
@@ -87,6 +111,75 @@ describe('plugin host, declarative plugin', () => {
     });
     const result = (await h.next('result')) as Result;
     expect(result).toMatchObject({ id: 'run-1', ok: true, result: { ok: true } });
+  });
+
+  it('sends a secret webhook url only as its origin and a token', async () => {
+    const hook = `https://chirpline.example.test/api/hooks/${HOOK_ID}/${HOOK_TOKEN}`;
+    const h = await spawnHost({
+      hostPath: hostPath(),
+      bundlePath: CHIRPLINE,
+      settings: { webhook: hook },
+    });
+    started.push(h);
+    expect(h.ready.manifest).toMatchObject({
+      network: [{ setting: 'webhook', label: 'Webhook URL' }],
+    });
+    h.send({
+      v: PROTOCOL_VERSION,
+      id: 'run-1',
+      type: 'call',
+      hook: 'run',
+      nodeType: 'chirpline:post',
+      nodeVersion: 1,
+      ctx: {
+        ...jsonContext,
+        originalPath: '/media/a.mkv',
+        newPath: '/media/a.mkv',
+        replacedTo: null,
+        beforeBytes: 2,
+        afterBytes: 1,
+        outcome: 'replaced',
+        containerChanged: false,
+        problemsSoFar: [],
+        jobUrl: null,
+        workflowName: 'Shrink',
+      },
+      settings: { thread: '42' },
+    });
+    const fetch = await h.next('fetch');
+    expect(JSON.stringify(fetch)).not.toMatch(LEAK);
+    expect(fetch.input).toMatchObject({
+      url: 'https://chirpline.example.test/__TRANSCODA_SECRET__webhook__surl__?wait=true&thread_id=42',
+      method: 'POST',
+    });
+    h.send({
+      v: PROTOCOL_VERSION,
+      id: fetch.id,
+      type: 'fetch-result',
+      ok: false,
+      error: { kind: 'refused', message: `echoed ${hook}` },
+    });
+    const result = (await h.next('result')) as Result;
+    expect(JSON.stringify(result)).not.toMatch(LEAK);
+    expect(result).toMatchObject({ id: 'run-1', ok: true, result: { ok: false } });
+  });
+
+  it('tokenizes a candidate webhook url of Check connection as the plugin sees it', async () => {
+    const h = await spawnHost({ hostPath: hostPath(), bundlePath: CHIRPLINE, settings: {} });
+    started.push(h);
+    h.send({
+      v: PROTOCOL_VERSION,
+      id: 'test-1',
+      type: 'test',
+      settings: {
+        webhook: `https://Chirpline.example.test:443/api/hooks/${HOOK_ID}/${HOOK_TOKEN}`,
+      },
+    });
+    const fetch = await h.next('fetch');
+    expect(JSON.stringify(fetch)).not.toMatch(LEAK);
+    expect(fetch.input).toMatchObject({
+      url: 'https://chirpline.example.test/__TRANSCODA_SECRET__webhook__surl__',
+    });
   });
 
   it('refuses a document that does not check, with the reason', async () => {

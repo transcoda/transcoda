@@ -3,6 +3,7 @@ import {
   type JsonValue,
   RUN_SUBWORKFLOW_TYPE,
   RunSubworkflowSettingsSchema,
+  SCRIPT_TYPE,
   SUBWORKFLOW_END_TYPE,
   SUBWORKFLOW_START_TYPE,
   type WorkflowGraph,
@@ -29,13 +30,15 @@ function isObject(v: JsonValue): v is Record<string, JsonValue> {
 }
 
 /**
- * Node types whose settings a parent can never override: the start/end IO nodes, and nested
- * Run nodes (a parent must not re-pin a sub-workflow its child runs; no deep override paths).
+ * Node types whose settings a parent can never override: the start/end IO nodes, nested Run
+ * nodes (a parent must not re-pin a sub-workflow its child runs; no deep override paths), and
+ * Script nodes (code changes only in its own node, where the save gate sees it).
  */
 const NOT_OVERRIDABLE: string[] = [
   SUBWORKFLOW_START_TYPE,
   SUBWORKFLOW_END_TYPE,
   RUN_SUBWORKFLOW_TYPE,
+  SCRIPT_TYPE,
 ];
 
 export function subworkflowSettings(

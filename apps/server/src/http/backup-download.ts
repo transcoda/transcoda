@@ -1,14 +1,20 @@
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import type { Context } from 'hono';
-import { requestHost } from '../auth/request-info.ts';
 import { backupDirOf, findBackupFile } from '../db/backup.ts';
 import type { AppDeps } from '../rpc/context.ts';
-import { sameOriginOk } from '../rpc/middleware.ts';
 import type { ResolvedAuth } from './auth-context.ts';
+import { guardRoute, type RouteRule } from './route-guard.ts';
 
 /** Route of the download, under /api/v1 (outside the oRPC contract: it streams a file). */
 export const BACKUP_DOWNLOAD_PATH = '/api/v1/system/backups/:name/download';
+
+/** Who may call it (docs/dev/server-api.md, "Auth"). */
+export const BACKUP_DOWNLOAD_RULE: RouteRule = {
+  permission: 'backups:manage',
+  humanOnly: 'Backups are downloaded in the UI',
+  sameOrigin: true,
+};
 
 /**
  * Streams one backup as an attachment. A backup holds the password and token hashes and the
@@ -23,17 +29,8 @@ export function backupDownload(
   resolved: ResolvedAuth,
   remoteAddr: string,
 ): Response {
-  const { auth } = resolved;
-  if (auth.kind === 'none') {
-    return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
-  }
-  if (auth.kind === 'token') {
-    return c.json({ code: 'FORBIDDEN', message: 'Backups are downloaded in the UI' }, 403);
-  }
-  const host = requestHost(c.req.raw, remoteAddr, deps.trustedProxies);
-  if (!sameOriginOk(c.req.raw, host, deps.allowedHosts())) {
-    return c.json({ code: 'CSRF_FAILED', message: 'Cross-site request refused' }, 403);
-  }
+  const refused = guardRoute(c, deps, resolved, remoteAddr, BACKUP_DOWNLOAD_RULE);
+  if (refused) return refused;
   const name = c.req.param('name') ?? '';
   const found = findBackupFile(backupDirOf(deps.config.configDir), name);
   if (!found) return c.json({ error: 'NOT_FOUND' }, 404);

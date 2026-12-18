@@ -1,6 +1,7 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Capabilities } from '@transcoda/contract';
+import { AuditService } from '../auth/audit.ts';
 import { createAllowedHosts } from '../auth/host-check.ts';
 import { LoginRateLimiter } from '../auth/rate-limit.ts';
 import { parseTrustedProxies } from '../auth/request-info.ts';
@@ -29,6 +30,7 @@ import { loadLimits } from '../plugins/runtime/limits.ts';
 import { PluginRestartGate } from '../plugins/runtime/restart-gate.ts';
 import { PluginService, type PluginServiceDeps } from '../plugins/service/service.ts';
 import type { AppDeps } from '../rpc/context.ts';
+import { ScriptHost } from '../script-host/script-host.ts';
 import { AppUpdateChecker } from '../system/app-update.ts';
 import { usableInstallDir } from '../system/browse.ts';
 import { HealthService } from '../system/health.ts';
@@ -101,6 +103,7 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
   // What Encode video and validation may use: the probe as the "Encoding device" setting allows.
   const encodingCaps = (): Capabilities => effectiveCapabilities(caps, readEncodeDevice(db));
   const registry = input.nodes ? new NodeRegistry(input.nodes) : createCoreRegistry();
+  const audit = new AuditService({ db, now, log: input.log });
   const workflows = new WorkflowService({
     db,
     registry,
@@ -114,6 +117,22 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
     input.hooks ??
     new PluginHooksRunner({ log: input.log, now, timeoutMs: loadLimits(db).hookTimeoutMs });
   const restartGate = new PluginRestartGate();
+  // Script nodes run in their own process as a plugin user, from the plugin hosts' range
+  // (docs/dev/scripts.md); TRANSCODA_SCRIPTS=false starts none.
+  const scripts = config.scripts
+    ? new ScriptHost({
+        hostPath: config.scriptHostPath,
+        users:
+          config.pluginIsolation === null
+            ? null
+            : {
+                take: () => plugins.supervisor.hostUsers?.take() ?? null,
+                release: async (uid) => plugins.supervisor.hostUsers?.release(uid),
+              },
+        log: input.log,
+        ...(input.identityOf ? { identityOf: input.identityOf } : {}),
+      })
+    : null;
   const engine = new EngineService({
     db,
     config,
@@ -130,6 +149,7 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
     ...(input.timeZone !== undefined ? { timeZone: input.timeZone } : {}),
     hooks,
     restartGate,
+    ...(scripts ? { scripts } : {}),
   });
   const plugins = new PluginService({
     db,
@@ -198,7 +218,8 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
     // In the install folder: `pnpm notices` writes it there, the image copies it to `/app/`.
     thirdPartyFile: input.thirdPartyFile ?? resolve(installDir, 'third-party.json'),
     sessions: new SessionService(db, now),
-    tokens: new TokenService(db, now),
+    tokens: new TokenService(db, now, audit),
+    audit,
     limiter: new LoginRateLimiter({ now: () => now().getTime() }),
     setupRequired: () => countUsers(db) === 0,
     capabilities: () => caps,
@@ -228,7 +249,9 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
       },
       now,
       log: input.log,
+      ...(scripts ? { scripts } : {}),
     }),
+    scripts,
     plugins,
     discovery: new PluginDiscoveryService({
       plugin: (name) => plugins.get(name),

@@ -40,6 +40,7 @@ import { type AutoPick, modelChanges, modelFromProbe } from '../model/model.ts';
 import { branchOutputs, type FinishOrderDeps, fileOutputs, finishOrder } from './finish-order.ts';
 import { picksOf, pluginGuard } from './model-diff.ts';
 import { nodeSettings } from './node-settings.ts';
+import { dataKey, keepScriptValues, scriptContext, title, traceSource } from './script-steps.ts';
 import { traceInput } from './trace-input.ts';
 import type {
   DamagedBranch,
@@ -122,10 +123,6 @@ function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function dataKey(workflowPath: string[], nodeId: string): string {
-  return `${workflowPath.join('/')}/${nodeId}`;
-}
-
 /** A Render that runs with Quality check on: its Damaged output is shown. */
 function checksQuality(def: AnyNodeDefinition, n: NodeInstance): boolean {
   return n.type === RENDER_TYPE && fileOutputs(def, n).includes(RENDER_DAMAGED_PORT);
@@ -162,10 +159,6 @@ type Source = NonNullable<TraceEntry['source']>;
 
 function sourceField(source: Source | undefined): { source?: Source } {
   return source === undefined ? {} : { source };
-}
-
-function title(n: NodeInstance, def: AnyNodeDefinition): string {
-  return n.label ?? def.title;
 }
 
 class Walker {
@@ -228,7 +221,7 @@ class Walker {
   def(n: NodeInstance, path: string[], phase: Phase = 'pass'): AnyNodeDefinition {
     const entry = this.deps.registry.get(n.type);
     if (!entry) return this.fail(n.id, path, 'pass', `unknown node type ${n.type}`);
-    this.sources.set(dataKey(path, n.id), entry.source.kind);
+    this.sources.set(dataKey(path, n.id), traceSource(n, entry.source.kind));
     const down = entry.unavailable?.() ?? null;
     if (down !== null && n.bypassed !== true) {
       return this.fail(n.id, path, phase, `${title(n, entry.def)} can't run: ${down}`);
@@ -266,10 +259,12 @@ class Walker {
     return {
       // Server-side only: a plugin node pinned to an older version is migrated by its host.
       nodeVersion: n.typeVersion,
-      // Server-side only too (wireContext strips it): the engine's tools for core nodes.
+      // Server-side only too (wireContext strips them): the engine's tools for core nodes, and a
+      // Script node's steps so far (script-steps.ts).
       ...(this.deps.core && this.deps.registry.get(n.type)?.source.kind === 'core'
         ? { core: this.deps.core }
         : {}),
+      ...scriptContext(n, this.steps, this.deps.registry, this.memo),
       probe: this.input.probe,
       file: this.input.file,
       data,
@@ -487,6 +482,8 @@ class Walker {
             () => traceInput({ model: modelFromProbe(this.input.probe), settings, data }),
           );
           port = result.port;
+          // A Script node's values, for later nodes' data inputs (the memo, as a data node's).
+          keepScriptValues(this.memo, path, n, result.findings);
           if (n.type === CHECK_SOURCE_TYPE && port === CHECK_SOURCE_DAMAGED_PORT) {
             // Only finish steps follow (validation); none renders or writes (the build).
             if (path.length > 0) this.fail(id, path, 'decide', CHECK_SOURCE_NESTED_TEXT);

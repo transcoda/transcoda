@@ -38,11 +38,13 @@ const fromRaw = (r: RawToken): TokenRow => ({
   revokedAt: r.revoked_at,
 });
 
-export function toApiToken(row: TokenRow): ApiToken {
+/** The token as the API shows it; `granted` is what its owner's role grants now. */
+export function toApiToken(row: TokenRow, granted: readonly TokenScope[]): ApiToken {
   return {
     id: row.id,
     name: row.name,
     scopes: row.scopes,
+    effectiveScopes: row.scopes.filter((s) => granted.includes(s)),
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
     lastUsedAt: row.lastUsedAt,
@@ -74,6 +76,11 @@ export function findTokenByHash(db: Database, tokenHash: string): TokenRow | nul
   return r ? fromRaw(r) : null;
 }
 
+export function findTokenById(db: Database, id: string): TokenRow | null {
+  const r = db.prepare('SELECT * FROM api_tokens WHERE id = ?').get(id) as RawToken | undefined;
+  return r ? fromRaw(r) : null;
+}
+
 export function listTokens(db: Database, userId: string): TokenRow[] {
   const rows = db
     .prepare('SELECT * FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC, id')
@@ -92,6 +99,33 @@ export function revokeToken(db: Database, id: string, userId: string, now: Date)
   );
 }
 
+/** Revokes every token of `userId` not revoked yet; returns how many it revoked. */
+export function revokeTokensOfUser(db: Database, userId: string, now: Date): number {
+  return db
+    .prepare('UPDATE api_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
+    .run(now.toISOString(), userId).changes;
+}
+
 export function touchTokenLastUsed(db: Database, id: string, now: Date): void {
   db.prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?').run(now.toISOString(), id);
+}
+
+/** A token's name, or null when there is no such token. */
+export function findTokenName(db: Database, id: string): string | null {
+  const r = db.prepare('SELECT name FROM api_tokens WHERE id = ?').get(id) as
+    | { name: string }
+    | undefined;
+  return r?.name ?? null;
+}
+
+/**
+ * Sets `last_used_at` on a token never used before; true only for the call that set it, so a
+ * token's first use is recorded once even when two requests race.
+ */
+export function markTokenFirstUse(db: Database, id: string, now: Date): boolean {
+  return (
+    db
+      .prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND last_used_at IS NULL')
+      .run(now.toISOString(), id).changes > 0
+  );
 }

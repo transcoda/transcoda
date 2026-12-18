@@ -9,7 +9,7 @@ import type { SavingsFileRow } from '../../db/repos/library-savings.ts';
 import { resolutionClass } from '../../db/repos/library-stats.ts';
 import { createEmbedSidecarSubtitles } from '../../nodes/core/embed-subtitles.ts';
 import { createExtractSubtitles } from '../../nodes/core/extract-subtitles.ts';
-import type { CoreTools } from '../../nodes/core-tools.ts';
+import type { CoreTools, ScriptRunner } from '../../nodes/core-tools.ts';
 import { NodeRegistry, type RegisteredNode } from '../../nodes/registry.ts';
 import { copyPictures, isIdentity, kept, streamCodecArgs } from '../model/model.ts';
 import { laneFor, pictureOf, sizeGateDecides } from '../pipeline/pipeline.ts';
@@ -89,8 +89,12 @@ export function estimateTools(
   workflowId: string,
   version: number,
   fp: string,
+  scripts?: ScriptRunner,
 ): CoreTools {
   return {
+    // The estimate runs scripts too: the file's path decides as it would in a real run.
+    library: null,
+    ...(scripts ? { runScript: (input) => scripts.run(input) } : {}),
     checkSource: async () => ({ kind: 'ok', warnings: [] }),
     detectCrop: async () => ({ kind: 'none' }),
     alreadyProcessed: (q) =>
@@ -113,6 +117,8 @@ export interface EstimateWalk {
   graph: WorkflowGraph;
   workflowId: string;
   version: number;
+  /** Runs Script node code (absent: Script nodes take their error output). */
+  scripts?: ScriptRunner;
   /** The walk's deps without `core` (bound per file). */
   deps: Omit<WalkDeps, 'core'>;
 }
@@ -139,7 +145,7 @@ export async function fileOutcome(w: EstimateWalk, file: SavingsFileRow): Promis
   }
   const deps: WalkDeps = {
     ...w.deps,
-    core: estimateTools(w.db, w.workflowId, w.version, file.fingerprint),
+    core: estimateTools(w.db, w.workflowId, w.version, file.fingerprint, w.scripts),
   };
   const input = {
     graph: w.graph,

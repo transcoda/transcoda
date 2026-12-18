@@ -27,7 +27,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 
 ## Features
 
-- **Workflows you can see.** Drag nodes onto a canvas and wire them up: conditions ("is it HEVC?", "has a German audio track?", "already been through this workflow?"), actions (encode, keep languages, set default tracks, reorder, remux) and finish steps. Notes on the canvas explain what a workflow does, and shared values let one list of languages feed every node that needs it.
+- **Workflows you can see.** Drag nodes onto a canvas and wire them up: conditions ("is it HEVC?", "has a German audio track?", "already been through this workflow?"), actions (encode, keep languages, set default tracks, reorder, remux) and finish steps. Notes on the canvas explain what a workflow does, and shared values let one list of languages feed every node that needs it. When no condition fits, a Script node runs a few lines of JavaScript of your own, in a sandbox, written in a full-size code editor that suggests the file's facts as you type ([details](docs/script-node.md)).
 - **Try before anything changes.** A dry run on one file encodes it for real, verifies it and measures the saving, but writes nothing to your library. Play or download the result from the job page. When a file went the wrong way, open its job in the editor: the file stays pinned, so you change the workflow and dry run that same file again. When it looks right, activate that version of the workflow; saving never changes what runs.
 - **Safe by default.** Every file is rewritten at most once. The result is checked (duration, streams, a decode test) before it replaces the original, a Quality gate can keep the original when the result scores too low on VMAF, the original goes to a recycle folder, and a crash halfway through never leaves a broken file behind. Add an Approval step and nothing is replaced until you approve the result on the job page.
 - **Uses your GPU.** NVIDIA (NVENC) and Intel (Quick Sync) encoders are detected and used automatically, with a software fallback if a hardware encode fails. AMD GPUs can encode through VA-API when you choose a VA-API encoder in Encode video; that path is new and not yet checked on real AMD hardware, so `auto` does not pick it.
@@ -55,7 +55,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 | Plugins signed and sandboxed | ✅ | not documented | not documented | not documented |
 | Prometheus metrics | ✅ | ❌ | ❌ | not documented |
 | REST API · MCP server for AI assistants | ✅ · ✅ | ✅ · community | ✅ · ❌ | ✅ · ❌ |
-| Login | one admin account · more users [planned](https://github.com/transcoda/transcoda/issues/312) | users, roles, SSO | none; use a proxy | 💲 paid |
+| Login | users with roles, invite links · SSO [planned](https://github.com/transcoda/transcoda/issues/238) | users, roles, SSO | none; use a proxy | 💲 paid |
 | Runs on | Docker | Docker, Windows, macOS, Linux | Docker, pip, Windows, macOS | Docker, Windows, macOS, Linux |
 | Licence · price | GPL-3.0 · free, everything included | closed · free, Pro from $49.99/yr | GPL-3.0 · free, supporter tier | closed · free, from $59.99/yr |
 
@@ -85,8 +85,8 @@ More in [`examples/workflows`](examples/workflows).
 | **Path taken**: step through the graph and see why. | **Dry run**: encode and measure for real, change nothing. |
 | ![A result waiting for approval: 12.1 GB to 5.31 GB, with Approve and Reject, and before and after per track](docs/images/approval.png) | ![A movie library's statistics: 45 files, 83.8 GB saved, and a likely saving of 43.3 to 54.8 GB if Save space ran on the rest](docs/images/library-stats.png) |
 | **Approval**: a person says yes before the original goes. | **Statistics**: what a library holds, and what it would still save. |
-| ![The Plugins page with the official catalog: Bazarr, Radarr, Seerr and Sonarr](docs/images/plugins.png) | |
-| **Plugins**: signed, sandboxed integrations. | |
+| ![The Plugins page with the official catalog: Bazarr, Radarr, Seerr and Sonarr](docs/images/plugins.png) | ![A Script node's code in the full-size editor: a script that sends a file to 4K or HDR, HD or Already small by its codec, height and size, with suggestions for the video stream's fields open at the cursor and the outputs, parameter and facts listed beside the code](docs/images/script-editor.png) |
+| **Plugins**: signed, sandboxed integrations. | **Script node**: your own rule, with suggestions as you type. |
 
 ## Install
 
@@ -125,6 +125,8 @@ services:
 
 Then open `http://<host>:8080` and create the admin account. Add a library for a media folder, pick an example workflow, try it on one file, and activate it when the plan looks right.
 
+To let other people in, invite them under **Settings → Users**: you pick a user name and a role (Admin, Editor, Operator or Viewer), and Transcoda makes a one-time link where they choose their own password. Locked out of the only admin account? `docker compose exec -u 1000:1000 transcoda node /app/server/main.js --reset-admin <username>` prints a password-reset link (use your `PUID:PGID`; add `--revoke-tokens` to also revoke that account's API tokens). Details: [Users, roles and API tokens](docs/users.md).
+
 Image tags: `latest` (newest release), `0.1` (newest 0.1.x), `0.1.0` (exact), `main` (unreleased builds). See [`docs/releasing.md`](docs/releasing.md).
 
 Every image built by our GitHub Actions carries a signed build provenance and a package list (SBOM). To check that a release image really came from this repository's Docker workflow, built from that release's tag, with the [GitHub CLI](https://cli.github.com/) (here for 0.8.0):
@@ -146,7 +148,7 @@ Each release's notes name the image's digest (`ghcr.io/transcoda/transcoda@sha25
 - The container also gives the server the groups of any `/dev/dri/*` or `/dev/mpp_service` devices you pass in. Existing files in `/config` are not re-owned unless `TRANSCODA_CHOWN_CONFIG=1`.
 - With `--user uid:gid` (or `user:` in compose) the user switch is skipped; the mounted `/config` and `/transcode` must then be writable by that user.
 - Keep the `cap_drop`/`cap_add`, `no-new-privileges`, `read_only` and `tmpfs` lines from the example: they are what the security notes in `docs/plugin-sdk.md` assume. Never run the container privileged, with `seccomp=unconfined`, or with the Docker socket mounted — a plugin that reaches `docker.sock` is root on the host.
-- Hardware transcoding: for NVIDIA see the commented block in `docker/docker-compose.yml`. For an Intel GPU (Quick Sync), pass its render node, for example `devices: ["/dev/dri/renderD128:/dev/dri/renderD128"]` (or all of `/dev/dri`); Transcoda finds Intel GPUs by their render node, so `/dev/dri/by-path` is not needed. NVIDIA and Intel GPUs can be used together: set their order in Settings → Queue. An AMD GPU is passed in the same way; it encodes only with a VA-API encoder named in Encode video (`hevc_vaapi`, `h264_vaapi`, `av1_vaapi`), see [docs/encode-video.md](docs/encode-video.md#amd-gpus-va-api).
+- Hardware transcoding: for NVIDIA see the commented block in `docker/docker-compose.yml`. For an Intel GPU (Quick Sync), pass its render node, for example `devices: ["/dev/dri/renderD128:/dev/dri/renderD128"]` (or all of `/dev/dri`); Transcoda finds Intel GPUs by their render node, so `/dev/dri/by-path` is not needed. NVIDIA and Intel GPUs can be used together: set their order in Settings → Queue. An Intel GPU with two video engines (Intel Arc, for example) runs two encodes at once. An AMD GPU is passed in the same way; it encodes only with a VA-API encoder named in Encode video (`hevc_vaapi`, `h264_vaapi`, `av1_vaapi`), see [docs/encode-video.md](docs/encode-video.md#amd-gpus-va-api).
 - In a Proxmox LXC container, pass the render node into the container first, with the host's `render` group id: `dev0: /dev/dri/renderD128,gid=993` in `/etc/pve/lxc/<id>.conf` (use the next free `devN`; `getent group render` on the host prints the gid), then restart the container.
 
 Build the image yourself from the repo root: `docker build -f docker/Dockerfile -t transcoda:dev .`
@@ -155,7 +157,7 @@ Build the image yourself from the repo root: `docker build -f docker/Dockerfile 
 
 ### Environment variables
 
-The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server also uses `PUID`/`PGID` for the files it replaces), `TZ` (local time zone for run hours and the Jobs page's days; UTC when unset), `TRANSCODA_ALLOWED_HOSTS` and `TRANSCODA_TRUSTED_PROXIES` (reverse proxy), `TRANSCODA_SECRET_KEY`, `TRANSCODA_FFPROBE_PATH` and `TRANSCODA_OUTPUT_ROOTS`. The full list with defaults is in [`docs/env.md`](docs/env.md). Server name, theme, recycle limits and the plugin call timeout are changed in the UI under Settings; environment variables are shown there read-only.
+The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server also uses `PUID`/`PGID` for the files it replaces), `TZ` (local time zone for run hours and the Jobs page's days; UTC when unset), `TRANSCODA_ALLOWED_HOSTS` and `TRANSCODA_TRUSTED_PROXIES` (reverse proxy), `TRANSCODA_SECRET_KEY`, `TRANSCODA_FFPROBE_PATH` and `TRANSCODA_OUTPUT_ROOTS`. The full list with defaults is in [`docs/env.md`](docs/env.md). Server name, theme, recycle limits, the plugin call timeout and how long the audit log is kept are changed in the UI under Settings; environment variables are shown there read-only.
 
 ## Documentation
 
@@ -164,6 +166,8 @@ The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server 
 - [Likely savings: what a workflow would save on a library](docs/likely-savings.md)
 - [Plugins: install and set up](docs/plugins.md) · [write your own](docs/plugin-sdk.md) · [settings forms](docs/settings-forms.md)
 - [MCP server for AI assistants](docs/mcp.md)
+- [Users, roles and API tokens](docs/users.md)
+- [Audit log: who changed what](docs/audit-log.md)
 - [Metrics for Prometheus, Grafana and Home Assistant](docs/metrics.md)
 - [Releases and versioning](docs/releasing.md) · [Changelog](CHANGELOG.md)
 - [How Transcoda compares with Tdarr, Unmanic and FileFlows](docs/comparison.md)

@@ -204,3 +204,37 @@ export function renderUrl(template: string, values: TemplateValues): string {
   }
   return out + rest;
 }
+
+/**
+ * Renders a request url that starts with a secret url setting (`{settings.webhook}`). The url is
+ * put in exactly as the plugin holds it, never parsed and written again, so the host finds it
+ * whole and sends the proxy a token instead (a url written again could differ and would be
+ * refused). Only a query may follow: the template's own (`?wait=true`, its values encoded) and
+ * then `query`, joined to the url's query when it has one. There is no path to add, so nothing can
+ * climb out of the secret path.
+ */
+export function renderSecretUrl(
+  template: string,
+  values: TemplateValues,
+  query: readonly [string, string][] = [],
+): string {
+  const [base, ...after] = parseTemplate(template);
+  if (base === undefined || typeof base === 'string' || base.scope !== 'settings') {
+    throw new TemplateError('a request url must start with a url setting, such as {settings.url}');
+  }
+  const out = asText(valueFor(values, base));
+  let rest = '';
+  for (const part of after) {
+    rest += typeof part === 'string' ? part : encodeUrlValue(asText(valueFor(values, part)));
+  }
+  if (rest !== '' && !rest.startsWith('?')) {
+    throw new TemplateError('a secret url may be followed only by a query ("?…")');
+  }
+  if (rest.includes('#')) throw new TemplateError('a request url has no #fragment');
+  const params = [rest.slice(1), new URLSearchParams([...query]).toString()].filter(
+    (p) => p !== '',
+  );
+  if (params.length === 0) return out;
+  const join = !out.includes('?') ? '?' : out.endsWith('?') || out.endsWith('&') ? '' : '&';
+  return `${out}${join}${params.join('&')}`;
+}

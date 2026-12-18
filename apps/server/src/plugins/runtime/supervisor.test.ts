@@ -64,7 +64,7 @@ function setup(
     // A child answers ready with its own manifest name, taken from the bundle path.
     c.manifest = {
       ...TEST_MANIFEST,
-      name: /([^/]+)\.js$/.exec(c.opts.bundlePath)?.[1] ?? 'example',
+      name: /([^/]+)\.js$/.exec(c.opts.bundlePath ?? '')?.[1] ?? 'example',
     };
     configure(c, i);
   });

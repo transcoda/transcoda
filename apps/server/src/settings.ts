@@ -9,7 +9,13 @@ import {
   type Theme,
   ThemeSchema,
 } from '@transcoda/contract';
-import { DEFAULT_LIMITS } from '@transcoda/shared';
+import {
+  AUDIT_RETENTION_DAYS_MAX,
+  AUDIT_RETENTION_DAYS_MIN,
+  DEFAULT_LIMITS,
+  USER_LINK_DAYS_MAX,
+  USER_LINK_DAYS_MIN,
+} from '@transcoda/shared';
 import { type ZodType, z } from 'zod';
 import { ALWAYS_ALLOWED_HOSTS } from './auth/host-check.ts';
 import {
@@ -67,6 +73,8 @@ const ROW_SCHEMAS = {
   encodeDevice: EncodeDeviceSchema,
   gpuOrder: z.array(GpuIdSchema).max(16),
   pluginDevMode: z.boolean(),
+  auditRetentionDays: z.number().int().min(AUDIT_RETENTION_DAYS_MIN).max(AUDIT_RETENTION_DAYS_MAX),
+  userLinkDays: z.number().int().min(USER_LINK_DAYS_MIN).max(USER_LINK_DAYS_MAX),
 } satisfies Partial<Record<keyof typeof SETTING_KEYS, ZodType>>;
 
 const FINISH_RUN_KEY = 'plugins.limits.finishRunTimeoutMs';
@@ -233,10 +241,18 @@ function pinnedVendorWorkflows(
   return out;
 }
 
-/** The encode lane: one job, or one per GPU when the scheduler gives each GPU its own slot. */
+/**
+ * The encode lane: one job, or one per GPU when the scheduler gives each GPU its own slot (two on
+ * an Intel GPU with two video engines).
+ */
 function encodeLaneLabel(caps: Capabilities, stored: string, order: string[]): string {
-  const n = encodeSlots(caps, parseEncodeDevice(stored), order).length;
-  return n > 1 ? `Encode ×${n} (one per GPU)` : 'Encode';
+  const slots = encodeSlots(caps, parseEncodeDevice(stored), order);
+  const n = slots.length;
+  if (n <= 1) return 'Encode';
+  const gpus = new Set(slots.map((s) => s.gpuId)).size;
+  if (gpus === n) return `Encode ×${n} (one per GPU)`;
+  if (gpus === 1) return `Encode ×${n} (one per video engine)`;
+  return `Encode ×${n} (one per GPU, two on an Intel GPU with two video engines)`;
 }
 
 function isolationMode(config: Config): Settings['plugins']['isolation']['mode'] {
@@ -295,6 +311,8 @@ export function readSettings(deps: SettingsDeps): Settings {
       devMode: editable(deps, 'pluginDevMode'),
       devDir: fromEnv(deps, 'TRANSCODA_PLUGIN_DEV_DIR', config.pluginDevDir),
     },
+    audit: { retentionDays: editable(deps, 'auditRetentionDays') },
+    users: { linkDays: editable(deps, 'userLinkDays') },
     about: { version: deps.version, node: process.versions.node },
   };
 }
@@ -310,6 +328,8 @@ const FIELD_KEYS = {
   encodeDevice: SETTING_KEYS.encodeDevice,
   gpuOrder: SETTING_KEYS.gpuOrder,
   pluginDevMode: SETTING_KEYS.pluginDevMode,
+  auditRetentionDays: SETTING_KEYS.auditRetentionDays,
+  userLinkDays: SETTING_KEYS.userLinkDays,
 } as const satisfies Record<keyof SettingsUpdateInput, SettingKey>;
 
 /**

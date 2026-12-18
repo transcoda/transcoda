@@ -1,7 +1,9 @@
 import { ORPCError } from '@orpc/client';
+import { ROLES } from '@transcoda/shared';
 import { useId, useState } from 'react';
 import { api } from '../api/client.ts';
 import { describeError } from '../api/errors.ts';
+import { useRole } from '../auth/use-auth.ts';
 import { useToast } from '../components/Toast.tsx';
 import { FieldIssue, FormError, SaveRow } from './SectionForm.tsx';
 import { SettingRow } from './SettingRow.tsx';
@@ -78,9 +80,13 @@ function PasswordField({
   );
 }
 
-/** Account: change the signed-in person's password; their other browser sessions are signed out. */
+/**
+ * Account: the signed-in person's role (read-only; an admin changes it), and their password; a
+ * change signs their other browser sessions out.
+ */
 export function AccountSection() {
   const id = useId();
+  const role = useRole();
   const toast = useToast();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -120,6 +126,11 @@ export function AccountSection() {
         void save();
       }}
     >
+      {role !== null ? (
+        <SettingRow label="Role" hint={ROLES[role].description}>
+          {ROLES[role].label}
+        </SettingRow>
+      ) : null}
       <PasswordField
         id={`${id}-current`}
         label="Current password"

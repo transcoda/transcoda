@@ -4,12 +4,14 @@ import { serve } from '@hono/node-server';
 import { createApp } from './app/app.ts';
 import { createDeps } from './app/bootstrap.ts';
 import { exitCodeFor } from './app/exit-code.ts';
+import { runResetAdmin } from './app/reset-admin.ts';
 import { ConfigError, loadConfig } from './platform/config.ts';
 import { createLogger } from './platform/logger.ts';
 import { installProcessGuards } from './platform/process-guards.ts';
 import { VERSION } from './platform/version.ts';
 import { runCheckPlugin } from './plugins/runtime/check-plugin.ts';
 import { IsolationError } from './plugins/runtime/isolation.ts';
+import { runCheckScriptHost } from './script-host/check.ts';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -63,6 +65,7 @@ async function main(): Promise<void> {
       .catch((err: unknown) => {
         log.error(`engine stop failed: ${err instanceof Error ? err.message : 'unknown error'}`);
       })
+      .then(() => deps.scripts?.stop())
       .then(() => deps.plugins.stop())
       .catch((err: unknown) => {
         log.error(`plugins stop failed: ${err instanceof Error ? err.message : 'unknown error'}`);
@@ -80,9 +83,19 @@ async function main(): Promise<void> {
   process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
-// `--check-plugin` is a one-shot: no config, no database, no ffmpeg probe, no secret key.
-if (process.argv.includes('--check-plugin')) {
+// `--check-plugin` and `--check-script-host` are one-shots: no config, no database, no ffmpeg probe,
+// no secret key.
+// `--reset-admin` is one too: the configuration and the database only (docs/users.md).
+if (process.argv.includes('--reset-admin')) {
+  // exitCode, not exit(): the printed link must reach a piped stdout before the process ends.
+  process.exitCode = runResetAdmin(process.argv.slice(2), process.env);
+} else if (process.argv.includes('--check-plugin')) {
   runCheckPlugin(process.argv.slice(2), process.env).then(
+    (code) => process.exit(code),
+    () => process.exit(1),
+  );
+} else if (process.argv.includes('--check-script-host')) {
+  runCheckScriptHost(process.argv.slice(2), process.env).then(
     (code) => process.exit(code),
     () => process.exit(1),
   );

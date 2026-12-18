@@ -62,6 +62,16 @@ export function provenanceSignature(keyIds: readonly string[]): string {
 export const ATTESTATION_TIP =
   'Proof from GitHub that this plugin was built from the public source in the transcoda-plugins repository, so the code you run in Transcoda is exactly the code you can read there.';
 
+/**
+ * A declarative plugin (issue 492): the chip on its row and the install dialog's Kind row. Shown only
+ * when the server confirmed the claim: the manifest says so, the catalog entry agrees and the
+ * bytes are a document the plugin host reads as data.
+ */
+export const DECLARATIVE_CHIP = 'No plugin code';
+export const DECLARATIVE_TEXT = 'No plugin code: requests only';
+export const DECLARATIVE_TIP =
+  'A declarative plugin: a document that lists its settings and the requests it sends. Transcoda checks that the file really is such a document and reads it as data, so none of it runs as code. It still sends your settings to the addresses you enter.';
+
 /** The alert on an installed plugin the blocklist names. */
 export function blockedText(b: { reason: string }): string {
   return `Blocklisted: ${b.reason}`;

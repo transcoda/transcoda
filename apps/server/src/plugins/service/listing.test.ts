@@ -1,6 +1,6 @@
 import type { JsonValue } from '@transcoda/shared';
 import { describe, expect, it } from 'vitest';
-import { detailOf, type RowParts } from './listing.ts';
+import { detailOf, type RowParts, summaryOf } from './listing.ts';
 import type { Installed } from './types.ts';
 
 const trigger = (id: string, auth: JsonValue) => ({
@@ -34,6 +34,7 @@ const parts = (publicUrl: string | null): RowParts => ({
   updateOf: () => null,
   lastTest: () => null,
   provenance: () => undefined,
+  refuted: () => false,
   workflowIndex: () => null,
   publicUrl,
 });
@@ -68,5 +69,34 @@ describe('detailOf: triggers', () => {
   it('encodes a trigger id that is not URL-safe', () => {
     const [t] = detailOf(rec([trigger('on import', { basic: true })]), parts(null)).triggers;
     expect(t?.path).toBe('/api/triggers/arr/on%20import');
+  });
+});
+
+describe('summaryOf: declarative', () => {
+  const claiming = (claim: boolean | undefined): Installed => {
+    const r = rec([]);
+    return {
+      ...r,
+      manifest: { ...r.manifest, ...(claim === undefined ? {} : { declarative: claim }) },
+    };
+  };
+
+  it('says declarative only for a stored claim the bytes have not refuted', () => {
+    expect(summaryOf(claiming(true), parts(null)).declarative).toBe(true);
+    expect(summaryOf(claiming(true), { ...parts(null), refuted: () => true }).declarative).toBe(
+      false,
+    );
+    expect(summaryOf(claiming(undefined), parts(null)).declarative).toBe(false);
+    expect(summaryOf(claiming(false), parts(null)).declarative).toBe(false);
+  });
+});
+
+describe('summaryOf: testedWith', () => {
+  it('carries the stored tested builds, and null when the release does not say', () => {
+    const r = rec([]);
+    const testedWith = { sonarr: ['4.0.20.3014', '5.0.0.3041'] };
+    const tested = summaryOf({ ...r, manifest: { ...r.manifest, testedWith } }, parts(null));
+    expect(tested.testedWith).toEqual(testedWith);
+    expect(summaryOf(r, parts(null)).testedWith).toBeNull();
   });
 });

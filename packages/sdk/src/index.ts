@@ -1,3 +1,10 @@
+// The manifest's `testedWith` (1.12.0): written by a plugin release, checked by its validation.
+export {
+  type PluginTestedWith,
+  PluginTestedWithSchema,
+  testedLines,
+  versionLine,
+} from '@transcoda/shared';
 export {
   corePluginContext,
   createCache,
@@ -60,8 +67,12 @@ export {
   integrationDiscovery,
   integrationMetadata,
   pathMappings,
+  SECRET_URL_MARKER,
   secret,
   secretPaths,
+  secretUrl,
+  secretUrlPaths,
+  secretUrlProblem,
   url,
 } from './integration.ts';
 export {

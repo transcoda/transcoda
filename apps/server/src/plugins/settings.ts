@@ -2,7 +2,7 @@
 // integration. Secrets are stored only sealed (AES-GCM, see crypto.ts), opened only to hand to the
 // plugin process and the fetch proxy, and never logged or returned.
 import type { PluginSettingsGetOutput, PluginSummary, PluginTestOutput } from '@transcoda/contract';
-import { createPaths, secretPaths } from '@transcoda/sdk';
+import { createPaths, secretPaths, secretUrlPaths, secretUrlProblem } from '@transcoda/sdk';
 import {
   type FetchPolicy,
   type JsonValue,
@@ -109,6 +109,15 @@ const isSetMarker = (v: JsonValue | undefined): boolean => isObject(v) && v.set 
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/**
+ * The top-level fields that differ between two stored (sealed) settings objects, sorted. A secret
+ * kept as it was keeps its ciphertext, so it only counts when a new value was entered or removed.
+ */
+export function changedFields(before: JsonObject, after: JsonObject): string[] {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k])).sort();
+}
+
 function issuesText(issues: Array<{ path: string; message: string }>): string {
   return issues.map((i) => (i.path ? `${i.path}: ${i.message}` : i.message)).join('; ');
 }
@@ -144,10 +153,30 @@ export function policyOf(
   if (!integration) return { allowedOrigins: [], allowInsecureTls: false };
   const declared =
     manifest.network === undefined ? integration.allowedOrigins : networkOrigins(manifest.network);
+  const secretUrls = secretUrlPaths(integration.settingsSchema);
   return {
     allowedOrigins: resolveAllowedOrigins(declared, settings),
     allowInsecureTls: settings.allowInsecureTls === true,
+    ...(secretUrls.length > 0 ? { secretUrls } : {}),
   };
+}
+
+/**
+ * The server's own check of each secret url (`secretUrl()`): an http(s) url with a path or query,
+ * no user info, no fragment. The plugin's zod checks the same while it runs, but a save while it
+ * is stopped falls back to the persisted JSON Schema, which cannot say this. The message never
+ * holds the value.
+ */
+function secretUrlIssues(
+  integration: PluginIntegration,
+  candidate: JsonObject,
+): Array<{ path: string; message: string; missing: boolean }> {
+  return secretUrlPaths(integration.settingsSchema).flatMap((key) => {
+    const value = candidate[key];
+    if (typeof value !== 'string' || value === '') return [];
+    const why = secretUrlProblem(value);
+    return why === null ? [] : [{ path: key, message: `the url ${why}`, missing: false }];
+  });
 }
 
 /** The stored settings, decrypted. An unreadable secret leaves the plain values and an error text. */
@@ -326,12 +355,19 @@ export class PluginSettings {
     return { candidate, secretKeys };
   }
 
-  async save(rec: SettingsTarget, input: JsonValue): Promise<PluginSettingsGetOutput> {
+  async save(
+    rec: SettingsTarget,
+    input: JsonValue,
+    changed?: (fields: string[]) => void,
+  ): Promise<PluginSettingsGetOutput> {
     const name = rec.name;
     {
       const integration = this.integrationOf(rec);
       const { candidate, secretKeys } = this.candidateOf(name, integration, input);
-      const issues = await this.validate(name, integration, candidate);
+      const issues = [
+        ...secretUrlIssues(integration, candidate),
+        ...(await this.validate(name, integration, candidate)),
+      ];
       if (issues.length > 0) {
         throw new PluginServiceError('settings-invalid', 'the settings are not valid', issues);
       }
@@ -351,6 +387,7 @@ export class PluginSettings {
         ]);
       }
       upsertPluginSettings(this.dbOf(name), name, sealed, this.deps.now());
+      changed?.(changedFields(isObject(previous) ? previous : {}, sealed));
       let opened: JsonObject;
       try {
         opened = openSettings(this.deps.secretKey, name, sealed);

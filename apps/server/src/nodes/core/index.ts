@@ -17,6 +17,7 @@ import { extractSubtitles } from './extract-subtitles.ts';
 import { moveCopy, notifyWebhook, render, replaceOriginal, sizeGate } from './finish.ts';
 import { qualityGate } from './quality-gate.ts';
 import { removeDuplicateAudio } from './remove-duplicate-audio.ts';
+import { script } from './script.ts';
 import { runSubworkflow, subworkflowEnd, subworkflowStart } from './subworkflow.ts';
 import { inputLibrary, inputManual, inputWebhook } from './triggers.ts';
 
@@ -29,6 +30,7 @@ export const coreNodes: AnyNodeDefinition[] = [
   hasStream,
   checkSource,
   alreadyProcessed,
+  script,
   subworkflowStart,
   subworkflowEnd,
   runSubworkflow,

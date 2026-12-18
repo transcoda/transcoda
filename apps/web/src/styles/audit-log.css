@@ -1,0 +1,186 @@
+/* ---------- Settings → Audit log (#480) ---------- */
+
+.audit-log {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+
+/* Action, Who and When side by side; on a phone one under the other. */
+.audit-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: var(--sp-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.audit-load-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+
+.audit-table {
+  overflow-x: auto;
+}
+
+.audit-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-ui);
+}
+
+.audit-table th {
+  padding: var(--sp-4) var(--sp-3);
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  color: var(--faint);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.audit-table td {
+  padding: var(--sp-3) var(--sp-3);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  vertical-align: top;
+}
+
+.audit-table th:first-child,
+.audit-table td:first-child {
+  padding-left: var(--sp-5);
+}
+
+.audit-table th:last-child,
+.audit-table td:last-child {
+  padding-right: var(--sp-5);
+}
+
+.audit-table td.audit-when {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.audit-table td.audit-empty {
+  color: var(--faint);
+}
+
+/* Each cell: its main line, and a smaller line under it (the token's user, the details). The
+   address never breaks: the From column grows to fit it. */
+.audit-who,
+.audit-action,
+.audit-target {
+  overflow-wrap: anywhere;
+}
+
+.audit-who-name,
+.audit-action-name,
+.audit-target-name {
+  display: block;
+  color: var(--text);
+}
+
+.audit-who-name {
+  font-weight: 700;
+}
+
+.audit-sub {
+  display: block;
+  margin-top: var(--sp-1);
+  color: var(--faint);
+  font-size: var(--fs-micro);
+}
+
+.audit-target-kind,
+.audit-via {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  color: var(--faint);
+  text-transform: uppercase;
+}
+
+.audit-from .mono {
+  font-size: var(--fs-mono);
+}
+
+.audit-none {
+  color: var(--faint);
+}
+
+/* A failed sign-in: its words in the danger colour; the word says it too. */
+.audit-table tr.is-failed .audit-action-name {
+  color: var(--danger-text);
+}
+
+.audit-more {
+  display: flex;
+  justify-content: center;
+}
+
+/* The retention under the log, set apart by a rule. */
+.audit-retention {
+  padding-top: var(--sp-5);
+  border-top: 1px solid var(--line);
+}
+
+/* Phone: the filters stack, and each entry is a card of label-less lines in reading order. */
+@media (max-width: 639px) {
+  .audit-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .audit-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .audit-table table,
+  .audit-table tbody,
+  .audit-table tr,
+  .audit-table td {
+    display: block;
+  }
+
+  .audit-table tr {
+    padding: var(--sp-3) var(--sp-4);
+    border-top: 1px solid var(--line);
+  }
+
+  .audit-table tbody tr:first-child {
+    border-top: 0;
+  }
+
+  .audit-table td,
+  .audit-table td:first-child,
+  .audit-table td:last-child {
+    padding: var(--sp-1) 0;
+    border-top: 0;
+  }
+
+  .audit-table td.audit-when {
+    font-size: var(--fs-micro);
+    color: var(--faint);
+  }
+
+  /* No target: a card skips the dash line rather than show an empty one. */
+  .audit-table td.audit-target:has(> .audit-none) {
+    display: none;
+  }
+
+  .audit-from .audit-via {
+    display: inline;
+    margin-right: var(--sp-2);
+  }
+}

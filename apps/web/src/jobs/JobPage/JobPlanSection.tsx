@@ -1,6 +1,7 @@
 import type { JobDetail, WorkflowSummary } from '@transcoda/contract';
 import { useState } from 'react';
 import { describeError } from '../../api/errors.ts';
+import { useCan } from '../../auth/use-auth.ts';
 import { useWorkflow } from '../../hooks/use-workflows.ts';
 import { ActivateDialog } from '../../workflows/ActivateDialog.tsx';
 import { writesTrackChangesOnly } from '../job-text.ts';
@@ -25,6 +26,8 @@ function DryRunPlan({ job, plan }: { job: JobDetail; plan: NonNullable<JobDetail
   const { workflow, error, loading, reload } = useWorkflow(job.workflowId);
   const [activated, setActivated] = useState<WorkflowSummary | null>(null);
   const [activateOpen, setActivateOpen] = useState(false);
+  // What the role can't use is hidden: activation is an admin's, a dry run needs `plan`.
+  const can = useCan();
   const tryOnFile = useTryOnFile(
     { id: job.workflowId, name: job.workflowName },
     { dirty: false, save: NOTHING_TO_SAVE },
@@ -57,8 +60,8 @@ function DryRunPlan({ job, plan }: { job: JobDetail; plan: NonNullable<JobDetail
           version: job.workflowVersion,
           active: summary?.active,
         }}
-        onActivate={() => setActivateOpen(true)}
-        onTryAnother={() => tryOnFile.open()}
+        onActivate={can('workflows:activate') ? () => setActivateOpen(true) : null}
+        onTryAnother={can('plan') ? () => tryOnFile.open() : null}
       />
       {summary && (
         <ActivateDialog

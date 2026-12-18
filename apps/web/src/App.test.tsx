@@ -1,5 +1,6 @@
 import { ORPCError } from '@orpc/client';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { permissionsOf } from '@transcoda/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hostGuardInterceptor } from './api/host-guard.ts';
 
@@ -60,6 +61,9 @@ vi.mock('./settings/RecycleSection.tsx', () => ({
 }));
 vi.mock('./settings/PluginsSection.tsx', () => ({
   PluginsSection: () => <p>plugins section</p>,
+}));
+vi.mock('./settings/UsersSection/UsersSection.tsx', () => ({
+  UsersSection: () => <p>users section</p>,
 }));
 vi.mock('./settings/AccountSection.tsx', () => ({
   AccountSection: () => <p>account section</p>,
@@ -139,7 +143,8 @@ describe('App', () => {
 
     mocks.me.mockResolvedValue({
       setupRequired: false,
-      user: { id: 'u1', username: 'admin' },
+      user: { id: 'u1', username: 'admin', role: 'admin' },
+      permissions: permissionsOf('admin'),
       csrfToken: 't',
       appearance,
     });
@@ -155,6 +160,31 @@ describe('App', () => {
   });
 
   it.each([
+    ['signed out', null],
+    ['signed in', { id: 'u1', username: 'admin', role: 'admin' }],
+  ])('%s, /invite opens the link page, not sign-in or the shell', async (_, user) => {
+    mocks.me.mockResolvedValue({
+      setupRequired: false,
+      user,
+      permissions: user ? permissionsOf('admin') : [],
+      csrfToken: user ? 't' : null,
+      appearance,
+    });
+    window.history.pushState(null, '', '/invite');
+    try {
+      const { container } = renderApp();
+      expect(await screen.findByRole('heading', { name: 'Choose a password' })).toBeTruthy();
+      // No secret in the address: the link can't be used, and the page says only that.
+      expect(screen.getByRole('alert').textContent).toBe(
+        'This link is no longer valid. Ask an admin for a new one.',
+      );
+      expect(container.querySelector('.shell')).toBeNull();
+    } finally {
+      window.history.pushState(null, '', '/');
+    }
+  });
+
+  it.each([
     ['/', 'workflows page', false],
     ['/workflows/new', 'new workflow page', false],
     ['/workflows/wf1', 'editor page', true],
@@ -162,7 +192,8 @@ describe('App', () => {
   ])('signed in, %s shows the %s inside the shell', async (path, text, rail) => {
     mocks.me.mockResolvedValue({
       setupRequired: false,
-      user: { id: 'u1', username: 'admin' },
+      user: { id: 'u1', username: 'admin', role: 'admin' },
+      permissions: permissionsOf('admin'),
       csrfToken: 't',
       appearance,
     });
@@ -180,7 +211,8 @@ describe('App', () => {
   it('keeps one shell while navigating (the job counts are not fetched per page)', async () => {
     mocks.me.mockResolvedValue({
       setupRequired: false,
-      user: { id: 'u1', username: 'admin' },
+      user: { id: 'u1', username: 'admin', role: 'admin' },
+      permissions: permissionsOf('admin'),
       csrfToken: 't',
       appearance,
     });
@@ -205,7 +237,8 @@ describe('App', () => {
   it('another file remounts the library file page instead of keeping the last file on screen', async () => {
     mocks.me.mockResolvedValue({
       setupRequired: false,
-      user: { id: 'u1', username: 'admin' },
+      user: { id: 'u1', username: 'admin', role: 'admin' },
+      permissions: permissionsOf('admin'),
       csrfToken: 't',
       appearance,
     });
@@ -224,7 +257,8 @@ describe('App', () => {
   describe('settings routes', () => {
     const signedIn = {
       setupRequired: false,
-      user: { id: 'u1', username: 'admin' },
+      user: { id: 'u1', username: 'admin', role: 'admin' },
+      permissions: permissionsOf('admin'),
       csrfToken: 't',
       appearance: { theme: 'system', serverName: null },
     };
@@ -307,7 +341,8 @@ describe('App', () => {
     it('names the browser tab after the server once signed in', async () => {
       mocks.me.mockResolvedValue({
         setupRequired: false,
-        user: { id: 'u1', username: 'admin' },
+        user: { id: 'u1', username: 'admin', role: 'admin' },
+        permissions: permissionsOf('admin'),
         csrfToken: 't',
         appearance: { theme: 'system', serverName: 'Basement' },
       });

@@ -1,8 +1,12 @@
 import { DiscoveryRateLimited } from '../../plugins/discovery/discovery.ts';
 import { PluginServiceError } from '../../plugins/errors.ts';
-import { os, requireHumanSessionWith, requireScope } from '../middleware.ts';
+import { recordAudit, urlForAudit } from '../audit.ts';
+import { os, requireHumanPermission, requirePermission } from '../middleware.ts';
 
-const requireHumanSession = requireHumanSessionWith('Plugin management is a UI action');
+const requireHumanSession = requireHumanPermission(
+  'plugins:manage',
+  'Plugin management is a UI action',
+);
 
 // Plugin management is a person's job: an API token never installs, changes, removes, enables or
 // disables a plugin, reads its settings or sees the catalog, whatever its scopes. Only `list`
@@ -49,8 +53,10 @@ function mapped(err: unknown, errors: Partial<PluginErrors>): never {
   throw err;
 }
 
+const pluginTarget = (name: string) => ({ kind: 'plugin', id: name, name });
+
 export const list = os.plugins.list
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context }) => context.deps.plugins.listing());
 
 export const catalog = os.plugins.catalog
@@ -65,6 +71,10 @@ export const catalogsAdd = os.plugins.catalogsAdd
     } catch (err) {
       mapped(err, errors);
     }
+    recordAudit(context, 'plugin.catalog_added', {
+      target: { kind: 'catalog', id: null, name: urlForAudit(input.url) },
+      details: { signed: input.signingKeys !== undefined },
+    });
     return context.deps.plugins.catalog(false);
   });
 
@@ -76,6 +86,9 @@ export const catalogsRemove = os.plugins.catalogsRemove
     } catch (err) {
       mapped(err, errors);
     }
+    recordAudit(context, 'plugin.catalog_removed', {
+      target: { kind: 'catalog', id: null, name: urlForAudit(input.url) },
+    });
     return context.deps.plugins.catalog(false);
   });
 
@@ -91,6 +104,10 @@ export const install = os.plugins.install
     try {
       const r = await context.deps.plugins.install(input);
       if (!r.ok) throw errors.PLUGIN_INSTALL_FAILED({ data: { reason: r.reason } });
+      recordAudit(context, 'plugin.installed', {
+        target: pluginTarget(r.plugin.name),
+        details: { version: r.plugin.version, catalog: urlForAudit(input.catalogUrl) },
+      });
       return r.plugin;
     } catch (err) {
       return mapped(err, errors);
@@ -101,8 +118,13 @@ export const update = os.plugins.update
   .use(requireHumanSession)
   .handler(async ({ context, input, errors }) => {
     try {
+      const from = context.deps.plugins.get(input.name)?.version ?? null;
       const r = await context.deps.plugins.update(input.name, input.version);
       if (!r.ok) throw errors.PLUGIN_INSTALL_FAILED({ data: { reason: r.reason } });
+      recordAudit(context, 'plugin.updated', {
+        target: pluginTarget(r.plugin.name),
+        details: { from, version: r.plugin.version },
+      });
       return r.plugin;
     } catch (err) {
       return mapped(err, errors);
@@ -125,7 +147,12 @@ export const remove = os.plugins.remove
   .use(requireHumanSession)
   .handler(async ({ context, input, errors }) => {
     try {
+      const version = context.deps.plugins.get(input.name)?.version ?? null;
       await context.deps.plugins.remove(input.name);
+      recordAudit(context, 'plugin.removed', {
+        target: pluginTarget(input.name),
+        details: { version },
+      });
     } catch (err) {
       mapped(err, errors);
     }
@@ -136,7 +163,9 @@ export const enable = os.plugins.enable
   .use(requireHumanSession)
   .handler(async ({ context, input, errors }) => {
     try {
-      return await context.deps.plugins.enable(input.name);
+      const out = await context.deps.plugins.enable(input.name);
+      recordAudit(context, 'plugin.enabled', { target: pluginTarget(input.name) });
+      return out;
     } catch (err) {
       return mapped(err, errors);
     }
@@ -146,7 +175,9 @@ export const disable = os.plugins.disable
   .use(requireHumanSession)
   .handler(async ({ context, input, errors }) => {
     try {
-      return await context.deps.plugins.disable(input.name);
+      const out = await context.deps.plugins.disable(input.name);
+      recordAudit(context, 'plugin.disabled', { target: pluginTarget(input.name) });
+      return out;
     } catch (err) {
       return mapped(err, errors);
     }
@@ -176,7 +207,18 @@ export const settingsSave = os.plugins.settingsSave
   .use(requireHumanSession)
   .handler(async ({ context, input, errors }) => {
     try {
-      return await context.deps.plugins.saveSettings(input.name, input.settings);
+      let fields: string[] = [];
+      const out = await context.deps.plugins.saveSettings(input.name, input.settings, (f) => {
+        fields = f;
+      });
+      // Field names only: a secret that changed is named, its value never recorded.
+      if (fields.length > 0) {
+        recordAudit(context, 'plugin.settings_changed', {
+          target: pluginTarget(input.name),
+          details: { fields },
+        });
+      }
+      return out;
     } catch (err) {
       return mapped(err, errors);
     }

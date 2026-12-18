@@ -1,7 +1,8 @@
 import type { ApiToken } from '@transcoda/contract';
-import { TOKEN_SCOPES, type TokenScope } from '@transcoda/shared';
+import { TOKEN_SCOPES, type TokenScope, tokenScopesOf } from '@transcoda/shared';
 import { type SubmitEvent, useId, useRef, useState } from 'react';
 import { api, safe } from '../api/client.ts';
+import { useRole } from '../auth/use-auth.ts';
 import { DisabledReason, RequiredMark } from '../components/Form.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Loading } from '../components/Loading.tsx';
@@ -19,6 +20,9 @@ const SCOPE_HINTS: Record<TokenScope, string> = {
   'jobs:manage': 'cancel, retry',
   'jobs:approve': 'approve, reject results',
   'workflows:write': 'can change what runs on files',
+  'workflows:scripts': 'write and change Script node code',
+  'libraries:write': 'add, change and remove libraries',
+  'audit:read': 'who changed what, from where',
   metrics: 'counts for Prometheus, Home Assistant',
 };
 
@@ -35,6 +39,9 @@ type Created = ApiToken & { token: string };
 /** Settings → API tokens: create, copy once, revoke. The section's h2 comes from SettingsPage. */
 export function TokensSection() {
   const { data, error: loadError, loading, reload } = useAsync(() => api.tokens.list(), []);
+  // A token never goes beyond its owner's role: only the role's scopes are offered.
+  const role = useRole();
+  const offered = role === null ? TOKEN_SCOPES : tokenScopesOf(role);
   const [name, setName] = useState('');
   const [scopes, setScopes] = useState<TokenScope[]>([]);
   const [expires, setExpires] = useState<ExpiryValue>(NO_EXPIRY);
@@ -196,7 +203,7 @@ export function TokensSection() {
           <fieldset className="scopes">
             <legend>Scopes</legend>
             <div className="scope-list">
-              {TOKEN_SCOPES.map((s) => (
+              {offered.map((s) => (
                 <label key={s} className="scope-chip">
                   <input
                     type="checkbox"
@@ -213,6 +220,16 @@ export function TokensSection() {
               ))}
             </div>
           </fieldset>
+          {scopes.includes('workflows:scripts') && (
+            // Script code runs on every file the workflow sees (docs/script-node.md).
+            <div className="alert alert-warning" role="status">
+              <Icon name="alert" round />
+              <span>
+                This token can write code that runs on your files: anyone who has it can change
+                Script nodes. Give it only to a tool you trust.
+              </span>
+            </div>
+          )}
           <div className="form-actions">
             <button
               type="submit"
@@ -268,11 +285,23 @@ export function TokensSection() {
                     </td>
                     <td>
                       <div className="scope-tags">
-                        {t.scopes.map((s) => (
-                          <span key={s} className="scope-tag">
-                            {s}
-                          </span>
-                        ))}
+                        {t.scopes.map((s) =>
+                          t.effectiveScopes.includes(s) ? (
+                            <span key={s} className="scope-tag">
+                              {s}
+                            </span>
+                          ) : (
+                            // Stored but not in effect: the owner's role no longer grants it.
+                            <span
+                              key={s}
+                              className="scope-tag is-inactive"
+                              title="Not in effect: your role doesn't grant it"
+                            >
+                              {s}
+                              <span className="sr-only"> (not in effect)</span>
+                            </span>
+                          ),
+                        )}
                       </div>
                     </td>
                     <td>

@@ -3,7 +3,7 @@
 // subworkflow, chevron-right, chevron-left, history, search, pencil and pause are not drawn there and follow
 // the same 24-unit stroke style.
 // Node icons (catalogue names: languages, star, ..., log-out, and the plugin nodes' download,
-// refresh, user, bell, file-type) and the kind icons (kind-trigger is
+// refresh, user, bell, file-type; code is the Script node's) and the kind icons (kind-trigger is
 // lucide play, kind-condition git-branch, kind-action wand, kind-finish flag, kind-data database)
 // are lucide's (ISC licence) path data; plug-off is the handoff's plugin icon with a slash
 // (screen 05's "plugin missing" badge). undo and redo are lucide's undo-2 and redo-2, sparkles
@@ -164,6 +164,7 @@ const PATHS = {
       <rect x="2" y="6" width="14" height="12" rx="2" />
     </>
   ),
+  code: <path d="M16 18l6-6-6-6M8 6l-6 6 6 6" />,
   'volume-2': (
     <path d="M11 5L6 9H2v6h4l5 4zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" />
   ),
@@ -225,6 +226,13 @@ const PATHS = {
     <>
       <path d="M19 21v-2a4 4 0 00-4-4H9a4 4 0 00-4 4v2" />
       <circle cx="12" cy="7" r="4" />
+    </>
+  ),
+  /** Settings → Users (lucide's users). */
+  users: (
+    <>
+      <path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M22 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75" />
+      <circle cx="9" cy="7" r="4" />
     </>
   ),
   /** The Approval step (lucide's user-check). */

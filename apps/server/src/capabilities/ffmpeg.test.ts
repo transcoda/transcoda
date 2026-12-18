@@ -128,7 +128,11 @@ describe('GET /api/v1/system/capabilities', () => {
 
   it('200 with a session, matching the schema', async () => {
     const t = createTestApp({ capabilities: caps });
-    const user = createUser(t.db, { username: 'admin', passwordHash: 'x' }, t.clock.now());
+    const user = createUser(
+      t.db,
+      { username: 'admin', passwordHash: 'x', role: 'admin' },
+      t.clock.now(),
+    );
     const session = t.deps.sessions.create(user.id);
     const res = await get(t, { cookie: `${SESSION_COOKIE}=${session.id}` });
     expect(res.status).toBe(200);
@@ -137,7 +141,11 @@ describe('GET /api/v1/system/capabilities', () => {
 
   it('200 with a read-scope token', async () => {
     const t = createTestApp({ capabilities: caps });
-    const user = createUser(t.db, { username: 'admin', passwordHash: 'x' }, t.clock.now());
+    const user = createUser(
+      t.db,
+      { username: 'admin', passwordHash: 'x', role: 'admin' },
+      t.clock.now(),
+    );
     const { token } = t.deps.tokens.create(user.id, { name: 'ro', scopes: ['read'] });
     const res = await get(t, { authorization: `Bearer ${token}` });
     expect(res.status).toBe(200);

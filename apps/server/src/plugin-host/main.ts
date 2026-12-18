@@ -17,6 +17,7 @@ import {
   parseSettings,
   pluginManifest,
   secretPaths,
+  secretUrlPaths,
   type TranscodaPlugin,
   triggerMetadata,
 } from '@transcoda/sdk';
@@ -29,6 +30,7 @@ import {
   type PathMapping,
   PathMappingSchema,
   type PluginLimitsSchema,
+  type PluginManifest,
   PROTOCOL_VERSION,
   parseServerMessage,
   SECRET_PLACEHOLDER,
@@ -172,21 +174,23 @@ function integrationSchema(): JsonValue | null {
 
 /** Secrets of candidate settings seen by `test`/`validate`; bounded, oldest dropped first. */
 const MAX_EXTRA_SECRETS = 32;
-const extraSecrets = new Map<string, string>();
+const extraSecrets = new Map<string, { path: string; url: boolean }>();
 
+/** The secret values of `values`, a secret url (`secretUrl()`) marked as one. */
 function secretEntries(values: JsonObject): SecretEntry[] {
   const schema = integrationSchema();
   if (schema === null) return [];
+  const urls = secretUrlPaths(schema);
   return secretPaths(schema).flatMap((path) => {
     const value = values[path];
-    return typeof value === 'string' ? [{ path, value }] : [];
+    return typeof value === 'string' ? [{ path, value, url: urls.includes(path) }] : [];
   });
 }
 
 function rememberCandidate(values: JsonObject): void {
-  for (const { path, value } of secretEntries(values)) {
+  for (const { path, value, url } of secretEntries(values)) {
     extraSecrets.delete(value);
-    extraSecrets.set(value, path);
+    extraSecrets.set(value, { path, url: url === true });
     if (extraSecrets.size > MAX_EXTRA_SECRETS) {
       const oldest = extraSecrets.keys().next();
       if (!oldest.done) extraSecrets.delete(oldest.value);
@@ -198,7 +202,7 @@ function rememberCandidate(values: JsonObject): void {
 function refreshRedactor(): void {
   const entries = [
     ...secretEntries(settings),
-    ...[...extraSecrets].map(([value, path]) => ({ path, value })),
+    ...[...extraSecrets].map(([value, { path, url }]) => ({ path, value, url })),
   ];
   redact = createRedactor(entries.map((e) => e.value));
   tokenize = createTokenizer(entries, redact);
@@ -281,6 +285,13 @@ function loadDeclarative(): TranscodaPlugin | null {
   return declarativePlugin(JSON.parse(source));
 }
 
+/** The plugin's manifest, `declarative` only for a document the host read as data. */
+function manifestOf(p: TranscodaPlugin, asDocument: boolean): PluginManifest {
+  const manifest = pluginManifest(p);
+  delete manifest.declarative;
+  return asDocument ? { ...manifest, declarative: true } : manifest;
+}
+
 async function init(msg: Extract<ServerMessage, { type: 'init' }>): Promise<void> {
   limits = msg.limits;
   // Before the plugin's own top-level code runs, so it cannot capture the real fetch.
@@ -291,6 +302,10 @@ async function init(msg: Extract<ServerMessage, { type: 'init' }>): Promise<void
   } catch (e) {
     return fatal(`could not load the declarative plugin: ${text(e)}`);
   }
+  // Decided by how the file was read, never by what the plugin says: a bundle that exports a
+  // `declarativePlugin(...)` is still code. The server holds a stored claim to this and to the
+  // bytes it verified (plugins-host.md, "Declarative plugins").
+  const asDocument = loaded !== null;
   if (loaded === null) {
     let mod: { default?: unknown };
     try {
@@ -315,7 +330,7 @@ async function init(msg: Extract<ServerMessage, { type: 'init' }>): Promise<void
       v: PROTOCOL_VERSION,
       id: msg.id,
       type: 'ready',
-      manifest: pluginManifest(plugin),
+      manifest: manifestOf(plugin, asDocument),
       nodes: plugin.nodes.map((n) => toJson(nodeMetadata(n))),
       integration: plugin.integration
         ? {

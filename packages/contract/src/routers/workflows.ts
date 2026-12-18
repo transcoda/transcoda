@@ -2,6 +2,8 @@ import { oc } from '@orpc/contract';
 import { authedErrors, mutationErrors, pickErrors } from '../errors.ts';
 import { OkOutputSchema } from '../schemas/auth.ts';
 import {
+  WorkflowAcceptScriptsInputSchema,
+  WorkflowAcceptScriptsOutputSchema,
   WorkflowActivateInputSchema,
   WorkflowCreateInputSchema,
   WorkflowDetailSchema,
@@ -82,10 +84,22 @@ export const workflows = {
         'WORKFLOW_INVALID',
         'LIBRARY_TAKEN',
         'LIBRARY_MISSING',
+        'SCRIPTS_NOT_ACCEPTED',
       ),
     })
     .input(WorkflowActivateInputSchema)
     .output(WorkflowSummarySchema),
+  acceptScripts: oc
+    .route({
+      method: 'POST',
+      path: '/workflows/{id}/accept-scripts',
+      tags: ['workflows'],
+      summary:
+        'Accept the Script node code of a version and the sub-workflows it pins (admin session only)',
+    })
+    .errors({ ...mutationErrors, ...pickErrors('NOT_FOUND') })
+    .input(WorkflowAcceptScriptsInputSchema)
+    .output(WorkflowAcceptScriptsOutputSchema),
   deactivate: oc
     .route({
       method: 'POST',

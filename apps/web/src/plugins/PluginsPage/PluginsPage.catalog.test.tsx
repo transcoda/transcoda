@@ -31,6 +31,8 @@ import { fmtAgo } from '../../lib/time.ts';
 import { catalogOutput, plugin, serviceDetail } from '../../testing/fixtures/plugins.ts';
 import {
   CUSTOM_CATALOG_WARNING,
+  DECLARATIVE_TEXT,
+  DECLARATIVE_TIP,
   NETWORK_NONE,
   NETWORK_NOTE,
   NETWORK_UNLISTED_CATALOG,
@@ -99,6 +101,31 @@ describe('PluginsPage catalog', () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('the install dialog says a declarative build has no plugin code, and says nothing for others', async () => {
+    const out = catalogOutput();
+    const v = out.catalogs[0]?.plugins[0]?.versions[0];
+    if (!v) throw new Error('fixture has no version');
+    v.declarative = true;
+    mocks.plugins.list.mockResolvedValue(listOf([]));
+    mocks.plugins.catalog.mockResolvedValue(out);
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'Install Example 1.0.0' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Install Example 1.0.0?' });
+    const kind = within(dialog).getByText('Kind', { selector: 'dt' });
+    expect(kind.parentElement?.querySelector('dd')?.textContent).toBe(DECLARATIVE_TEXT);
+    const tip = within(kind).getByRole('button', { name: 'What is a declarative plugin?' });
+    const text = document.getElementById(tip.getAttribute('aria-describedby') ?? '');
+    expect(text?.textContent).toBe(DECLARATIVE_TIP);
+
+    cleanup();
+    mocks.plugins.catalog.mockResolvedValue(catalogOutput());
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'Install Example 1.0.0' }));
+    dialog = await screen.findByRole('dialog', { name: 'Install Example 1.0.0?' });
+    expect(within(dialog).queryByText('Kind', { selector: 'dt' })).toBeNull();
+    expect(dialog.textContent).not.toContain(DECLARATIVE_TEXT);
   });
 
   it('the install dialog lists fixed hosts by name, says when a plugin connects nowhere, and when its build predates the list', async () => {

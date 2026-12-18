@@ -1,0 +1,53 @@
+/* ---------- Tested with (the Plugins page) ---------- */
+
+/* The quiet line on a catalog card, under the description. */
+.catalog-card-tested {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--faint);
+}
+
+/* Each tested service: its minor lines, then the exact builds in mono, wrapping anywhere. */
+.plugin-tested-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plugin-tested-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-2);
+}
+.plugin-tested-builds {
+  font-size: var(--fs-mono);
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+
+/* In an installed plugin's settings: a heading like "Other versions", then the list. */
+.plugin-tested h4 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-ui);
+  font-weight: 700;
+}
+.plugin-tested .plugin-tested-list {
+  font-size: var(--fs-small);
+}
+
+/* A server outside the tested lines: information only, an icon and a line of hint text. */
+.plugin-untested {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin: 0;
+}
+.plugin-untested .icon {
+  flex: none;
+}

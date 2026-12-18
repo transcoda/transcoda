@@ -1,17 +1,26 @@
 import crypto from 'node:crypto';
-import type { ApiToken, TokenCreateInput, TokenCreateOutput, User } from '@transcoda/contract';
-import { isTokenScope, type TokenScope } from '@transcoda/shared';
+import type {
+  ApiToken,
+  AuditVia,
+  TokenCreateInput,
+  TokenCreateOutput,
+  User,
+} from '@transcoda/contract';
+import { isTokenScope, type TokenScope, tokenScopesOf } from '@transcoda/shared';
 import type { Database } from '../db/open.ts';
 import {
   findTokenByHash,
+  findTokenById,
   insertToken,
   listTokens,
+  markTokenFirstUse,
   revokeToken,
   type TokenRow,
   toApiToken,
   touchTokenLastUsed,
 } from '../db/repos/tokens.ts';
 import { findUserById } from '../db/repos/users.ts';
+import { type AuditService, tokenActor } from './audit.ts';
 
 export const TOKEN_PREFIX = 'tcd_';
 export const TOKEN_TOUCH_INTERVAL_MS = 60 * 1000;
@@ -41,6 +50,14 @@ function clean(row: TokenRow): TokenRow {
   return { ...row, scopes: row.scopes.filter(isTokenScope) };
 }
 
+/** The token would hold a scope its owner's role does not grant. */
+export class TokenScopeNotAllowedError extends Error {
+  constructor(readonly scopes: TokenScope[]) {
+    super(`Your role can't give a token ${scopes.map((s) => `"${s}"`).join(', ')}`);
+    this.name = 'TokenScopeNotAllowedError';
+  }
+}
+
 export class InvalidTokenExpiryError extends Error {
   constructor(message = 'expiresAt must be a valid date in the future') {
     super(message);
@@ -48,13 +65,26 @@ export class InvalidTokenExpiryError extends Error {
   }
 }
 
+/** Where a bearer was used: the client's address and the door it came through. */
+export interface TokenUse {
+  ip: string | null;
+  via: Exclude<AuditVia, 'session'>;
+}
+
 export class TokenService {
   constructor(
     private readonly db: Database,
     private readonly now: () => Date = () => new Date(),
+    /** Records a token's first use (`token.first_used`); none in unit tests that need no log. */
+    private readonly audit?: AuditService,
   ) {}
 
+  /** A new token; never with a scope beyond what the owner's role grants (`tokenScopesOf`). */
   create(userId: string, input: TokenCreateInput): TokenCreateOutput {
+    const owner = findUserById(this.db, userId);
+    const allowed = owner ? tokenScopesOf(owner.role) : [];
+    const beyond = input.scopes.filter((s) => !allowed.includes(s));
+    if (beyond.length > 0) throw new TokenScopeNotAllowedError(beyond);
     const now = this.now();
     let expiresAt: string | null = null;
     if (input.expiresAt) {
@@ -78,33 +108,71 @@ export class TokenService {
       revokedAt: null,
     };
     insertToken(this.db, row);
-    return { ...toApiToken(row), token };
+    return { ...toApiToken(row, allowed), token };
   }
 
+  /** The user's tokens, each with the scopes in effect under the user's role now. */
   list(userId: string): ApiToken[] {
-    return listTokens(this.db, userId).map((r) => toApiToken(clean(r)));
+    const owner = findUserById(this.db, userId);
+    const granted = owner ? tokenScopesOf(owner.role) : [];
+    return listTokens(this.db, userId).map((r) => toApiToken(clean(r), granted));
   }
 
   revoke(userId: string, id: string): boolean {
     return revokeToken(this.db, id, userId, this.now());
   }
 
-  authenticate(bearer: string): { user: User; tokenId: string; scopes: TokenScope[] } | null {
+  /**
+   * The token's user and effective scopes, or null. Effective: the token's scopes that its owner's
+   * role grants now, so a user whose role narrows has narrower tokens at once. `use` says where it
+   * was used: the first successful use of a token is recorded in the audit log with it.
+   */
+  authenticate(
+    bearer: string,
+    use?: TokenUse,
+  ): { user: User; tokenId: string; tokenName: string; scopes: TokenScope[] } | null {
     if (!looksLikeToken(bearer)) return null;
     const found = findTokenByHash(this.db, hashToken(bearer));
     if (!found) return null;
     const row = clean(found);
     const now = this.now();
-    if (row.revokedAt !== null) return null;
-    if (row.expiresAt !== null && row.expiresAt <= now.toISOString()) return null;
-    const user = findUserById(this.db, row.userId);
-    if (!user) return null;
-    if (
-      row.lastUsedAt === null ||
-      now.getTime() - Date.parse(row.lastUsedAt) > TOKEN_TOUCH_INTERVAL_MS
-    ) {
+    const live = this.live(row);
+    if (!live) return null;
+    const { user, scopes } = live;
+    if (row.lastUsedAt === null) {
+      if (markTokenFirstUse(this.db, row.id, now)) {
+        this.audit?.record({
+          action: 'token.first_used',
+          actor: tokenActor(user, row),
+          via: use?.via ?? null,
+          ip: use?.ip ?? null,
+          target: { kind: 'token', id: row.id, name: row.name },
+          details: { scopes: row.scopes },
+        });
+      }
+    } else if (now.getTime() - Date.parse(row.lastUsedAt) > TOKEN_TOUCH_INTERVAL_MS) {
       touchTokenLastUsed(this.db, row.id, now);
     }
-    return { user, tokenId: row.id, scopes: row.scopes };
+    return { user, tokenId: row.id, tokenName: row.name, scopes };
+  }
+
+  /**
+   * A token's owner and effective scopes now, by its id, or null when it is revoked, expired or
+   * gone or its owner is disabled. Unlike `authenticate` it records no use: an open event stream
+   * checks its token with it (rpc/recheck.ts).
+   */
+  recheck(id: string): { user: User; scopes: TokenScope[] } | null {
+    const found = findTokenById(this.db, id);
+    return found ? this.live(clean(found)) : null;
+  }
+
+  /** The owner and effective scopes of a token that may be used now; null when it may not. */
+  private live(row: TokenRow): { user: User; scopes: TokenScope[] } | null {
+    if (row.revokedAt !== null) return null;
+    if (row.expiresAt !== null && row.expiresAt <= this.now().toISOString()) return null;
+    const user = findUserById(this.db, row.userId);
+    if (!user) return null;
+    const granted = tokenScopesOf(user.role);
+    return { user, scopes: row.scopes.filter((s) => granted.includes(s)) };
   }
 }

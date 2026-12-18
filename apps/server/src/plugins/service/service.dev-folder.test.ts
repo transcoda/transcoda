@@ -50,7 +50,11 @@ describe('plugin developer mode', () => {
     t.deps.plugins.applyDevMode(true);
     await vi.waitFor(() => expect(t.deps.plugins.get('example')?.state).toBe('running'));
     expect(t.deps.plugins.listing().development).toEqual({ on: true, refused: [] });
-    expect(t.deps.plugins.get('example')).toMatchObject({ development: true, catalogUrl: null });
+    expect(t.deps.plugins.get('example')).toMatchObject({
+      development: true,
+      catalogUrl: null,
+      declarative: false,
+    });
     expect(t.deps.nodes.get('example:note')?.unavailable?.()).toBeNull();
 
     t.deps.plugins.applyDevMode(false);
@@ -73,7 +77,10 @@ describe('plugin developer mode', () => {
     await t.deps.plugins.start();
     t.deps.plugins.applyDevMode(true);
     await vi.waitFor(() => expect(t.deps.plugins.get('larchlight')?.state).toBe('running'));
-    expect(t.deps.plugins.get('larchlight')).toMatchObject({ development: true });
+    expect(t.deps.plugins.get('larchlight')).toMatchObject({
+      development: true,
+      declarative: true,
+    });
     expect(t.deps.nodes.get('larchlight:rescan')?.unavailable?.()).toBeNull();
     expect(t.deps.plugins.listing().development.refused).toEqual([]);
   });

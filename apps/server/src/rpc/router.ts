@@ -1,4 +1,8 @@
+import type { Router as ContractRouter } from '@orpc/server';
+import type { contract } from '@transcoda/contract';
+import type { ServerContext } from './context.ts';
 import { os } from './middleware.ts';
+import * as audit from './procedures/audit.ts';
 import * as auth from './procedures/auth.ts';
 import * as events from './procedures/events.ts';
 import * as fs from './procedures/fs.ts';
@@ -12,9 +16,17 @@ import * as runs from './procedures/runs.ts';
 import * as settings from './procedures/settings.ts';
 import * as system from './procedures/system.ts';
 import * as tokens from './procedures/tokens.ts';
+import * as users from './procedures/users.ts';
 import * as workflows from './procedures/workflows.ts';
 
-export function createRouter() {
+/**
+ * The router as the contract types it. Named rather than inferred: the inferred type of the whole
+ * router is past what the compiler will write out (TS7056); `os.router` still checks every
+ * procedure against the contract.
+ */
+export type Router = ContractRouter<typeof contract, ServerContext>;
+
+export function createRouter(): Router {
   return os.router({
     system: {
       health: system.health,
@@ -39,11 +51,24 @@ export function createRouter() {
       logout: auth.logout,
       me: auth.me,
       changePassword: auth.changePassword,
+      linkInfo: auth.linkInfo,
+      acceptLink: auth.acceptLink,
     },
     tokens: {
       create: tokens.create,
       list: tokens.list,
       revoke: tokens.revoke,
+    },
+    audit: {
+      list: audit.list,
+    },
+    users: {
+      list: users.list,
+      invite: users.invite,
+      issueLink: users.issueLink,
+      setRole: users.setRole,
+      disable: users.disable,
+      enable: users.enable,
     },
     nodes: {
       list: nodes.list,
@@ -55,6 +80,7 @@ export function createRouter() {
       save: workflows.save,
       validate: workflows.validate,
       activate: workflows.activate,
+      acceptScripts: workflows.acceptScripts,
       deactivate: workflows.deactivate,
       rename: workflows.rename,
       delete: workflows.remove,
@@ -139,5 +165,3 @@ export function createRouter() {
     },
   });
 }
-
-export type Router = ReturnType<typeof createRouter>;

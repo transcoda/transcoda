@@ -1,6 +1,6 @@
 import type { PluginManifest } from '@transcoda/shared';
 import { describe, expect, it } from 'vitest';
-import { policyOf } from './settings.ts';
+import { changedFields, policyOf } from './settings.ts';
 import { TEST_MANIFEST } from './testing/fake-child.ts';
 
 const integration = (allowedOrigins: string[]) => ({ settingsSchema: {}, allowedOrigins });
@@ -44,6 +44,39 @@ describe('policyOf', () => {
     ).toEqual({ allowedOrigins: ['https://api.example.test'], allowInsecureTls: false });
   });
 
+  it('takes only the origin of a secret url, and tells the proxy which settings are secret urls', () => {
+    const manifest: PluginManifest = {
+      ...TEST_MANIFEST,
+      network: [{ setting: 'webhook', label: 'Webhook URL' }],
+    };
+    const settingsSchema = {
+      type: 'object',
+      properties: {
+        webhook: {
+          type: 'string',
+          format: 'password',
+          'x-transcoda': 'secret',
+          'x-transcoda-secret-url': true,
+        },
+      },
+    };
+    const policy = policyOf(
+      { manifest, integration: { settingsSchema, allowedOrigins: ['$settings.webhook'] } },
+      { webhook: 'https://chirpline.example.test/api/hooks/4417/s3cr3t-Token?t=1' },
+    );
+    expect(policy).toEqual({
+      allowedOrigins: ['https://chirpline.example.test'],
+      allowInsecureTls: false,
+      secretUrls: ['webhook'],
+    });
+    const withUser = policyOf(
+      { manifest, integration: { settingsSchema, allowedOrigins: ['$settings.webhook'] } },
+      { webhook: 'https://chirpline.example.test@evil.example.test/hooks/1' },
+    );
+    // The origin is the host the url really names; the proxy refuses the user info anyway.
+    expect(withUser.allowedOrigins).toEqual(['https://evil.example.test']);
+  });
+
   it('allows nothing without an integration', () => {
     const manifest: PluginManifest = {
       ...TEST_MANIFEST,
@@ -53,5 +86,19 @@ describe('policyOf', () => {
       allowedOrigins: [],
       allowInsecureTls: false,
     });
+  });
+});
+
+describe('changedFields', () => {
+  it('names the fields added, removed or changed, sorted; a kept ciphertext is no change', () => {
+    const sealed = { $enc: 'v1:abc' };
+    expect(
+      changedFields(
+        { url: 'http://a.test', apiKey: sealed, port: 1, gone: true },
+        { url: 'http://b.test', apiKey: sealed, port: 1, added: 'x' },
+      ),
+    ).toEqual(['added', 'gone', 'url']);
+    expect(changedFields({ apiKey: sealed }, { apiKey: { $enc: 'v1:def' } })).toEqual(['apiKey']);
+    expect(changedFields({}, {})).toEqual([]);
   });
 });

@@ -15,6 +15,8 @@ import { type NodeChip, NodeChips, PluginTile } from './PluginTile.tsx';
 import { PluginTriggers } from './PluginTriggers.tsx';
 import {
   blockedText,
+  DECLARATIVE_CHIP,
+  DECLARATIVE_TIP,
   disableConfirmText,
   type PluginStatus,
   removeConfirmText,
@@ -25,6 +27,8 @@ import {
   usedByText,
   webLink,
 } from './plugin-text.ts';
+import { TestedWithSection } from './TestedWith.tsx';
+import { testedWithText } from './tested-text.ts';
 import { UpdateDialog } from './UpdateDialog.tsx';
 import { hasNotes, WhatsNew } from './WhatsNew.tsx';
 
@@ -283,6 +287,11 @@ export function PluginRow({
                   Development
                 </span>
               ) : null}
+              {plugin.declarative ? (
+                <span className="chip chip-neutral" title={DECLARATIVE_TIP}>
+                  {DECLARATIVE_CHIP}
+                </span>
+              ) : null}
               {update && entry ? (
                 <button
                   type="button"
@@ -298,6 +307,9 @@ export function PluginRow({
               ) : null}
             </div>
             <span className="plugin-row-used">{usedByText(plugin.usedBy)}</span>
+            {plugin.testedWith ? (
+              <span className="plugin-row-used">{testedWithText(plugin.testedWith)}</span>
+            ) : null}
             {reason ? <span className="plugin-row-reason">{reason}</span> : null}
           </div>
           <span className="plugin-status">
@@ -376,6 +388,7 @@ export function PluginRow({
               <div className="plugin-settings-actions">{actions}</div>
             )}
             <PluginTriggers name={name} />
+            <TestedWithSection testedWith={plugin.testedWith} />
             <NodeChips nodes={nodes} label={`Nodes ${title} adds`} />
             {others.length > 0 ? (
               <div className="plugin-versions">

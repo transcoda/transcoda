@@ -1,5 +1,6 @@
-// The shape of a declarative plugin document (SDK 1.11): JSON, checked before anything else reads
-// it. Strict objects everywhere, so a misspelt key is an error rather than ignored.
+// The shape of a declarative plugin document (SDK 1.11; `secretUrl` since 1.12): JSON, checked
+// before anything else reads it. Strict objects everywhere, so a misspelt key is an error rather
+// than ignored.
 import { JsonValueSchema } from '@transcoda/shared';
 import { z } from 'zod';
 
@@ -50,6 +51,8 @@ const UrlSetting = z.strictObject({
   default: z.url().optional(),
 });
 const SecretSetting = z.strictObject({ type: z.literal('secret'), ...base });
+/** A url that is itself a credential (a webhook url with a token in it): see `secretUrl()`. */
+const SecretUrlSetting = z.strictObject({ type: z.literal('secretUrl'), ...base });
 const PathMappingsSetting = z.strictObject({
   type: z.literal('pathMappings'),
   description: base.description,
@@ -70,6 +73,7 @@ export const IntegrationSettingSchema = z.discriminatedUnion('type', [
   EnumSetting,
   UrlSetting,
   SecretSetting,
+  SecretUrlSetting,
   PathMappingsSetting,
 ]);
 export type NodeSetting = z.infer<typeof NodeSettingSchema>;

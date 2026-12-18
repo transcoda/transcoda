@@ -505,14 +505,23 @@ describe('Inspector', () => {
     expect((screen.getByRole('button', { name: 'Group None' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
-    expect((screen.getByRole('button', { name: 'Duplicate' }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-    expect(
-      (screen.getByRole('button', { name: 'Remove node' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    // Nothing to duplicate or remove: no footer at all (#520).
+    expect(screen.queryByRole('button', { name: 'Duplicate' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove node' })).toBeNull();
+    expect(document.querySelector('.inspector-footer')).toBeNull();
     fireEvent.click(sw);
     expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('read-only: a multi-node selection offers neither Group nor Remove', () => {
+    renderInspector(stateOf(chainMainReplace(), { nodes: ['keep', 'ro'], edges: [] }), {
+      readOnly: true,
+    });
+    expect(
+      within(screen.getByRole('region', { name: 'Selection' })).getByText('2 nodes selected'),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Group 2 nodes' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove 2 nodes' })).toBeNull();
   });
 
   it('the "On the canvas" section remembers being closed', () => {
@@ -552,10 +561,12 @@ describe('headerIssues', () => {
 });
 
 describe('NodeForm', () => {
-  it('every core node except run-subworkflow renders without a raw-JSON fallback', () => {
+  it('every core node except run-subworkflow and script renders without a raw-JSON fallback', () => {
     const coreDefs = nodesFixture.filter((d) => d.source.kind === 'core');
     expect(coreDefs.length).toBeGreaterThan(15);
-    for (const def of coreDefs.filter((d) => d.type !== 'core:run-subworkflow')) {
+    // Both have inspectors of their own (RunSubworkflowInspector, ScriptInspector).
+    const own = ['core:run-subworkflow', 'core:script'];
+    for (const def of coreDefs.filter((d) => !own.includes(d.type))) {
       const instance: NodeInstance = {
         id: 'n',
         type: def.type,

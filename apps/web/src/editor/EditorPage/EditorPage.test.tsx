@@ -925,8 +925,20 @@ describe('EditorPage', () => {
     it("the pill shows the loaded version's own time and opens the versions panel", async () => {
       mocks.versions.mockResolvedValue({
         versions: [
-          { version: 3, note: 'Layout only', createdBy: 'u1', createdAt: minutesAgo(5) },
-          { version: 2, note: null, createdBy: 'u1', createdAt: minutesAgo(60) },
+          {
+            version: 3,
+            note: 'Layout only',
+            createdBy: 'u1',
+            by: { userId: 'u1', username: null, token: null },
+            createdAt: minutesAgo(5),
+          },
+          {
+            version: 2,
+            note: null,
+            createdBy: 'u1',
+            by: { userId: 'u1', username: null, token: null },
+            createdAt: minutesAgo(60),
+          },
         ],
       });
       await loadedEditor();

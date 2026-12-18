@@ -37,10 +37,11 @@ import type { RestartTarget } from '../runtime/restart-gate.ts';
 import { type PluginRuntime, PluginSupervisor } from '../runtime/supervisor.ts';
 import { openStoredSettings, PluginSettings, policyOf } from '../settings.ts';
 import { BlocklistClient } from '../trust/blocklist.ts';
+import { declarativeClaimProblem } from '../trust/declarative.ts';
 import { blocklistInertWarning } from '../trust/official-keys.ts';
 import { PluginCatalogs, UPDATE_CHECK_DELAY_MS, UPDATE_CHECK_MS } from './catalogs.ts';
 import { DevMode } from './dev-mode.ts';
-import { blockedReason, libraryCheck, messageOf, realOrSame } from './helpers.ts';
+import { blockedReason, buildKey, libraryCheck, messageOf, realOrSame } from './helpers.ts';
 import { doInstall } from './install.ts';
 import { detailOf, missingIn, type RowParts, summaryOf, usageIn } from './listing.ts';
 import type { ServiceOps } from './ops.ts';
@@ -77,7 +78,7 @@ function refusedWhileStopping(err: unknown): InstallResult {
 export class PluginService {
   private readonly installer: Installer;
   private readonly catalogs: PluginCatalogs;
-  private readonly supervisor: PluginSupervisor;
+  readonly supervisor: PluginSupervisor; // public for its plugin users (the script host shares them)
   private readonly triggerDedup = new TriggerDedup(); // in memory: a restart clears it
   private readonly limits: SupervisorLimits;
   private readonly sdkVersion: string;
@@ -85,6 +86,8 @@ export class PluginService {
   /** Plugin developer mode (dev-mode.ts). */
   private readonly devMode: DevMode;
   private readonly provenance = new Map<string, Provenance>();
+  /** Builds (`name@version sha256`) whose stored declarative claim their bytes refuted at start. */
+  private readonly refuted = new Set<string>();
   private readonly settings: PluginSettings;
   readonly blocklist: BlocklistClient;
   /** What install and update work with (install.ts, update.ts). */
@@ -192,6 +195,7 @@ export class PluginService {
       updateOf: (name) => this.catalogs.updateOf(name),
       lastTest: (name) => this.settings.lastTest(name),
       provenance: (name) => this.provenance.get(name),
+      refuted: (rec) => this.refuted.has(buildKey(rec)),
       workflowIndex: () => this.workflowIndex(),
       publicUrl: deps.config.publicUrl,
     };
@@ -437,6 +441,13 @@ export class PluginService {
   ): Promise<{ ok: true; bundlePath: string } | { ok: false; reason: string }> {
     const verified = await this.installer.verifyInstalled(rt.name, rt.version, rt.sha256, keys);
     if (!verified.ok) return verified;
+    // The bytes that will run, not only the ones checked at install (trust/declarative.ts). A
+    // refuted claim is no longer shown, and the plugin does not start.
+    const claim = declarativeClaimProblem(rt.manifest, verified.bytes);
+    if (claim !== null) {
+      this.refuted.add(buildKey(rt));
+      return { ok: false, reason: claim };
+    }
     const iso = this.deps.config.pluginIsolation;
     if (iso === null || rt.isolated === false) return { ok: true, bundlePath: rt.bundlePath };
     try {
@@ -772,8 +783,9 @@ export class PluginService {
     return this.settings.get(this.need(name));
   }
 
-  saveSettings(name: string, input: JsonValue): Promise<PluginSettingsGetOutput> {
-    return this.serial(() => this.settings.save(this.need(name), input));
+  /** `changed` hears the names of the fields the save changed (never their values). */
+  saveSettings(name: string, input: JsonValue, changed?: (fields: string[]) => void) {
+    return this.serial(() => this.settings.save(this.need(name), input, changed));
   }
 
   testSettings(name: string, input: JsonValue): Promise<PluginTestOutput> {

@@ -20,7 +20,7 @@ function setup() {
       t = new Date(t.getTime() + ms);
     },
   };
-  const user = createUser(db, { username: 'admin', passwordHash: 'h' }, t);
+  const user = createUser(db, { username: 'admin', passwordHash: 'h', role: 'admin' }, t);
   const svc = new TokenService(db, () => t);
   return { db, svc, user, clock };
 }
@@ -102,7 +102,11 @@ describe('TokenService', () => {
 
   it('revoke refuses another user and unknown ids', () => {
     const { db, svc, user } = setup();
-    const other = createUser(db, { username: 'other', passwordHash: 'h' }, new Date());
+    const other = createUser(
+      db,
+      { username: 'other', passwordHash: 'h', role: 'admin' },
+      new Date(),
+    );
     const out = svc.create(user.id, { name: 'ci', scopes: ['read'] });
     expect(svc.revoke(other.id, out.id)).toBe(false);
     expect(svc.revoke(user.id, 'nope')).toBe(false);
@@ -137,6 +141,17 @@ describe('TokenService', () => {
     );
     expect(svc.authenticate(out.token)?.scopes).toEqual(['read']);
     expect(svc.list(user.id)[0]?.scopes).toEqual(['read']);
+  });
+
+  it("list gives each token the scopes in effect under the owner's role now", () => {
+    const { db, svc, user } = setup();
+    const out = svc.create(user.id, { name: 'ci', scopes: ['read', 'jobs:manage'] });
+    expect(out.effectiveScopes).toEqual(['read', 'jobs:manage']);
+    db.prepare('UPDATE users SET role = ? WHERE id = ?').run('viewer', user.id);
+    expect(svc.list(user.id)[0]).toMatchObject({
+      scopes: ['read', 'jobs:manage'],
+      effectiveScopes: ['read'],
+    });
   });
 
   it('list hides token values and includes revoked ones with revokedAt set', () => {

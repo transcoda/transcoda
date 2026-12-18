@@ -13,11 +13,15 @@ import type { RegisteredNode } from '../../nodes/registry.ts';
 import { type FsOps, nodeFsOps } from '../../platform/fs-ops.ts';
 import type { Logger } from '../../platform/logger.ts';
 import type { PluginHooksRunner } from '../../plugins/runtime/hooks.ts';
+import { scriptHostPath } from '../../plugins/testing/build.ts';
 import { edge, mainGraph, node, testRegistry } from '../../workflows/testing.ts';
 import { FakeSpawner } from '../encode/process.ts';
 import type { EngineEvent } from '../events.ts';
 import { packetRows, probeOf, withSidecar } from '../testing/builders.ts';
 import { tempDir } from '../testing/fixtures.ts';
+
+/** A person answering an Approval step in a session. */
+export const ALICE = { userId: 'u-alice', username: 'alice', tokenId: null, tokenName: null };
 
 /** How long `until` waits; well above any healthy run, below the raised test timeout. */
 export const UNTIL_MS = 10_000;
@@ -443,6 +447,8 @@ export async function setup(
       ffmpegPath: 'ffmpeg',
       ffprobePath: 'ffprobe',
       outputRoots: [join(base, 'out')],
+      // The built script host: started only when a Script node runs.
+      scriptHostPath: scriptHostPath(),
       ...(opts.puid !== undefined ? { puid: opts.puid, pgid: opts.puid } : {}),
       ...(opts.publicUrl !== undefined ? { publicUrl: opts.publicUrl } : {}),
       ...(opts.encodeStallMinutes !== undefined
@@ -509,6 +515,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await t.deps.engine.stop();
+  await t.deps.scripts?.stop();
   vi.restoreAllMocks();
   await rm(base, { recursive: true, force: true });
 });

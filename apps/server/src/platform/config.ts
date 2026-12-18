@@ -59,6 +59,13 @@ export interface Config {
   pluginsDir: string;
   /** TRANSCODA_PLUGIN_HOST; default `plugin-host.js` beside the running entry (`pnpm dev` sets it). */
   pluginHostPath: string;
+  /**
+   * TRANSCODA_SCRIPTS (default true): false turns Script nodes off. Workflows with one then fail
+   * validation and activation, and a running job with one fails (docs/script-node.md).
+   */
+  scripts: boolean;
+  /** TRANSCODA_SCRIPT_HOST; default `script-host.js` beside the running entry (`pnpm dev` sets it). */
+  scriptHostPath: string;
   /** TRANSCODA_PLUGIN_CATALOG_URL; default the official catalog. */
   pluginCatalogUrl: string;
   /**
@@ -535,6 +542,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pluginsDir: `${configDir}/plugins`,
     pluginHostPath:
       env.TRANSCODA_PLUGIN_HOST || fileURLToPath(new URL('./plugin-host.js', import.meta.url)),
+    scripts: parseOnUnlessFalse('TRANSCODA_SCRIPTS', env.TRANSCODA_SCRIPTS),
+    scriptHostPath:
+      env.TRANSCODA_SCRIPT_HOST || fileURLToPath(new URL('./script-host.js', import.meta.url)),
     pluginCatalogUrl: parseCatalogUrl(
       'TRANSCODA_PLUGIN_CATALOG_URL',
       env.TRANSCODA_PLUGIN_CATALOG_URL,

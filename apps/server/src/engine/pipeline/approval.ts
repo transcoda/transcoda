@@ -54,9 +54,22 @@ const DAY_MS = 86_400_000;
 /** How often the server rejects the parked results past their time. */
 export const APPROVAL_EXPIRY_CHECK_MS = 60_000;
 
+/** Who answered a parked result: the person, and the API token when it came through one. */
+export interface Answerer {
+  userId: string;
+  username: string;
+  tokenId: string | null;
+  tokenName: string | null;
+}
+
+/** The trace's words for who answered: "ada", or "ada via token 'home-assistant'". */
+export function answererText(by: Answerer): string {
+  return by.tokenName === null ? by.username : `${by.username} via token '${by.tokenName}'`;
+}
+
 export type ApprovalAnswer =
-  | { kind: 'approved'; by: string }
-  | { kind: 'rejected'; by: string }
+  | { kind: 'approved'; by: Answerer }
+  | { kind: 'rejected'; by: Answerer }
   | { kind: 'expired' };
 
 /** A waiting job: how to answer it, and its reminder until that has run (or none). */
@@ -249,7 +262,7 @@ export async function awaitApproval(
     traceFinish(core, job, ctl, {
       ...at,
       port: 'pass',
-      reason: `Approval: approved by ${answer.by}`,
+      reason: `Approval: approved by ${answererText(answer.by)}`,
     });
     // A job paused while it waited stays held until it is resumed.
     await core.waitWhilePaused(ctl);
@@ -257,7 +270,7 @@ export async function awaitApproval(
   }
   const why =
     answer.kind === 'rejected'
-      ? `rejected by ${answer.by}`
+      ? `rejected by ${answererText(answer.by)}`
       : `not approved within ${daysText(action.expireAfterDays)}`;
   const extra = await takeRejected(core, job, ctl, p, gate, action, why, keptBytes);
   return { kind: 'end', end: await core.keepOriginal(job, ctl, p, why, extra, keptBytes) };

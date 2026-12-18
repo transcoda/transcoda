@@ -90,6 +90,7 @@ function job(over: Partial<JobDetail> = {}): JobDetail {
     testOutputNote: null,
     recycled: null,
     restore: null,
+    approvalAnswer: null,
     media: {
       kind: 'episode',
       title: 'Maple Lane',

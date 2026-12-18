@@ -50,7 +50,9 @@
   padding: 0 var(--sp-4);
   border-radius: var(--r-md);
   background: var(--on-accent);
-  color: var(--accent-text);
+  /* The near-black field is the same in both themes, so its text is the lime fill, not the
+     theme's accent text (a deep green in light mode). */
+  color: var(--accent);
   font-family: var(--font-mono);
   font-size: var(--fs-body);
   overflow-x: auto;
@@ -325,6 +327,14 @@
   border-radius: var(--r-sm);
   background: var(--line);
   color: var(--text);
+}
+
+/* A scope the owner's role no longer grants: kept, but not in effect. */
+.scope-tag.is-inactive {
+  background: transparent;
+  border: 1px dashed var(--line-strong);
+  color: var(--faint);
+  text-decoration: line-through;
 }
 
 .is-revoked .scope-tag {

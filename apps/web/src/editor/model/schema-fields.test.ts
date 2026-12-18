@@ -30,7 +30,9 @@ function field(type: string, key: string): FieldDef {
 describe('fieldsFor over the node catalogue', () => {
   it('maps every core node setting to a non-raw field', () => {
     const core = nodesFixture.filter(
-      (n) => n.type.startsWith('core:') && n.type !== 'core:run-subworkflow',
+      // Both have inspectors of their own (RunSubworkflowInspector, ScriptInspector).
+      (n) =>
+        n.type.startsWith('core:') && !['core:run-subworkflow', 'core:script'].includes(n.type),
     );
     expect(core.length).toBeGreaterThan(10);
     for (const n of core) {

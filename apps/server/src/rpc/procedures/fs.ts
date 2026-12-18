@@ -1,9 +1,12 @@
 import { browseDirs as browse, hiddenRoots } from '../../system/browse.ts';
-import { os, requireHumanSessionWith } from '../middleware.ts';
+import { os, requireHumanPermission } from '../middleware.ts';
 
 // Listing the server's folders is a person's job: an API token never browses, whatever its scopes,
 // and nothing here is offered over MCP.
-const requireHumanSession = requireHumanSessionWith('Folder browsing is a UI action');
+const requireHumanSession = requireHumanPermission(
+  'libraries:write',
+  'Folder browsing is a UI action',
+);
 
 export const browseDirs = os.fs.browseDirs
   .use(requireHumanSession)

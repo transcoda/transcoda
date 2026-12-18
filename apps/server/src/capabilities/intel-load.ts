@@ -66,6 +66,10 @@ export class IntelLoadReader {
   /** Last busy time per `pdev|clientId`; a client missing from a scan is dropped. */
   private previous = new Map<string, number>();
   private previousAt: number | null = null;
+  /** The cards the previous scan read; a client first seen on one of them opened the render node since. */
+  private previousPcis = new Set<string>();
+  /** Clients dropped from a scan, oldest first, so one that shows up again is not counted from 0. */
+  private readonly dropped = new Set<string>();
   /** PCI addresses that have reported engine counters, so an idle card reads 0 rather than nothing. */
   private readonly known = new Set<string>();
 
@@ -102,14 +106,17 @@ export class IntelLoadReader {
       const pci = info.pdev.toLowerCase();
       this.known.add(pci);
       next.set(key, info.videoNs);
-      const before = this.previous.get(key);
-      // a first-seen client only sets its baseline
-      if (before === undefined || wallNs <= 0) continue;
+      if (wallNs <= 0) continue;
+      const before = this.previous.get(key) ?? this.startOf(key, pci);
+      if (before === undefined) continue;
+      // max(0, …): a counter that went backwards reads as idle, never as negative load
       const share = Math.max(0, info.videoNs - before) / (wallNs * info.videoCapacity);
       busy.set(pci, (busy.get(pci) ?? 0) + share * 100);
     }
+    for (const key of this.previous.keys()) if (!next.has(key)) this.drop(key);
     this.previous = next;
     this.previousAt = at;
+    this.previousPcis = new Set(wantedPcis.keys());
 
     const out = new Map<string, number>();
     for (const [pci, original] of wantedPcis) {
@@ -117,4 +124,33 @@ export class IntelLoadReader {
     }
     return out;
   }
+
+  /**
+   * Where a client missing from the previous scan starts counting: 0, or undefined to only set its baseline.
+   *
+   * i915 hands out a new client id each time the render node is opened, so a client first seen on a card
+   * the previous scan read opened it since then: all its busy time falls in this interval, and counting it
+   * from 0 keeps a job change from showing as a dip. Only the reader's very first scan, a card it was not
+   * reading before, and a client that was seen and then missed (an fdinfo that could not be read) set a
+   * baseline, since their counters hold busy time from before this interval.
+   *
+   * The other side of a job change stays a gap: an ffmpeg that ended since the previous scan took its
+   * counter with it, so its busy time since then can't be read. Carrying its last rate forward would
+   * invent load, so it is left out.
+   */
+  private startOf(key: string, pci: string): number | undefined {
+    if (!this.previousPcis.has(pci) || this.dropped.has(key)) return undefined;
+    return 0;
+  }
+
+  private drop(key: string): void {
+    this.dropped.add(key);
+    // ids only grow, so the oldest are the least likely to show up again; keep the set small
+    if (this.dropped.size > MAX_DROPPED) {
+      const oldest = this.dropped.values().next().value;
+      if (oldest !== undefined) this.dropped.delete(oldest);
+    }
+  }
 }
+
+const MAX_DROPPED = 1024;

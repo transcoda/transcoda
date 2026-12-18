@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import type { User } from '@transcoda/contract';
 import { z } from 'zod';
+import { openLinkFor, useUserLink } from '../../auth/accounts.ts';
+import { userActor } from '../../auth/audit.ts';
 import { clearSessionCookie, sessionCookie } from '../../auth/cookies.ts';
 import { csrfTokenFor } from '../../auth/csrf.ts';
 import { ALWAYS_ALLOWED_HOSTS, hostnameOf } from '../../auth/host-check.ts';
@@ -12,11 +14,15 @@ import { getSetting, setSetting } from '../../db/repos/settings.ts';
 import {
   countUsers,
   createUser,
+  currentPasswordHash,
   findUserByUsername,
+  hasIdentity,
+  replacePasswordHash,
+  setLastSignIn,
   type UserWithHash,
-  updatePasswordHash,
 } from '../../db/repos/users.ts';
 import { readAppearance } from '../../settings.ts';
+import { recordAudit } from '../audit.ts';
 import type { ServerContext } from '../context.ts';
 import {
   os,
@@ -29,9 +35,10 @@ import {
 class SetupAlreadyDone extends Error {}
 
 /** Never let the password hash reach a response. */
-const publicUser = ({ id, username, createdAt }: UserWithHash): User => ({
+const publicUser = ({ id, username, role, createdAt }: UserWithHash): User => ({
   id,
   username,
+  role,
   createdAt,
 });
 
@@ -59,8 +66,10 @@ function appendSetCookie(context: ServerContext, value: string): void {
   context.resHeaders.append('set-cookie', value);
 }
 
+/** Signs `userId` in: a new session and its cookie, and the account's last sign-in. */
 function startSession(context: ServerContext, userId: string): void {
   const session = context.deps.sessions.create(userId);
+  setLastSignIn(context.deps.db, userId, context.deps.now());
   appendSetCookie(
     context,
     sessionCookie(session.id, { secure: secure(context), expires: session.expiresAt }),
@@ -97,7 +106,8 @@ export const setup = os.auth.setup
       // Re-check inside the transaction: a concurrent setup may have won while we were hashing.
       created = db.transaction(() => {
         if (countUsers(db) > 0) throw new SetupAlreadyDone();
-        const user = createUser(db, { username: input.username, passwordHash }, now);
+        // The first account administers the server (docs/dev/server-api.md, "Auth").
+        const user = createUser(db, { username: input.username, passwordHash, role: 'admin' }, now);
         recordHost(
           db,
           requestHost(context.req, context.remoteAddr, context.deps.trustedProxies),
@@ -110,6 +120,7 @@ export const setup = os.auth.setup
       throw e;
     }
     startSession(context, created.id);
+    recordAudit(context, 'auth.setup', { actor: userActor(created) });
     return { user: publicUser(created) };
   });
 
@@ -129,23 +140,47 @@ export const login = os.auth.login
     // Reserve the attempt before the (async) verify so a parallel burst cannot all pass `check`;
     // `check` + `recordFailure` run with no await between them. Cleared again on success.
     limiter.recordFailure(keys);
-    const user = findUserByUsername(db, input.username);
+    // Only an enabled account with a password (a `local` identity) signs in here; one that signs
+    // in elsewhere (OIDC, #238) is treated like an unknown name.
+    const found = findUserByUsername(db, input.username);
+    const user = found && hasIdentity(db, found.id, 'local') ? found : null;
     const ok = await verifyPassword(input.password, user?.passwordHash ?? (await getDummyHash()));
-    if (!user || !ok) throw errors.INVALID_CREDENTIALS();
+    if (!user || !ok) {
+      // The account is named only when it exists: a typed name that matches none (perhaps a
+      // password typed in the wrong field) is never stored.
+      recordAudit(context, 'auth.sign_in_failed', {
+        actor: {
+          kind: 'anonymous',
+          userId: user?.id ?? null,
+          name: user?.username ?? null,
+          tokenId: null,
+          tokenName: null,
+        },
+      });
+      throw errors.INVALID_CREDENTIALS();
+    }
     limiter.recordSuccess(keys);
 
-    if (needsRehash(user.passwordHash)) {
-      updatePasswordHash(db, user.id, await hashPassword(input.password));
+    let verified = user.passwordHash;
+    if (needsRehash(verified)) {
+      const rehashed = await hashPassword(input.password);
+      if (replacePasswordHash(db, user.id, verified, rehashed)) verified = rehashed;
     }
+    // The verify (and a rehash) awaited: a password reset or a disable may have landed meanwhile,
+    // ending the account's sessions. Checked again with no await before the session starts, so a
+    // sign-in with the old password never outlives the reset.
+    if (currentPasswordHash(db, user.id) !== verified) throw errors.INVALID_CREDENTIALS();
     // Rotation: drop the session the request arrived with, then issue a fresh id.
     if (context.auth.kind === 'session') deleteSession(db, context.auth.sessionIdHash);
     startSession(context, user.id);
+    recordAudit(context, 'auth.signed_in', { actor: userActor(user) });
     return { user: publicUser(user) };
   });
 
 export const logout = os.auth.logout.use(requireSession).handler(({ context }) => {
   deleteSession(context.deps.db, context.auth.sessionIdHash);
   appendSetCookie(context, clearSessionCookie({ secure: secure(context) }));
+  recordAudit(context, 'auth.signed_out');
   return { ok: true as const };
 });
 
@@ -155,6 +190,7 @@ export const me = os.auth.me.use(publicProcedure).handler(({ context }) => {
   return {
     setupRequired: deps.setupRequired(),
     user: auth.kind === 'none' ? null : auth.user,
+    permissions: auth.kind === 'none' ? [] : [...auth.permissions],
     csrfToken: auth.kind === 'session' ? csrfTokenFor(deps.secretKey, auth.sessionIdHash) : null,
     // The theme applies before sign-in too; the server name is for signed-in callers only.
     appearance: {
@@ -194,9 +230,101 @@ export const changePassword = os.auth.changePassword
     }
     limiter.recordSuccess(keys);
     const passwordHash = await hashPassword(input.newPassword);
-    db.transaction(() => {
-      updatePasswordHash(db, user.id, passwordHash);
+    // Only over the password just verified: a reset that landed during the awaits wins.
+    const changed = db.transaction(() => {
+      if (!replacePasswordHash(db, user.id, stored.passwordHash, passwordHash)) return false;
       deleteOtherSessions(db, user.id, sessionIdHash);
+      return true;
     })();
+    if (!changed) {
+      throw errors.INVALID_CREDENTIALS({ message: 'The current password is wrong' });
+    }
+    recordAudit(context, 'auth.password_changed', {
+      target: { kind: 'user', id: user.id, name: user.username },
+    });
     return { ok: true as const };
+  });
+
+/**
+ * The rate limit of the link procedures, by client address: its own key, so guessing links never
+ * locks the address out of signing in, and the other way round. A link's secret has 256 bits, so
+ * the limit is a brake on noise, not what makes links safe.
+ */
+function linkGate(context: ServerContext): {
+  keys: string[];
+  retryAfterSeconds: number | null;
+} {
+  const ip = clientIp(context.req, context.remoteAddr, context.deps.trustedProxies);
+  const keys = [`link-ip:${ip}`];
+  const gate = context.deps.limiter.check(keys);
+  return {
+    keys,
+    retryAfterSeconds: gate.allowed ? null : Math.ceil(gate.retryAfterMs / 1000),
+  };
+}
+
+/**
+ * Who an invite or password-reset link is for, so the page can name the account before the
+ * password is chosen. Every link that can't be used (unknown, used, expired, replaced, a disabled
+ * account) gets the same LINK_INVALID, and counts against the rate limit.
+ */
+export const linkInfo = os.auth.linkInfo
+  .use(requireSameOrigin)
+  .handler(({ input, context, errors }) => {
+    const gate = linkGate(context);
+    if (gate.retryAfterSeconds !== null) {
+      throw errors.RATE_LIMITED({ data: { retryAfterSeconds: gate.retryAfterSeconds } });
+    }
+    const found = openLinkFor(context.deps.db, input.token, context.deps.now());
+    if (!found) {
+      context.deps.limiter.recordFailure(gate.keys);
+      throw errors.LINK_INVALID();
+    }
+    return {
+      username: found.account.user.username,
+      kind: found.link.kind,
+      revokeTokens: found.link.revokeTokens,
+      expiresAt: found.link.expiresAt,
+    };
+  });
+
+/**
+ * Sets the password from a one-time link and signs the account in. The link is used up in the same
+ * transaction that sets the password, so it works once; a reset also ends every other session of
+ * the account; a link issued with `revokeTokens` also revokes its API tokens. Same-origin and
+ * rate-limited like login.
+ */
+export const acceptLink = os.auth.acceptLink
+  .use(requireSameOrigin)
+  .handler(async ({ input, context, errors }) => {
+    const { db, limiter } = context.deps;
+    const gate = linkGate(context);
+    if (gate.retryAfterSeconds !== null) {
+      throw errors.RATE_LIMITED({ data: { retryAfterSeconds: gate.retryAfterSeconds } });
+    }
+    // Every attempt counts before the first await, as at login, so a burst of parallel requests
+    // cannot all pass the gate and each run the (slow) hash. Cleared again when the link is used.
+    limiter.recordFailure(gate.keys);
+    // A bad link fails before the hash; a good one is checked again when it is used.
+    if (!openLinkFor(db, input.token, context.deps.now())) throw errors.LINK_INVALID();
+    const passwordHash = await hashPassword(input.password);
+    const used = useUserLink(db, { token: input.token, passwordHash, now: context.deps.now() });
+    if (!used) throw errors.LINK_INVALID();
+    limiter.recordSuccess(gate.keys);
+    const { user } = used.account;
+    // Rotation: whoever this browser was signed in as before, it is now this account.
+    if (context.auth.kind === 'session') deleteSession(db, context.auth.sessionIdHash);
+    startSession(context, user.id);
+    const who = {
+      actor: userActor(user),
+      target: { kind: 'user', id: user.id, name: user.username },
+    };
+    recordAudit(context, used.kind === 'invite' ? 'user.invite_used' : 'user.password_reset', who);
+    if (used.revokeTokens) {
+      recordAudit(context, 'user.tokens_revoked', {
+        ...who,
+        details: { count: used.tokensRevoked, reason: 'password_reset' },
+      });
+    }
+    return { user };
   });

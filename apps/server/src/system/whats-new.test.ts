@@ -122,7 +122,7 @@ describe('whatsNewFor and markWhatsNewSeen', () => {
   let userId: string;
   beforeEach(() => {
     db = createTestDb();
-    userId = createUser(db, { username: 'a', passwordHash: 'h' }, new Date()).id;
+    userId = createUser(db, { username: 'a', passwordHash: 'h', role: 'admin' }, new Date()).id;
   });
   afterEach(() => {
     db.close();

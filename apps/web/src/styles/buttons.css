@@ -119,10 +119,11 @@
   }
 }
 
-/* On the lime reveal card */
+/* On the lime reveal card. The ink fill is near-black in both themes, so its text is the lime
+   fill: `--text` is near-black too in light mode. */
 .btn-ink {
   background: var(--on-accent);
-  color: var(--text);
+  color: var(--accent);
   font-weight: 700;
   font-size: var(--fs-body);
 }

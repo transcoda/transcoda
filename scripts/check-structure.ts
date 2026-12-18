@@ -40,6 +40,8 @@ export const LAYERS: Record<string, Layer[]> = {
     { name: 'workflows', paths: ['workflows/'] },
     { name: 'plugin-host', paths: ['plugin-host/'] },
     { name: 'plugins', paths: ['plugins/'] },
+    // The Script node sandbox: the child process (main.ts, its own bundle) and the server's side.
+    { name: 'script-host', paths: ['script-host/'] },
     { name: 'engine/walk', paths: ['engine/walk/'] },
     { name: 'engine/queue', paths: ['engine/queue/'] },
     { name: 'engine/pipeline', paths: ['engine/pipeline/'] },

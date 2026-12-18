@@ -1,4 +1,5 @@
 import fsp, { type FileHandle } from 'node:fs/promises';
+import type { RoleId } from '@transcoda/shared';
 import { expect, type MockInstance, vi } from 'vitest';
 import { SESSION_COOKIE } from '../../auth/cookies.ts';
 import { createUser } from '../../db/repos/users.ts';
@@ -79,9 +80,16 @@ export async function withCsrf(t: TestApp, cookie: string): Promise<Session> {
   return { cookie, csrf };
 }
 
-/** Second user, created through the repo, with a session from the app's SessionService. */
-export async function secondUser(t: TestApp): Promise<Session> {
-  const user = createUser(t.db, { username: 'other', passwordHash: 'x' }, t.clock.now());
+/**
+ * Second user, created through the repo, with a session from the app's SessionService. An admin
+ * unless `role` says otherwise.
+ */
+export async function secondUser(
+  t: TestApp,
+  role: RoleId = 'admin',
+  username = 'other',
+): Promise<Session> {
+  const user = createUser(t.db, { username, passwordHash: 'x', role }, t.clock.now());
   return withCsrf(t, t.deps.sessions.create(user.id).id);
 }
 

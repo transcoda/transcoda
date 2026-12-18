@@ -95,9 +95,10 @@ export function createApp(opts: AppOptions): Hono {
 
   // Resolves the caller once per request, before the oRPC handlers run.
   const buildCtx = async (c: Context): Promise<{ ctx: ServerContext; resolved: ResolvedAuth }> => {
-    const resolved = await resolveAuth(c.req.raw, deps);
+    const remoteAddr = getRemoteAddr(c);
+    const resolved = await resolveAuth(c.req.raw, deps, remoteAddr);
     return {
-      ctx: { req: c.req.raw, remoteAddr: getRemoteAddr(c), auth: resolved.auth, deps },
+      ctx: { req: c.req.raw, remoteAddr, auth: resolved.auth, deps },
       resolved,
     };
   };
@@ -204,7 +205,7 @@ export function createApp(opts: AppOptions): Hono {
   });
 
   // (3f) Plugin trigger webhooks (Sonarr, Radarr): tokens only, the plugin reads the body.
-  app.on(['POST', 'PUT'], TRIGGER_PATH, (c) => triggerResponse(c, deps));
+  app.on(['POST', 'PUT'], TRIGGER_PATH, (c) => triggerResponse(c, deps, getRemoteAddr(c)));
 
   // (3g) The web UI's error reports: a session only, logged and counted, never stored.
   const clientErrors = createClientErrorsHandler(deps, log);

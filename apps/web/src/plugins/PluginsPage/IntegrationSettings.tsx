@@ -24,6 +24,8 @@ import { CreateLibraryButton } from './CreateLibraryButton.tsx';
 import { isNotRunning, pluginFailure, settingsIssuesOf } from './errors.ts';
 import { PathMappingsField } from './PathMappingsField.tsx';
 import { testSentence } from './plugin-text.ts';
+import { UntestedNote } from './TestedWith.tsx';
+import { untestedNote } from './tested-text.ts';
 
 type Values = Record<string, JsonValue | undefined>;
 
@@ -197,6 +199,10 @@ export function IntegrationSettings({
   const [issues, setIssues] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<PluginTestOutput | null>(null);
+  /** The version of the service Auto-discover last put in the URL field (null: none, or unknown). */
+  const [foundVersion, setFoundVersion] = useState<{ product: string; version: string } | null>(
+    null,
+  );
   const [busy, setBusy] = useState<'save' | 'test' | null>(null);
   /** Stored secrets whose Replace was pressed: they show an input instead of "Stored". */
   const [replacing, setReplacing] = useState<ReadonlySet<string>>(new Set());
@@ -241,6 +247,8 @@ export function IntegrationSettings({
       ),
     );
     setTestResult(null);
+    // Another URL typed in: the version a find reported no longer describes it.
+    if (key === detail?.integration?.discovery?.setting) setFoundVersion(null);
   }
 
   /** The client's own check (required, bounds) before asking the server. */
@@ -341,9 +349,10 @@ export function IntegrationSettings({
       def.spec.kind === 'password' && (values[def.key] === undefined || values[def.key] === ''),
   );
   /** A find goes into the URL field; focus moves to the key still to enter, else to Save and test. */
-  function fillFound(url: string) {
+  function fillFound(url: string, found: { product: string; version: string | null }) {
     if (!discovery) return;
     change(discovery.setting, url);
+    setFoundVersion(found.version ? { product: found.product, version: found.version } : null);
     const key = form.current?.querySelector<HTMLInputElement>('input[type="password"]');
     const next =
       needsKey && key
@@ -397,6 +406,21 @@ export function IntegrationSettings({
     ) : (
       field(def)
     );
+  // The newest version the page knows the server runs: the test just run, a find put in the URL
+  // field, else the last stored test. Outside the tested lines it gets a quiet note; never a block.
+  const known =
+    testResult?.ok && testResult.version
+      ? { version: testResult.version, product: null }
+      : foundVersion
+        ? foundVersion
+        : !testResult && lastTest?.result.ok && lastTest.result.version
+          ? { version: lastTest.result.version, product: null }
+          : null;
+  const untested = untestedNote(
+    detail.testedWith,
+    [detail.integration.id, name, known?.product, detail.integration.requires?.product],
+    known?.version ?? null,
+  );
   return (
     <form
       ref={form}
@@ -466,6 +490,7 @@ export function IntegrationSettings({
           </div>
         </div>
       ) : null}
+      <UntestedNote text={untested} />
       <div className="plugin-settings-actions">
         <button
           type="submit"

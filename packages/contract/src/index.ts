@@ -1,4 +1,5 @@
 import type { ContractRouterClient } from '@orpc/contract';
+import { audit } from './routers/audit.ts';
 import { auth } from './routers/auth.ts';
 import { events } from './routers/events.ts';
 import { fs } from './routers/fs.ts';
@@ -12,6 +13,7 @@ import { runs } from './routers/runs.ts';
 import { settings } from './routers/settings.ts';
 import { system } from './routers/system.ts';
 import { tokens } from './routers/tokens.ts';
+import { users } from './routers/users.ts';
 import { workflows } from './routers/workflows.ts';
 
 export const contract = {
@@ -19,6 +21,8 @@ export const contract = {
   settings,
   auth,
   tokens,
+  audit,
+  users,
   nodes,
   workflows,
   libraries,
@@ -34,6 +38,7 @@ export type Contract = typeof contract;
 export type ApiClient = ContractRouterClient<Contract>;
 
 export { type ErrorCode, errorDefs } from './errors.ts';
+export * from './schemas/audit.ts';
 export * from './schemas/auth.ts';
 export * from './schemas/events.ts';
 export * from './schemas/fs.ts';
@@ -51,4 +56,5 @@ export * from './schemas/settings.ts';
 export * from './schemas/system.ts';
 export * from './schemas/tokens.ts';
 export * from './schemas/user.ts';
+export * from './schemas/users.ts';
 export * from './schemas/workflows.ts';

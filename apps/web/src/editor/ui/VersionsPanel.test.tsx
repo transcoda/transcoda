@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthContext, type AuthValue } from '../../auth/AuthProvider.tsx';
+import { AuthContext } from '../../auth/AuthProvider.tsx';
+import { authValue, testUser } from '../../testing/auth.ts';
 import { renderAt } from '../../testing/render.tsx';
 
 const mocks = vi.hoisted(() => ({ versions: vi.fn() }));
@@ -23,15 +24,9 @@ function WithList(props: Omit<Parameters<typeof VersionsPanel>[0], 'load' | 'onR
 
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 
-const auth: AuthValue = {
-  status: 'authenticated',
-  user: { id: 'u1', username: 'jan', createdAt: minutesAgo(9999) },
-  blockedHost: null,
-  appearance: { theme: 'system', serverName: null },
-  setAppearance: () => {},
-  refresh: async () => {},
-  logout: async () => {},
-};
+const auth = authValue({
+  user: testUser({ username: 'jan', createdAt: minutesAgo(9999) }),
+});
 
 function renderPanel(props: Partial<Parameters<typeof WithList>[0]> = {}) {
   const onClose = vi.fn();
@@ -55,15 +50,35 @@ function renderPanel(props: Partial<Parameters<typeof WithList>[0]> = {}) {
 beforeEach(() => {
   mocks.versions.mockReset().mockResolvedValue({
     versions: [
-      { version: 8, note: 'Layout only', createdBy: 'u1', createdAt: minutesAgo(2) },
-      { version: 7, note: null, createdBy: 'u1', createdAt: minutesAgo(90) },
+      {
+        version: 8,
+        note: 'Layout only',
+        createdBy: 'u1',
+        by: { userId: 'u1', username: null, token: null },
+        createdAt: minutesAgo(2),
+      },
+      {
+        version: 7,
+        note: null,
+        createdBy: 'u1',
+        by: { userId: 'u1', username: null, token: null },
+        createdAt: minutesAgo(90),
+        scriptChanges: { added: [], changed: ['s'], removed: [] },
+      },
       {
         version: 6,
         note: 'Updated Bump 1→2',
         createdBy: 'system:upgrade',
+        by: { userId: 'system:upgrade', username: null, token: null },
         createdAt: minutesAgo(200),
       },
-      { version: 5, note: null, createdBy: 'u2', createdAt: minutesAgo(300) },
+      {
+        version: 5,
+        note: null,
+        createdBy: 'u2',
+        by: { userId: 'u2', username: null, token: null },
+        createdAt: minutesAgo(300),
+      },
     ],
   });
 });
@@ -76,7 +91,7 @@ describe('VersionsPanel', () => {
     const links = await within(panel).findAllByRole('link');
     expect(links.map((l) => l.textContent)).toEqual([
       'v8 · Layout only · saved by you 2 min ago',
-      'v7 · saved by you 1 h ago · active',
+      'v7 · saved by you 1 h ago · script changed · active',
       'v6 · Updated Bump 1→2 · automatic update 3 h ago',
       'v5 · saved by another user 5 h ago',
     ]);
@@ -92,7 +107,7 @@ describe('VersionsPanel', () => {
     expect(mocks.versions).toHaveBeenCalledWith({ id: 'wf1' });
     expect(links.map((l) => l.textContent)).toEqual([
       'v8 · Layout only · saved by you 2 min ago',
-      'v7 · saved by you 1 h ago',
+      'v7 · saved by you 1 h ago · script changed',
       'v6 · Updated Bump 1→2 · automatic update 3 h ago',
       'v5 · saved by another user 5 h ago',
     ]);

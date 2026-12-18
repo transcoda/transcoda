@@ -1,3 +1,4 @@
+export * from './audit.ts';
 export * from './build-version.ts';
 export * from './bytes.ts';
 export * from './client-errors.ts';
@@ -12,11 +13,14 @@ export * from './engine/run-hours.ts';
 export * from './engine/states.ts';
 export * from './engine/trace.ts';
 export type { JsonValue } from './json.ts';
+export * from './permissions.ts';
 export * from './plugins/discovery.ts';
 export * from './plugins/host-flags.ts';
 export * from './plugins/protocol.ts';
+export * from './plugins/tested-with.ts';
 export * from './plugins/types.ts';
 export { isTokenScope, TOKEN_SCOPES, type TokenScope } from './scopes.ts';
+export * from './users.ts';
 export {
   ALWAYS,
   type BranchChoices,
@@ -48,6 +52,8 @@ export {
   RENDER_DONE_PORT,
   RENDER_TYPE,
 } from './workflows/render.ts';
+export * from './workflows/script.ts';
+export * from './workflows/script-values.ts';
 export { shortId } from './workflows/short-id.ts';
 export { type UpgradeNodeType, upgradeGraphJson } from './workflows/upgrade-v2.ts';
 export { linkedNodes, syncLinkedSettings, valueNamed } from './workflows/values.ts';

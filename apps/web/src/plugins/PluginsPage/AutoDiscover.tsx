@@ -47,8 +47,8 @@ export function AutoDiscover({
   value: string;
   /** No API key is stored or typed yet: the next step is to enter one. */
   needsKey: boolean;
-  /** Puts the url in the field and moves focus on. */
-  onFill(url: string): void;
+  /** Puts the url in the field and moves focus on; `found` says what answered there. */
+  onFill(url: string, found: Found): void;
 }) {
   const [state, setState] = useState<State>({ at: 'idle' });
   const [picked, setPicked] = useState<string | null>(null);
@@ -59,7 +59,7 @@ export function AutoDiscover({
   useEffect(() => () => abort.current?.abort(), []);
 
   function fill(found: Found) {
-    onFill(found.url);
+    onFill(found.url, found);
     setState({ at: 'filled', found, needsKey });
   }
 

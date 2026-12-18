@@ -1,0 +1,213 @@
+/* ---------- Settings → Users (#312) ---------- */
+
+.users {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+
+.users-head {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.users-load-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+
+.users-table {
+  overflow-x: auto;
+}
+
+.users-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-ui);
+}
+
+.users-table th {
+  padding: var(--sp-4) var(--sp-3);
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  color: var(--faint);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.users-table td {
+  padding: var(--sp-3) var(--sp-3);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  vertical-align: middle;
+}
+
+.users-table th:first-child,
+.users-table td:first-child {
+  padding-left: var(--sp-5);
+}
+
+.users-table th:last-child,
+.users-table td:last-child {
+  padding-right: var(--sp-5);
+  text-align: right;
+}
+
+.users-table td.users-name {
+  color: var(--text);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.users-table td.users-role {
+  color: var(--text);
+}
+
+.users-table td.users-when {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.users-table td.faint {
+  color: var(--faint);
+}
+
+.users-table tr.is-disabled .users-name > span:first-child {
+  color: var(--faint);
+}
+
+/* The line under a cell: an open link's expiry, "Your own account". */
+.users-sub {
+  display: block;
+  margin-top: var(--sp-1);
+  color: var(--faint);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.users-action .users-sub {
+  margin-top: 0;
+}
+
+/* The links' lifetime under the table, set apart by a rule. */
+.users-link-days {
+  padding-top: var(--sp-5);
+  border-top: 1px solid var(--line);
+}
+
+/* The invite and role dialogs: the fields one under the other. */
+.user-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.role-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.role-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  min-height: var(--target-min);
+  padding: var(--sp-2) 0;
+  cursor: pointer;
+}
+
+.role-choice input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin: var(--sp-1) 0 0;
+  accent-color: var(--accent-text);
+}
+
+.role-choice input:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.role-choice-label {
+  display: block;
+  color: var(--text);
+  font-size: var(--fs-ui);
+  font-weight: 700;
+}
+
+.role-choice-hint {
+  display: block;
+  color: var(--faint);
+  font-size: var(--fs-small);
+}
+
+/* Phone: each account is a card of lines in reading order, its menu at the top right. */
+@media (max-width: 639px) {
+  .users-head .btn {
+    width: 100%;
+  }
+
+  .users-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .users-table table,
+  .users-table tbody,
+  .users-table tr,
+  .users-table td {
+    display: block;
+  }
+
+  .users-table tr {
+    position: relative;
+    padding: var(--sp-3) var(--sp-4);
+    border-top: 1px solid var(--line);
+  }
+
+  .users-table tbody tr:first-child {
+    border-top: 0;
+  }
+
+  .users-table td,
+  .users-table td:first-child,
+  .users-table td:last-child {
+    padding: var(--sp-1) 0;
+    border-top: 0;
+    text-align: left;
+  }
+
+  .users-table td.users-name {
+    padding-right: var(--sp-12);
+  }
+
+  .users-table td.users-action {
+    position: absolute;
+    top: var(--sp-2);
+    right: var(--sp-3);
+  }
+
+  .users-table td.users-when {
+    font-size: var(--fs-small);
+  }
+
+  /* Without the header row, a date says which one it is. */
+  .users-table td[data-label]::before {
+    content: attr(data-label) " ";
+    color: var(--faint);
+  }
+}

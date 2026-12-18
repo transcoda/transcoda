@@ -15,12 +15,16 @@ vi.mock('../api/client.ts', () => ({
   },
 }));
 
+import { TOKEN_SCOPES } from '@transcoda/shared';
+import { AuthContext } from '../auth/AuthProvider.tsx';
+import { authValue } from '../testing/auth.ts';
 import { TokensSection } from './TokensSection.tsx';
 
 const row = {
   id: 't1',
   name: 'ci-bot',
   scopes: ['read', 'plan'],
+  effectiveScopes: ['read', 'plan'],
   createdAt: '2026-10-01T10:00:00.000Z',
   expiresAt: null,
   lastUsedAt: null,
@@ -43,6 +47,17 @@ describe('TokensSection', () => {
     expect(within(tr).getByText('plan')).toBeTruthy();
   });
 
+  it('shows a stored scope the role no longer grants as not in effect', async () => {
+    mocks.list.mockResolvedValue([{ ...row, effectiveScopes: ['read'] }]);
+    render(<TokensSection />);
+    const tr = (await screen.findByText('ci-bot')).closest('tr') as HTMLElement;
+    expect(within(tr).getByText('read').className).toBe('scope-tag');
+    const plan = within(tr).getByText('plan');
+    expect(plan.className).toBe('scope-tag is-inactive');
+    expect(plan.textContent).toBe('plan (not in effect)');
+    expect(plan.getAttribute('title')).toBe("Not in effect: your role doesn't grant it");
+  });
+
   it('names the columns in sentence case and capitalises "Never" like every value (L6, L16)', async () => {
     render(<TokensSection />);
     const tr = (await screen.findByText('ci-bot')).closest('tr') as HTMLElement;
@@ -63,6 +78,36 @@ describe('TokensSection', () => {
     mocks.list.mockReturnValue(new Promise(() => {}));
     render(<TokensSection />);
     expect(screen.getByText('Loading…').classList.contains('loading')).toBe(true);
+  });
+
+  it("offers only the scopes the person's role grants", async () => {
+    const scopeBoxes = () =>
+      within(screen.getByRole('group', { name: 'Scopes' }))
+        .getAllByRole('checkbox')
+        .map((c) => c.getAttribute('aria-label'));
+    render(
+      <AuthContext.Provider value={authValue({ role: 'admin' })}>
+        <TokensSection />
+      </AuthContext.Provider>,
+    );
+    await screen.findByText('ci-bot');
+    expect(scopeBoxes()).toEqual([...TOKEN_SCOPES]);
+    expect(screen.getByText(/add, change and remove libraries/)).toBeTruthy();
+    cleanup();
+    render(
+      <AuthContext.Provider value={authValue({ role: 'operator' })}>
+        <TokensSection />
+      </AuthContext.Provider>,
+    );
+    await screen.findByText('ci-bot');
+    expect(scopeBoxes()).toEqual([
+      'read',
+      'plan',
+      'jobs:create',
+      'jobs:manage',
+      'jobs:approve',
+      'metrics',
+    ]);
   });
 
   it('shows the plaintext token once after create and reloads the list', async () => {
@@ -305,6 +350,27 @@ describe('TokensSection', () => {
       name: 'approver',
       scopes: ['read', 'jobs:approve'],
     });
+  });
+
+  it('warns when the workflows:scripts scope is picked', async () => {
+    render(<TokensSection />);
+    await screen.findByText('ci-bot');
+    expect(screen.getByText(/write and change Script node code/)).toBeTruthy();
+    expect(screen.queryByText(/This token can write code that runs on your files/)).toBeNull();
+    fireEvent.click(screen.getByLabelText('workflows:scripts'));
+    expect(screen.getByText(/This token can write code that runs on your files/)).toBeTruthy();
+  });
+
+  it('offers the audit:read scope with its hint and sends it alone', async () => {
+    mocks.create.mockResolvedValue({ ...row, token: 'tcd_x' });
+    render(<TokensSection />);
+    await screen.findByText('ci-bot');
+    expect(screen.getByText(/who changed what, from where/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'auditor' } });
+    fireEvent.click(screen.getByLabelText('audit:read'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalled());
+    expect(mocks.create).toHaveBeenCalledWith({ name: 'auditor', scopes: ['audit:read'] });
   });
 
   it('offers the metrics scope with its hint and sends it alone', async () => {

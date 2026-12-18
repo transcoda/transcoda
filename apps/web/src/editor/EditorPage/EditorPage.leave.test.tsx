@@ -98,8 +98,20 @@ describe('EditorPage leave guard, undo/redo and save shortcut (Task 19)', () => 
   it('"Leave" from the versions panel drops the draft and opens that version', async () => {
     mocks.versions.mockResolvedValue({
       versions: [
-        { version: 3, note: null, createdBy: 'u1', createdAt: minutesAgo(2) },
-        { version: 2, note: null, createdBy: 'u1', createdAt: minutesAgo(60) },
+        {
+          version: 3,
+          note: null,
+          createdBy: 'u1',
+          by: { userId: 'u1', username: null, token: null },
+          createdAt: minutesAgo(2),
+        },
+        {
+          version: 2,
+          note: null,
+          createdBy: 'u1',
+          by: { userId: 'u1', username: null, token: null },
+          createdAt: minutesAgo(60),
+        },
       ],
     });
     const view = await loadedEditor();
@@ -148,8 +160,20 @@ describe('EditorPage leave guard, undo/redo and save shortcut (Task 19)', () => 
   it('undo/redo header buttons reflect the stacks and loading a version clears them', async () => {
     mocks.versions.mockResolvedValue({
       versions: [
-        { version: 4, note: null, createdBy: 'u1', createdAt: minutesAgo(0) },
-        { version: 3, note: null, createdBy: 'u1', createdAt: minutesAgo(2) },
+        {
+          version: 4,
+          note: null,
+          createdBy: 'u1',
+          by: { userId: 'u1', username: null, token: null },
+          createdAt: minutesAgo(0),
+        },
+        {
+          version: 3,
+          note: null,
+          createdBy: 'u1',
+          by: { userId: 'u1', username: null, token: null },
+          createdAt: minutesAgo(2),
+        },
       ],
     });
     const view = await loadedEditor();

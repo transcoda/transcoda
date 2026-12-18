@@ -21,7 +21,6 @@ import {
   RENDER_TYPE,
   RUN_SUBWORKFLOW_TYPE,
   type RunSubworkflowSettings,
-  RunSubworkflowSettingsSchema,
   syncLinkedSettings,
   upgradeGraphJson,
   type WorkflowGraph,
@@ -30,6 +29,7 @@ import {
   type WorkflowKind,
 } from '@transcoda/shared';
 import type { Database } from '../db/open.ts';
+import { actorFor } from '../db/repos/actors.ts';
 import { findLibrary, listLibraries } from '../db/repos/libraries.ts';
 import {
   appendVersion,
@@ -49,10 +49,19 @@ import {
   VersionConflictError,
   type WorkflowRow,
 } from '../db/repos/workflows.ts';
-import { nodeAvailability } from '../nodes/availability.ts';
+import { type AvailabilityEnv, nodeAvailability } from '../nodes/availability.ts';
 import type { NodeRegistry } from '../nodes/registry.ts';
 import type { Config } from '../platform/config.ts';
 import type { Logger } from '../platform/logger.ts';
+import {
+  byName,
+  corruptIssue,
+  deepFreeze,
+  errorMessage,
+  isUniqueViolation,
+  runSettings,
+  triggerOf,
+} from './graph-facts.ts';
 import { applyOverrides, dropStaleOverrides, subworkflowSettings } from './subworkflow-settings.ts';
 import { applyPluginUpgrades, comparePinChange, planNodeUpgrades } from './upgrade.ts';
 import {
@@ -72,7 +81,7 @@ export interface WorkflowServiceDeps {
   now: () => Date;
   log: Logger;
   /** Server settings validation depends on; defaults to no output roots. */
-  config?: Pick<Config, 'outputRoots'>;
+  config?: Pick<Config, 'outputRoots'> & Partial<Pick<Config, 'scripts'>>;
 }
 
 export class CorruptGraphError extends Error {
@@ -126,47 +135,6 @@ interface CurrentIndex {
   usedBy: Map<string, WorkflowRef[]>;
   /** Live library id → name. */
   libraries: Map<string, string>;
-}
-
-function runSettings(n: WorkflowGraph['nodes'][number]): RunSubworkflowSettings | null {
-  if (n.type !== RUN_SUBWORKFLOW_TYPE) return null;
-  const parsed = RunSubworkflowSettingsSchema.safeParse(n.settings);
-  return parsed.success ? parsed.data : null;
-}
-
-function corruptIssue(workflowId: string, version: number): Issue {
-  return {
-    severity: 'error',
-    code: 'CORRUPT_GRAPH',
-    message: `The stored graph of ${workflowId} version ${version} could not be read`,
-  };
-}
-
-/** better-sqlite3's error for a UNIQUE index violation. */
-function isUniqueViolation(err: unknown): boolean {
-  return (
-    err instanceof Error && (err as Error & { code?: unknown }).code === 'SQLITE_CONSTRAINT_UNIQUE'
-  );
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-/** A deep copy of plain data, frozen at every level. */
-function deepFreeze<T>(value: T): T {
-  const copy = structuredClone(value);
-  const freeze = (v: unknown): void => {
-    if (v === null || typeof v !== 'object' || Object.isFrozen(v)) return;
-    Object.freeze(v);
-    for (const child of Object.values(v)) freeze(child);
-  };
-  freeze(copy);
-  return copy;
-}
-
-function byName(a: WorkflowRef, b: WorkflowRef): number {
-  return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
 }
 
 /** The version note of a version `upgradeAll` writes to bring a stored graph to format 2. */
@@ -230,7 +198,7 @@ export class WorkflowService {
     }
     // Availability is recomputed per call: capabilities are a function and a plugin may stop.
     const caps = this.deps.capabilities();
-    const env = { outputRoots: this.outputRoots() };
+    const env = this.availabilityEnv();
     return this.metadata.nodes.flatMap((info) => {
       // undefined only if a plugin was removed after the cache was built (generation moved on); skip it.
       const entry = registry.get(info.type);
@@ -404,6 +372,8 @@ export class WorkflowService {
       note?: string | undefined;
     },
     createdBy: string,
+    /** Created through this API token (who-did-what); null for a session. */
+    createdByTokenId: string | null = null,
   ): WorkflowDetail {
     const graph = input.graph ? this.upgradeInput(input.graph) : emptyGraph(input.kind);
     if (graph.kind !== input.kind) throw new KindMismatchError(input.kind, graph.kind);
@@ -415,6 +385,7 @@ export class WorkflowService {
         name: input.name,
         graph,
         createdBy,
+        createdByTokenId,
         note: input.note || null,
       },
       this.deps.now(),
@@ -432,13 +403,18 @@ export class WorkflowService {
     name: string,
     createdBy: string,
     note?: string,
+    createdByTokenId: string | null = null,
   ):
     | { kind: 'ok'; detail: WorkflowDetail; sourceVersion: number; droppedNodeIds: string[] }
     | { kind: 'not-found' } {
     const source = this.get(id);
     if (!source) return { kind: 'not-found' };
     const { graph, droppedNodeIds } = dropWebhookUrls(source.graph);
-    const detail = this.create({ name, kind: source.kind, graph, note }, createdBy);
+    const detail = this.create(
+      { name, kind: source.kind, graph, note },
+      createdBy,
+      createdByTokenId,
+    );
     return { kind: 'ok', detail, sourceVersion: source.version, droppedNodeIds };
   }
 
@@ -456,6 +432,8 @@ export class WorkflowService {
       restoredFrom?: number | undefined;
     },
     createdBy: string,
+    /** Saved through this API token (who-did-what); null for a session. */
+    createdByTokenId: string | null = null,
   ): WorkflowSaveOutput {
     const { db, registry } = this.deps;
     const workflow = findWorkflow(db, input.id);
@@ -512,6 +490,7 @@ export class WorkflowService {
         graph,
         note,
         createdBy,
+        createdByTokenId,
       },
       this.deps.now(),
     );
@@ -625,11 +604,21 @@ export class WorkflowService {
     return this.summaryOf(id);
   }
 
+  /**
+   * Soft-deletes a workflow. Deleting an active one stops its real runs, the same as deactivating
+   * it, so it needs `mayDeactivate` (an admin's session: docs/dev/server-api.md, "Auth").
+   */
   delete(
     id: string,
-  ): { kind: 'ok' } | { kind: 'not-found' } | { kind: 'in-use'; usedBy: WorkflowRef[] } {
+    { mayDeactivate }: { mayDeactivate: boolean },
+  ):
+    | { kind: 'ok' }
+    | { kind: 'not-found' }
+    | { kind: 'active' }
+    | { kind: 'in-use'; usedBy: WorkflowRef[] } {
     const workflow = findWorkflow(this.deps.db, id);
     if (!workflow) return { kind: 'not-found' };
+    if (workflow.activeVersion !== null && !mayDeactivate) return { kind: 'active' };
     const index = this.index();
     const usedBy = [...(index.usedBy.get(id) ?? [])];
     if (workflow.kind === 'subworkflow') {
@@ -674,11 +663,10 @@ export class WorkflowService {
 
   versions(id: string): WorkflowVersionInfo[] | null {
     if (!findWorkflow(this.deps.db, id)) return null;
-    return listVersions(this.deps.db, id).map(({ version, note, createdBy, createdAt }) => ({
-      version,
-      note,
-      createdBy,
-      createdAt,
+    const { db } = this.deps;
+    return listVersions(db, id).map(({ workflowId: _, createdByTokenId, ...v }) => ({
+      ...v,
+      by: actorFor(db, v.createdBy, createdByTokenId),
     }));
   }
 
@@ -947,15 +935,15 @@ export class WorkflowService {
     return row !== null && row.deletedAt === null;
   }
 
-  private outputRoots(): string[] {
-    return this.deps.config?.outputRoots ?? [];
+  private availabilityEnv(): AvailabilityEnv {
+    return { outputRoots: this.deps.config?.outputRoots ?? [], scripts: this.deps.config?.scripts };
   }
 
   private validationContext(selfId?: string, cache?: ValidationCache): ValidationContext {
     return {
       registry: this.deps.registry,
       capabilities: this.deps.capabilities(),
-      outputRoots: this.outputRoots(),
+      ...this.availabilityEnv(),
       resolveSubworkflow: (id, version) => this.resolveSubworkflow(id, version),
       libraryExists: (id) => this.liveLibrary(id),
       ...(selfId === undefined ? {} : { self: { id: selfId } }),
@@ -1105,19 +1093,4 @@ export class WorkflowService {
     const entry = index.byId.get(id);
     return entry ? this.currentSummary(entry, index) : null;
   }
-}
-
-const TRIGGERS: Record<string, NonNullable<WorkflowSummary['trigger']>> = {
-  'core:input-library': 'library',
-  'core:input-webhook': 'webhook',
-  'core:input-manual': 'manual',
-};
-
-/** The graph's trigger, the first in node order (validation reports more than one). */
-function triggerOf(graph: WorkflowGraph): WorkflowSummary['trigger'] {
-  for (const n of graph.nodes) {
-    const t = TRIGGERS[n.type];
-    if (t) return t;
-  }
-  return null;
 }

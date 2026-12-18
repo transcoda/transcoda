@@ -1,4 +1,5 @@
 import type { Capabilities } from '@transcoda/contract';
+import { SCRIPT_TYPE } from '@transcoda/shared';
 import type { RegisteredNode } from './registry.ts';
 
 export type Availability = { available: true } | { available: false; reason: string };
@@ -6,7 +7,13 @@ export type Availability = { available: true } | { available: false; reason: str
 /** Server settings that decide availability besides ffmpeg. */
 export interface AvailabilityEnv {
   outputRoots: string[];
+  /** TRANSCODA_SCRIPTS: false turns Script nodes off (absent: on). */
+  scripts?: boolean | undefined;
 }
+
+/** Why a Script node cannot run when TRANSCODA_SCRIPTS=false (docs/script-node.md). */
+export const SCRIPTS_OFF_TEXT =
+  'Script nodes are turned off on this server (TRANSCODA_SCRIPTS=false)';
 
 export const MOVE_COPY_TYPE = 'core:move-copy';
 /** The size gate: `pass` continues, `else` keeps the original and runs the non-writing steps. */
@@ -54,6 +61,9 @@ export function nodeAvailability(
   if (down !== null) return { available: false, reason: down };
   if (def.type === MOVE_COPY_TYPE && env.outputRoots.length === 0) {
     return { available: false, reason: 'needs an output folder (server setting)' };
+  }
+  if (def.type === SCRIPT_TYPE && env.scripts === false) {
+    return { available: false, reason: SCRIPTS_OFF_TEXT };
   }
   if (def.type === QUALITY_GATE_TYPE && caps.vmaf?.available !== true) {
     // The reason says why, so the person can fix it (docs/env.md, TRANSCODA_VMAF_FFMPEG_PATH).
