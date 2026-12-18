@@ -16,10 +16,15 @@ export interface CredentialsFormProps {
   /** Disable the fields and the button (rate limited). */
   locked?: boolean;
   minPasswordLength: number;
+  /**
+   * The account is known (an invite or reset link): the username shows read-only, so a password
+   * manager saves the new password under it.
+   */
+  fixedUsername?: string | undefined;
 }
 
 export function CredentialsForm(props: CredentialsFormProps) {
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState(props.fixedUsername ?? '');
   const [password, setPassword] = useState('');
   const [pending, setPending] = useState(false);
   const [shortError, setShortError] = useState<string | null>(null);
@@ -77,6 +82,7 @@ export function CredentialsForm(props: CredentialsFormProps) {
           required
           maxLength={64}
           disabled={props.locked}
+          readOnly={props.fixedUsername !== undefined}
           value={username}
           onChange={(e) => setUsername(e.target.value)}
         />

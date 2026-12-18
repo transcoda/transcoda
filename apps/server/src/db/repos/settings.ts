@@ -1,4 +1,9 @@
-import { AUDIT_RETENTION_DAYS_DEFAULT, DEFAULT_LIMITS, type JsonValue } from '@transcoda/shared';
+import {
+  AUDIT_RETENTION_DAYS_DEFAULT,
+  DEFAULT_LIMITS,
+  type JsonValue,
+  USER_LINK_DAYS_DEFAULT,
+} from '@transcoda/shared';
 import type { ZodType } from 'zod';
 import type { Database } from '../open.ts';
 
@@ -29,6 +34,7 @@ export const SETTING_KEYS = {
   gpuOrder: 'engine.gpuOrder',
   pluginDevMode: 'plugins.devMode',
   auditRetentionDays: 'audit.retentionDays',
+  userLinkDays: 'users.linkDays',
 } as const;
 export type SettingKey = (typeof SETTING_KEYS)[keyof typeof SETTING_KEYS];
 
@@ -50,6 +56,8 @@ export const SETTING_DEFAULTS = {
   pluginDevMode: false,
   /** Days an audit log entry is kept. */
   auditRetentionDays: AUDIT_RETENTION_DAYS_DEFAULT,
+  /** Days a new invite or password-reset link stays valid. */
+  userLinkDays: USER_LINK_DAYS_DEFAULT,
 } as const satisfies Record<keyof typeof SETTING_KEYS, JsonValue>;
 
 /** A typed setting, or `fallback` when the row is missing. */

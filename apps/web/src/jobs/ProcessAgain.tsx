@@ -3,6 +3,7 @@ import { useId, useState } from 'react';
 import { useLocation } from 'wouter';
 import { api, isDefinedError, safe } from '../api/client.ts';
 import { describeError } from '../api/errors.ts';
+import { useCan } from '../auth/use-auth.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { useToast } from '../components/Toast.tsx';
@@ -110,6 +111,9 @@ export function ProcessAgain({
   const workflow = confirm?.workflow ?? null;
   const blocked = workflow?.active != null && !workflow.active.runnable;
 
+  // Processing a file again queues it: `jobs:create`.
+  const can = useCan();
+  if (!can('jobs:create')) return null;
   return (
     <>
       <div className="job-again">

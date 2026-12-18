@@ -278,6 +278,7 @@ export const ROUTE_PATTERNS = [
   '/',
   '/setup',
   '/login',
+  '/invite',
   '/settings/tokens',
   '/settings/about/licences',
   '/settings/:section?/:sub?',

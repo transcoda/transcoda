@@ -3,15 +3,21 @@ import fsp, { type FileHandle } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import { Readable } from 'node:stream';
 import type { Context } from 'hono';
-import { requestHost } from '../auth/request-info.ts';
 import { findJob, findJobResult } from '../db/repos/jobs/jobs.ts';
 import type { AppDeps } from '../rpc/context.ts';
-import { sameOriginOk } from '../rpc/middleware.ts';
 import type { ResolvedAuth } from './auth-context.ts';
 import { parseRange } from './range.ts';
+import { guardRoute, type RouteRule } from './route-guard.ts';
 
 /** Route of a kept test output, under /api/v1 (outside the oRPC contract: it streams a file). */
 export const TEST_OUTPUT_PATH = '/api/v1/jobs/:id/test-output';
+
+/** Who may call it (docs/dev/server-api.md, "Auth"). */
+export const TEST_OUTPUT_RULE: RouteRule = {
+  permission: 'read',
+  humanOnly: 'Test outputs are played in the UI',
+  sameOrigin: true,
+};
 
 const CONTENT_TYPES = { mp4: 'video/mp4', mkv: 'video/x-matroska' } as const;
 const COMMON = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } as const;
@@ -94,17 +100,8 @@ export async function testOutputResponse(
   resolved: ResolvedAuth,
   remoteAddr: string,
 ): Promise<Response> {
-  const { auth } = resolved;
-  if (auth.kind === 'none') {
-    return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
-  }
-  if (auth.kind === 'token') {
-    return c.json({ code: 'FORBIDDEN', message: 'Test outputs are played in the UI' }, 403);
-  }
-  const host = requestHost(c.req.raw, remoteAddr, deps.trustedProxies);
-  if (!sameOriginOk(c.req.raw, host, deps.allowedHosts())) {
-    return c.json({ code: 'CSRF_FAILED', message: 'Cross-site request refused' }, 403);
-  }
+  const refused = guardRoute(c, deps, resolved, remoteAddr, TEST_OUTPUT_RULE);
+  if (refused) return refused;
   const id = c.req.param('id') ?? '';
   const store = deps.engine.testOutputs;
   const opened = store.open(id);

@@ -26,7 +26,7 @@ export function entry(
     workflowPath?: string[];
     findings?: Record<string, JsonValue>;
     attempt?: number;
-    source?: 'core' | 'plugin';
+    source?: 'core' | 'plugin' | 'script';
     changes?: TraceChanges;
     input?: TraceInput;
   } = {},
@@ -152,6 +152,7 @@ export function jobDetail(over: Partial<JobDetail> = {}): JobDetail {
     testOutputNote: null,
     recycled: null,
     restore: null,
+    approvalAnswer: null,
     media: {
       kind: 'episode',
       title: 'Otter and Finch',

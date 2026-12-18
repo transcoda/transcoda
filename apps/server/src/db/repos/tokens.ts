@@ -38,11 +38,13 @@ const fromRaw = (r: RawToken): TokenRow => ({
   revokedAt: r.revoked_at,
 });
 
-export function toApiToken(row: TokenRow): ApiToken {
+/** The token as the API shows it; `granted` is what its owner's role grants now. */
+export function toApiToken(row: TokenRow, granted: readonly TokenScope[]): ApiToken {
   return {
     id: row.id,
     name: row.name,
     scopes: row.scopes,
+    effectiveScopes: row.scopes.filter((s) => granted.includes(s)),
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
     lastUsedAt: row.lastUsedAt,
@@ -74,6 +76,11 @@ export function findTokenByHash(db: Database, tokenHash: string): TokenRow | nul
   return r ? fromRaw(r) : null;
 }
 
+export function findTokenById(db: Database, id: string): TokenRow | null {
+  const r = db.prepare('SELECT * FROM api_tokens WHERE id = ?').get(id) as RawToken | undefined;
+  return r ? fromRaw(r) : null;
+}
+
 export function listTokens(db: Database, userId: string): TokenRow[] {
   const rows = db
     .prepare('SELECT * FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC, id')
@@ -90,6 +97,13 @@ export function revokeToken(db: Database, id: string, userId: string, now: Date)
       )
       .run(now.toISOString(), id, userId).changes > 0
   );
+}
+
+/** Revokes every token of `userId` not revoked yet; returns how many it revoked. */
+export function revokeTokensOfUser(db: Database, userId: string, now: Date): number {
+  return db
+    .prepare('UPDATE api_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
+    .run(now.toISOString(), userId).changes;
 }
 
 export function touchTokenLastUsed(db: Database, id: string, now: Date): void {

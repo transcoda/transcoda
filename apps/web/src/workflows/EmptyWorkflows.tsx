@@ -1,3 +1,4 @@
+import { useCan } from '../auth/use-auth.ts';
 import { Icon } from '../components/Icon.tsx';
 import type { BundledExample } from './bundled.ts';
 
@@ -14,6 +15,15 @@ export function EmptyWorkflows({
   onExample(example: BundledExample): void;
   busy: boolean;
 }) {
+  // Creating one is `workflows:write`; a role without it is told who can.
+  if (!useCan()('workflows:write')) {
+    return (
+      <section className="empty-workflows" aria-labelledby="empty-workflows-title">
+        <h2 id="empty-workflows-title">No workflows yet</h2>
+        <p>An editor or an admin can create the first one.</p>
+      </section>
+    );
+  }
   return (
     <section className="empty-workflows" aria-labelledby="empty-workflows-title">
       <div className="empty-chain" aria-hidden="true">

@@ -366,6 +366,7 @@ jobs:
   sandbox:
     needs: image
     permissions:
+      contents: read
       packages: read
     strategy:
       fail-fast: false
@@ -406,6 +407,16 @@ jobs:
           echo "first output line: $(head -n 1 sandbox.log)"
           [ "$code" -eq 0 ] || exit "$code"
           tail -n 1 sandbox.log | jq -e '.ok and .probes == 28 and .isolation.uid == 65001 and .siblingUid == 65002 and .isolation.capEff == "0000000000000000" and .isolation.capPrm == "0000000000000000" and .isolation.capAmb == "0000000000000000" and .isolation.noNewPrivs == 1 and .isolation.nice == 10 and .isolation.oomScoreAdj == 1000'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Script node's host: its user, flags and denials probed from inside, recycling, its RSS
+      # against the cap and the RSS watchdog (docs/dev/scripts.md, "Proof in the image").
+      - name: Run the script host isolation check inside the image
+        env:
+          TAGS: ${{ needs.image.outputs.tags }}
+          PLATFORM: linux/${{ matrix.arch }}
+        run: sh scripts/check-script-host-image.sh "$(printf '%s\n' "$TAGS" | head -n 1)" "$PLATFORM"
 
   # The compose file as shipped, against the image that was just built: the server keeps three
   # capabilities, plugin hosts and server children none, /config is unreadable for the plugin user.

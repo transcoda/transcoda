@@ -1,3 +1,4 @@
+import { permissionsOf } from '@transcoda/shared';
 import { readCookie, SESSION_COOKIE } from '../auth/cookies.ts';
 import { clientIp } from '../auth/request-info.ts';
 import { findUserById } from '../db/repos/users.ts';
@@ -32,7 +33,14 @@ export async function resolveAuth(
       : null;
     if (!found) return { auth: NONE, clearCookie: false };
     return {
-      auth: { kind: 'token', user: found.user, tokenId: found.tokenId, scopes: found.scopes },
+      auth: {
+        kind: 'token',
+        user: found.user,
+        tokenId: found.tokenId,
+        tokenName: found.tokenName,
+        scopes: found.scopes,
+        permissions: found.scopes,
+      },
       clearCookie: false,
     };
   }
@@ -42,7 +50,12 @@ export async function resolveAuth(
   const session = deps.sessions.verify(sessionId);
   const user = session ? findUserById(deps.db, session.userId) : null;
   if (!session || !user) return { auth: NONE, clearCookie: true };
-  const auth: AuthContext = { kind: 'session', user, sessionIdHash: session.idHash };
+  const auth: AuthContext = {
+    kind: 'session',
+    user,
+    sessionIdHash: session.idHash,
+    permissions: permissionsOf(user.role),
+  };
   if (session.renewedExpiresAt) {
     return {
       auth,

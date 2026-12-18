@@ -4,6 +4,7 @@ import { type ReactNode, useId, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import { api, isDefinedError, safe } from '../api/client.ts';
 import { describeError } from '../api/errors.ts';
+import { useCan } from '../auth/use-auth.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Loading } from '../components/Loading.tsx';
@@ -192,6 +193,9 @@ type Editing = { library: Library | null; key: number };
 
 export function LibrariesPage() {
   usePageTitle('Libraries');
+  // Adding, changing and removing libraries is an admin's (`libraries:write`).
+  const can = useCan();
+  const mayEdit = can('libraries:write');
   const libraries = useAsync(() => api.libraries.list(), []);
   const workflows = useAsync(() => api.workflows.list(), []);
   const toast = useToast();
@@ -252,15 +256,17 @@ export function LibrariesPage() {
           ) : null}
         </h1>
         <div className="page-actions">
-          <button
-            ref={newButton}
-            type="button"
-            className="btn btn-primary"
-            onClick={() => openForm(null)}
-          >
-            <Icon name="plus" size={16} />
-            New library
-          </button>
+          {mayEdit ? (
+            <button
+              ref={newButton}
+              type="button"
+              className="btn btn-primary"
+              onClick={() => openForm(null)}
+            >
+              <Icon name="plus" size={16} />
+              New library
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -283,15 +289,18 @@ export function LibrariesPage() {
       {list && list.length === 0 ? (
         <section className="panel lib-empty-state" aria-labelledby="lib-empty-title">
           <Icon name="libraries" size={28} />
-          <h2 id="lib-empty-title">Add your first library</h2>
+          <h2 id="lib-empty-title">{mayEdit ? 'Add your first library' : 'No libraries yet'}</h2>
           <p>
             A library is a folder Transcoda watches. A workflow with a Library input picks up its
             files, and you can scan it or dry-run a workflow on it from this page.
+            {mayEdit ? '' : ' An admin can add the first one.'}
           </p>
-          <button type="button" className="btn btn-primary" onClick={() => openForm(null)}>
-            <Icon name="plus" size={16} />
-            Add a library
-          </button>
+          {mayEdit ? (
+            <button type="button" className="btn btn-primary" onClick={() => openForm(null)}>
+              <Icon name="plus" size={16} />
+              Add a library
+            </button>
+          ) : null}
         </section>
       ) : null}
 
@@ -361,7 +370,7 @@ export function LibrariesPage() {
                         >
                           {notFedText(l)}
                         </span>{' '}
-                        {waitingSummary ? (
+                        {!can('workflows:activate') ? null : waitingSummary ? (
                           <button
                             type="button"
                             className="lib-activate"
@@ -387,18 +396,20 @@ export function LibrariesPage() {
                       </td>
                     )}
                     <td className="lib-cell lib-actions">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        aria-label={`Scan ${l.name} now`}
-                        disabled={scanning !== null || l.feeds === null}
-                        {...(l.feeds === null
-                          ? { title: NOT_FED, 'aria-describedby': hintId }
-                          : {})}
-                        onClick={() => requestScan(l)}
-                      >
-                        {scanning === l.id ? 'Scanning…' : 'Scan now'}
-                      </button>
+                      {can('jobs:create') ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          aria-label={`Scan ${l.name} now`}
+                          disabled={scanning !== null || l.feeds === null}
+                          {...(l.feeds === null
+                            ? { title: NOT_FED, 'aria-describedby': hintId }
+                            : {})}
+                          onClick={() => requestScan(l)}
+                        >
+                          {scanning === l.id ? 'Scanning…' : 'Scan now'}
+                        </button>
+                      ) : null}
                       {l.feeds === null ? (
                         <span id={hintId} className="sr-only">
                           {NOT_FED}
@@ -407,23 +418,35 @@ export function LibrariesPage() {
                       <RowMenu
                         name={l.name}
                         items={[
-                          {
-                            label: 'Dry run…',
-                            icon: 'play',
-                            disabled: choices.length === 0,
-                            hint: notFedText(l),
-                            onSelect: (menu) => requestDryRun(l, menu),
-                          },
-                          { label: 'Edit', icon: 'pencil', onSelect: () => openForm(l) },
-                          {
-                            label: 'Delete',
-                            icon: 'trash',
-                            danger: true,
-                            onSelect: (menu) => {
-                              setDeleted(false);
-                              setDeleting({ library: l, menu });
-                            },
-                          },
+                          ...(can('plan') || can('jobs:create')
+                            ? [
+                                {
+                                  label: 'Dry run…',
+                                  icon: 'play' as const,
+                                  disabled: choices.length === 0,
+                                  hint: notFedText(l),
+                                  onSelect: (menu: HTMLElement | null) => requestDryRun(l, menu),
+                                },
+                              ]
+                            : []),
+                          ...(mayEdit
+                            ? [
+                                {
+                                  label: 'Edit',
+                                  icon: 'pencil' as const,
+                                  onSelect: () => openForm(l),
+                                },
+                                {
+                                  label: 'Delete',
+                                  icon: 'trash' as const,
+                                  danger: true,
+                                  onSelect: (menu: HTMLElement | null) => {
+                                    setDeleted(false);
+                                    setDeleting({ library: l, menu });
+                                  },
+                                },
+                              ]
+                            : []),
                         ]}
                       />
                     </td>

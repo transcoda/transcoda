@@ -11,6 +11,7 @@ import {
   send,
 } from '../../app/testing/http.ts';
 import { insertApproval, updateJob } from '../../db/repos/jobs/jobs.ts';
+import { findRun } from '../../db/repos/runs.ts';
 import { setSetting } from '../../db/repos/settings.ts';
 import { chain, node } from '../../workflows/testing.ts';
 import {
@@ -80,8 +81,11 @@ describe('jobs', () => {
     const plan = await createToken(t, s, { name: 'diskmap', scopes: ['plan'] });
     const dry = await queue({ path: join(root, 'a.mkv'), dryRun: true }, bearer(plan.token));
     expect(dry.status).toBe(200);
-    const dryJob = (await json<{ jobIds: string[] }>(dry)).jobIds[0] as string;
+    const dryOut = await json<{ jobIds: string[]; runId: string }>(dry);
+    const dryJob = dryOut.jobIds[0] as string;
     expect(row(dryJob).dryRun).toBe(true);
+    // The run keeps the token it came through (who-did-what); a session's has none.
+    expect(findRun(t.db, dryOut.runId)?.createdByTokenId).toBe(plan.id);
     // `plan` is not `read`: it cannot read the job it queued (scopes are exact).
     expect((await get(`/jobs/${dryJob}`, bearer(plan.token))).status).toBe(403);
     const real = await queue({ path: join(root, 'a.mkv'), force: true }, bearer(plan.token));
@@ -497,9 +501,10 @@ describe('jobs', () => {
     waiting = wait();
     expect((await send(t, 'POST', `/jobs/${id}/reject`, { headers: session })).status).toBe(200);
     await waiting;
+    const inSession = expect.objectContaining({ username: CREDS.username, tokenId: null });
     expect(answers).toEqual([
-      { kind: 'approved', by: CREDS.username },
-      { kind: 'rejected', by: CREDS.username },
+      { kind: 'approved', by: inSession },
+      { kind: 'rejected', by: inSession },
     ]);
     // Answered once: a second answer finds nothing waiting.
     expect((await send(t, 'POST', `/jobs/${id}/approve`, { headers: session })).status).toBe(409);
@@ -517,10 +522,26 @@ describe('jobs', () => {
     waiting = wait();
     expect((await send(t, 'POST', `/jobs/${id}/reject`, asApprover)).status).toBe(200);
     await waiting;
+    const viaToken = expect.objectContaining({
+      username: CREDS.username,
+      tokenId: approver.id,
+      tokenName: 'approver',
+    });
     expect(answers.slice(2)).toEqual([
-      { kind: 'approved', by: CREDS.username },
-      { kind: 'rejected', by: CREDS.username },
+      { kind: 'approved', by: viaToken },
+      { kind: 'rejected', by: viaToken },
     ]);
+    // The job keeps the last answer, structured: the user and the token it came through.
+    const detail = await send(t, 'GET', `/jobs/${id}`, { headers: asSession(s, false) });
+    expect(((await detail.json()) as { approvalAnswer: unknown }).approvalAnswer).toEqual({
+      answer: 'rejected',
+      at: expect.any(String),
+      by: {
+        userId: expect.any(String),
+        username: CREDS.username,
+        token: { id: approver.id, name: 'approver' },
+      },
+    });
     // The audit log names the file and who answered: the session, then the token.
     const log = await send(t, 'GET', '/audit?area=job', { headers: asSession(s, false) });
     const { entries } = (await log.json()) as {

@@ -118,7 +118,8 @@ export interface ChildLike {
 
 export interface ForkOptions {
   hostPath: string;
-  bundlePath: string;
+  /** The plugin bundle; null for the script host (script-host/script-host.ts), which loads none. */
+  bundlePath: string | null;
   execArgv: string[];
   env: Record<string, string>;
   /** Start the host as this user through setpriv; null runs it as the server's user. */

@@ -285,7 +285,8 @@ export function EditorHeader({
   readOnly: boolean;
   saving: boolean;
   onSave(note?: string): void;
-  onRename(name: string): void;
+  /** Absent for a role that can't rename (no `workflows:write`): the name is plain text. */
+  onRename?: ((name: string) => void) | undefined;
   onOpenVersions?(): void;
   versionsOpen?: boolean;
   versionsPanel?: ReactNode;
@@ -415,7 +416,9 @@ export function EditorHeader({
         <span className="crumb-sep" aria-hidden="true">
           /
         </span>
-        {renaming ? (
+        {!onRename ? (
+          <span className="crumb-name is-static">{workflow.name}</span>
+        ) : renaming ? (
           <NameEditor
             name={workflow.name}
             onDone={(next) => {

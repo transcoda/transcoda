@@ -9,6 +9,7 @@ import {
   executor,
   flush,
   INTEL_SLOT,
+  INTEL_SLOT_2,
   job,
   log,
   NVIDIA_SLOT,
@@ -234,6 +235,102 @@ describe('Scheduler with an NVIDIA and an Intel slot', () => {
       ['gpu:0', null],
       ['gpu:intel:0000:07:00.0', 'x'],
     ]);
+  });
+});
+
+describe('Scheduler with two slots on one Intel GPU', () => {
+  const INTEL_1: EncodeSlot = { ...INTEL_SLOT, label: 'Intel Arc A310 · 07:00.0 (1)' };
+  const slots = (): EncodeSlot[] => [NVIDIA_SLOT, INTEL_1, INTEL_SLOT_2];
+  const intelOnly = (): EncodeSlot[] => [INTEL_1, INTEL_SLOT_2];
+  const holders = () => scheduler.status().encodeSlots.map((s) => [s.id, s.jobId]);
+
+  beforeEach(async () => {
+    await scheduler.stop();
+    setScheduler(newScheduler(executor, slots));
+  });
+
+  it('three ready gpu jobs run side by side, two of them on the Intel GPU', async () => {
+    for (const [i, id] of ['a', 'b', 'c'].entries()) job(id, { queuedAt: i });
+    scheduler.start();
+    await flush();
+    executor.ready('a', 'encode', 'gpu');
+    executor.ready('b', 'encode', 'gpu');
+    await flush(); // two prepare at once: c is prepared next
+    executor.ready('c', 'encode', 'gpu');
+    await flush();
+    expect(holders()).toEqual([
+      ['gpu:0', 'a'],
+      ['gpu:intel:0000:07:00.0', 'b'],
+      ['gpu:intel:0000:07:00.0#2', 'c'],
+    ]);
+    expect(executor.exec('b').device).toEqual(qsv('/dev/dri/renderD128'));
+    expect(executor.exec('c').device).toEqual(qsv('/dev/dri/renderD128'));
+  });
+
+  it('two intel jobs take both Intel slots with the Intel GPU alone', async () => {
+    await scheduler.stop();
+    setScheduler(newScheduler(executor, intelOnly));
+    for (const [i, id] of ['a', 'b'].entries()) job(id, { queuedAt: i });
+    scheduler.start();
+    await flush();
+    executor.ready('a', 'encode', 'intel');
+    executor.ready('b', 'encode', 'intel');
+    await flush();
+    expect(holders()).toEqual([
+      ['gpu:intel:0000:07:00.0', 'a'],
+      ['gpu:intel:0000:07:00.0#2', 'b'],
+    ]);
+  });
+
+  it('a paused job on the second Intel slot gets that slot back, not the first', async () => {
+    await scheduler.stop();
+    setScheduler(newScheduler(executor, intelOnly));
+    for (const [i, id] of ['a', 'b', 'c'].entries()) job(id, { queuedAt: i });
+    scheduler.start();
+    await flush();
+    executor.ready('a', 'encode', 'gpu');
+    executor.ready('b', 'encode', 'gpu');
+    await flush();
+    scheduler.pauseJob('b');
+    await flush();
+    executor.ready('c', 'encode', 'gpu');
+    await flush();
+    expect(holders()).toEqual([
+      ['gpu:intel:0000:07:00.0', 'a'],
+      ['gpu:intel:0000:07:00.0#2', 'c'],
+    ]);
+    scheduler.resumeJob('b');
+    executor.finish('a'); // the first slot frees up; b's slot is still c's, so b waits
+    await flush();
+    expect(executor.exec('b').proc.signals).toEqual(['SIGSTOP']);
+    expect(holders()).toEqual([
+      ['gpu:intel:0000:07:00.0', null],
+      ['gpu:intel:0000:07:00.0#2', 'c'],
+    ]);
+    executor.finish('c');
+    await flush();
+    expect(executor.exec('b').proc.signals).toEqual(['SIGSTOP', 'SIGCONT']);
+    expect(holders()).toEqual([
+      ['gpu:intel:0000:07:00.0', null],
+      ['gpu:intel:0000:07:00.0#2', 'b'],
+    ]);
+  });
+
+  it('a job that failed on the Intel GPU skips both of its slots', async () => {
+    for (const [i, id] of ['x', 'a'].entries()) job(id, { queuedAt: i });
+    updateJob(db, 'a', { failedGpus: ['intel:0000:07:00.0'] }, now());
+    scheduler.start();
+    await flush();
+    executor.ready('x', 'encode', 'gpu');
+    await flush();
+    executor.ready('a', 'encode', 'gpu');
+    await flush();
+    // Both Intel slots are free, yet a waits for the NVIDIA GPU.
+    expect(executor.executeOrder).toEqual(['x']);
+    executor.finish('x');
+    await flush();
+    expect(executor.executeOrder).toEqual(['x', 'a']);
+    expect(executor.exec('a').device).toEqual(cuda(0));
   });
 });
 

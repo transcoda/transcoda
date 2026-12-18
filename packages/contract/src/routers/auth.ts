@@ -7,6 +7,9 @@ import {
   CredentialsSchema,
   MeOutputSchema,
   OkOutputSchema,
+  UserLinkCheckInputSchema,
+  UserLinkCheckOutputSchema,
+  UserLinkUseInputSchema,
 } from '../schemas/auth.ts';
 
 export const auth = {
@@ -51,4 +54,34 @@ export const auth = {
     .errors({ ...mutationErrors, ...pickErrors('INVALID_CREDENTIALS', 'RATE_LIMITED') })
     .input(ChangePasswordInputSchema)
     .output(OkOutputSchema),
+  /**
+   * The account an invite or password-reset link is for, before its password is chosen. Public:
+   * the link's secret is the credential. Same-origin and rate-limited like login.
+   */
+  linkInfo: oc
+    .route({
+      method: 'POST',
+      path: '/auth/link/check',
+      tags: ['auth'],
+      summary: 'Check an invite or password-reset link',
+      spec: publicSpec,
+    })
+    .errors(pickErrors('LINK_INVALID', 'RATE_LIMITED', 'CSRF_FAILED'))
+    .input(UserLinkCheckInputSchema)
+    .output(UserLinkCheckOutputSchema),
+  /**
+   * Sets the account's password from a one-time link and signs it in. A reset link also signs the
+   * account out of every other session. The link can't be used again.
+   */
+  acceptLink: oc
+    .route({
+      method: 'POST',
+      path: '/auth/link',
+      tags: ['auth'],
+      summary: 'Set a password from an invite or password-reset link',
+      spec: publicSpec,
+    })
+    .errors(pickErrors('LINK_INVALID', 'RATE_LIMITED', 'CSRF_FAILED'))
+    .input(UserLinkUseInputSchema)
+    .output(AuthUserOutputSchema),
 };

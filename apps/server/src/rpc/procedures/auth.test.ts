@@ -77,6 +77,7 @@ describe('auth procedures', () => {
     expect(body).toEqual({
       setupRequired: true,
       user: null,
+      permissions: [],
       csrfToken: null,
       appearance: { theme: 'system', serverName: null },
     });
@@ -125,6 +126,23 @@ describe('auth procedures', () => {
     const statuses = [a.status, b.status].sort();
     expect(statuses).toEqual([200, 409]);
     expect(countUsers(t.db)).toBe(1);
+  });
+
+  it('setup makes the first account an admin with a password; login needs both', async () => {
+    const t = createTestApp();
+    await setup(t);
+    expect(t.db.prepare('SELECT role FROM users').get()).toEqual({ role: 'admin' });
+    expect(t.db.prepare('SELECT provider FROM user_identities').all()).toEqual([
+      { provider: 'local' },
+    ]);
+    await loginCookie(t);
+    // An account that signs in another way (OIDC later), or a disabled one, is not found here.
+    t.db.prepare('DELETE FROM user_identities').run();
+    const noPassword = await call(t, 'POST', '/auth/login', { body: CREDS });
+    expect(noPassword.status).toBe(401);
+    t.db.prepare("INSERT INTO user_identities SELECT id, 'local', id, created_at FROM users").run();
+    t.db.prepare("UPDATE users SET disabled_at = '2026-01-01T00:00:00.000Z'").run();
+    expect((await call(t, 'POST', '/auth/login', { body: CREDS })).status).toBe(401);
   });
 
   it('login with wrong password → 401 and the 6th failure → 429 with retryAfterSeconds', async () => {

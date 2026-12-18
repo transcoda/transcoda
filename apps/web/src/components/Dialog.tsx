@@ -46,6 +46,8 @@ export function Dialog({
   showClose = true,
   describedBy,
   wide = false,
+  full = false,
+  onKeyDown: onKey,
 }: {
   open: boolean;
   title: string;
@@ -60,6 +62,10 @@ export function Dialog({
   wide?: boolean;
   /** Ids of the elements that describe the dialog (read after its title). */
   describedBy?: string | undefined;
+  /** Nearly the whole window, and the whole screen on a phone: for a work surface (a code editor). */
+  full?: boolean;
+  /** Keys inside the dialog, before its own Escape handling (a shortcut of the dialog's content). */
+  onKeyDown?(e: KeyboardEvent<HTMLDialogElement>): void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -82,7 +88,9 @@ export function Dialog({
   }, [open, tone]);
 
   function onKeyDown(e: KeyboardEvent<HTMLDialogElement>) {
-    if (e.key !== 'Escape') return;
+    onKey?.(e);
+    // A key the content already used (Escape closing a code editor's suggestions) is not a close.
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
     e.preventDefault();
     // A dialog opened from inside another one closes alone.
     e.stopPropagation();
@@ -99,7 +107,12 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      className={['dialog', tone === 'danger' && 'dialog-danger', wide && 'dialog-wide']
+      className={[
+        'dialog',
+        tone === 'danger' && 'dialog-danger',
+        wide && 'dialog-wide',
+        full && 'dialog-full',
+      ]
         .filter(Boolean)
         .join(' ')}
       aria-labelledby={titleId}

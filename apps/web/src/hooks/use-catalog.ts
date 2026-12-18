@@ -1,4 +1,5 @@
 import type { NodeInfo } from '@transcoda/contract';
+import { type NodeInstance, nodeOutputsOf, SCRIPT_TYPE } from '@transcoda/shared';
 import { useEffect, useState } from 'react';
 import { api } from '../api/client.ts';
 import { useAsync } from './use-async.ts';
@@ -18,6 +19,27 @@ export interface Catalog {
 }
 
 export const KIND_ORDER = ['trigger', 'condition', 'action', 'finish', 'data'] as const;
+
+/** Script nodes' entries with the outputs their code declares, by the settings object. */
+const withOutputs = new WeakMap<object, NodeInfo>();
+
+/**
+ * A node's catalogue entry as this node has it: a Script node's outputs are the ones its code's
+ * header declares, then Error (`nodeOutputsOf`, docs/script-node.md). Undefined for an unknown type.
+ */
+export function nodeDef(
+  catalog: Pick<Catalog, 'byType'> | null | undefined,
+  node: Pick<NodeInstance, 'type' | 'settings'>,
+): NodeInfo | undefined {
+  const def = catalog?.byType.get(node.type);
+  if (!def || node.type !== SCRIPT_TYPE) return def;
+  const key = typeof node.settings === 'object' && node.settings !== null ? node.settings : null;
+  const known = key ? withOutputs.get(key) : undefined;
+  if (known?.version === def.version && known.type === def.type) return known;
+  const out = { ...def, outputs: nodeOutputsOf(node.type, def.outputs, node.settings) };
+  if (key) withOutputs.set(key, out);
+  return out;
+}
 
 export function buildCatalog(nodes: NodeInfo[]): Catalog {
   const byType = new Map(nodes.map((n) => [n.type, n] as const));

@@ -1,5 +1,5 @@
-import { os, requireScope } from '../middleware.ts';
+import { os, requirePermission } from '../middleware.ts';
 
 export const list = os.nodes.list
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context }) => ({ nodes: context.deps.workflows.listNodes() }));

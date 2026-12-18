@@ -1,17 +1,22 @@
 import { basename } from 'node:path';
 import type { Job, JobDetail, JobsQueueOutput } from '@transcoda/contract';
 import type { Issue } from '@transcoda/shared';
-import { ACTIVE_JOB_STATES } from '@transcoda/shared';
-import { hasScope } from '../../auth/tokens.ts';
+import { ACTIVE_JOB_STATES, missingPermissionText } from '@transcoda/shared';
 import type { Database } from '../../db/open.ts';
 import { findJob, type JobListRow, jobsInStates } from '../../db/repos/jobs/jobs.ts';
 import { findLibrary } from '../../db/repos/libraries.ts';
 import { filePathsOf, resolveShowSelection } from '../../db/repos/library-files.ts';
+import type { Answerer } from '../../engine/engine.ts';
 import type { LibraryUnreachable, QueueResult } from '../../engine/queue/queue-service.ts';
 import type { RunHoursHold } from '../../engine/queue/run-hours.ts';
 import { recordAudit } from '../audit.ts';
-import type { AuthContext } from '../context.ts';
-import { os, requireAnyScope, requireHumanSessionWith, requireScope } from '../middleware.ts';
+import { type AuthContext, tokenIdOf } from '../context.ts';
+import {
+  os,
+  requireAnyPermission,
+  requireHumanPermission,
+  requirePermission,
+} from '../middleware.ts';
 import { redactGraph } from '../redact.ts';
 
 // Reads need `read`; queueing needs `jobs:create` (or `plan` for a dry run); pause, resume and
@@ -70,13 +75,17 @@ interface QueueErrors {
 }
 
 /**
- * The scope rule of every queue route (they all pass `requireAnyScope('jobs:create', 'plan')`
- * first): a token needs `jobs:create` unless the request is a dry run, which `plan` may also make.
+ * The permission rule of every queue route (they all pass `requireAnyPermission('jobs:create',
+ * 'plan')` first): a real run needs `jobs:create`; a dry run `plan` may also make.
  */
 function requireCreateUnlessDry(auth: AuthContext, dryRun: boolean, errors: QueueErrors): void {
-  if (auth.kind === 'token' && !dryRun && !hasScope(auth.scopes, 'jobs:create')) {
-    throw errors.FORBIDDEN({ message: 'A plan token can only queue dry runs' });
-  }
+  if (auth.kind === 'none' || dryRun || auth.permissions.includes('jobs:create')) return;
+  throw errors.FORBIDDEN({
+    message:
+      auth.kind === 'token'
+        ? 'A plan token can only queue dry runs'
+        : missingPermissionText(['jobs:create']),
+  });
 }
 
 /** Throws the API error for a queue result that queued nothing; `path` is what PATH_REJECTED names. */
@@ -113,7 +122,7 @@ function queuedOutput(result: Extract<QueueResult, { kind: 'queued' }>): JobsQue
 }
 
 export const queue = os.jobs.queue
-  .use(requireAnyScope('jobs:create', 'plan'))
+  .use(requireAnyPermission('jobs:create', 'plan'))
   .handler(async ({ context, input, errors }) => {
     const { auth } = context;
     requireCreateUnlessDry(auth, input.dryRun, errors);
@@ -128,6 +137,7 @@ export const queue = os.jobs.queue
       // A dry run test-encodes one file unless asked otherwise; a real run never does.
       testEncode: input.dryRun ? (input.testEncode ?? 'if-single-file') : false,
       createdBy: auth.user.id,
+      createdByTokenId: tokenIdOf(auth),
     });
     if (result.kind !== 'queued') return throwNotQueued(result, input.path, errors);
     return queuedOutput(result);
@@ -193,7 +203,7 @@ function throwSelectionRefused(
 }
 
 export const queueFiles = os.jobs.queueFiles
-  .use(requireAnyScope('jobs:create', 'plan'))
+  .use(requireAnyPermission('jobs:create', 'plan'))
   .handler(async ({ context, input, errors }) => {
     const { auth } = context;
     requireCreateUnlessDry(auth, input.dryRun, errors);
@@ -207,13 +217,14 @@ export const queueFiles = os.jobs.queueFiles
       priority: input.priority,
       start: input.start,
       createdBy: auth.user.id,
+      createdByTokenId: tokenIdOf(auth),
     });
     if (result.kind !== 'queued') return throwSelectionRefused(result, root, errors);
     return queuedOutput(result);
   });
 
 export const queueFilesPreview = os.jobs.queueFilesPreview
-  .use(requireAnyScope('jobs:create', 'plan'))
+  .use(requireAnyPermission('jobs:create', 'plan'))
   .handler(async ({ context, input, errors }) => {
     requireCreateUnlessDry(context.auth, input.dryRun, errors);
     const { root, paths, notFound } = selectedPaths(context, input, errors);
@@ -228,7 +239,7 @@ export const queueFilesPreview = os.jobs.queueFilesPreview
     return { ...counts, notFound };
   });
 
-export const list = os.jobs.list.use(requireScope('read')).handler(({ context, input }) => {
+export const list = os.jobs.list.use(requirePermission('read')).handler(({ context, input }) => {
   const {
     jobs,
     counts,
@@ -259,15 +270,15 @@ export const list = os.jobs.list.use(requireScope('read')).handler(({ context, i
 });
 
 export const stats = os.jobs.stats
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context, input }) => context.deps.engine.jobStats(input.since));
 
 export const history = os.jobs.history
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context }) => context.deps.engine.jobHistory());
 
 export const get = os.jobs.get
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context, input, errors }): JobDetail => {
     const detail = context.deps.engine.jobDetail(input.id);
     if (!detail) throw errors.NOT_FOUND();
@@ -301,11 +312,12 @@ export const get = os.jobs.get
       testOutputNote: detail.testOutputNote,
       recycled: detail.recycled,
       restore: detail.restore,
+      approvalAnswer: detail.approvalAnswer,
     };
   });
 
 export const log = os.jobs.log
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(async ({ context, input, errors }) => {
     const text = await context.deps.engine.jobLog(input.id);
     if (text === null) throw errors.NOT_FOUND();
@@ -313,7 +325,7 @@ export const log = os.jobs.log
   });
 
 export const pause = os.jobs.pause
-  .use(requireScope('jobs:manage'))
+  .use(requirePermission('jobs:manage'))
   .handler(({ context, input, errors }) => {
     if (!findJob(context.deps.db, input.id)) throw errors.NOT_FOUND();
     if (context.deps.engine.scheduler.pauseJob(input.id) !== 'ok') throw errors.JOB_NOT_ACTIVE();
@@ -321,7 +333,7 @@ export const pause = os.jobs.pause
   });
 
 export const resume = os.jobs.resume
-  .use(requireScope('jobs:manage'))
+  .use(requirePermission('jobs:manage'))
   .handler(({ context, input, errors }) => {
     if (!findJob(context.deps.db, input.id)) throw errors.NOT_FOUND();
     if (context.deps.engine.scheduler.resumeJob(input.id) !== 'ok') {
@@ -331,11 +343,11 @@ export const resume = os.jobs.resume
   });
 
 export const retryFailed = os.jobs.retryFailed
-  .use(requireScope('jobs:manage'))
+  .use(requirePermission('jobs:manage'))
   .handler(({ context }) => context.deps.engine.queue.retryFailed());
 
 export const cancel = os.jobs.cancel
-  .use(requireScope('jobs:manage'))
+  .use(requirePermission('jobs:manage'))
   .handler(({ context, input, errors }) => {
     if (!findJob(context.deps.db, input.id)) throw errors.NOT_FOUND();
     // `already`: a cancel under way answers ok, as it always has.
@@ -354,7 +366,7 @@ export const cancel = os.jobs.cancel
  * that throws is logged and counted in `failed`; the others still run.
  */
 export const cancelAll = os.jobs.cancelAll
-  .use(requireScope('jobs:manage'))
+  .use(requirePermission('jobs:manage'))
   .handler(({ context, input, errors }) => {
     const { db, engine, log } = context.deps;
     const { scheduler } = engine;
@@ -389,7 +401,7 @@ export const cancelAll = os.jobs.cancelAll
 // Session-only: any API token is refused; no MCP tool wraps it. Playing and downloading are the
 // plain route in http/test-output.ts.
 export const deleteTestOutput = os.jobs.deleteTestOutput
-  .use(requireHumanSessionWith('Test outputs are handled in the UI'))
+  .use(requireHumanPermission('jobs:manage', 'Test outputs are handled in the UI'))
   .handler(async ({ context, input, errors }) => {
     if (!(await context.deps.engine.testOutputs.remove(input.id, 'deleted'))) {
       throw errors.NOT_FOUND();
@@ -403,14 +415,25 @@ const jobTarget = (job: { id: string; path: string }) => ({
   name: basename(job.path),
 });
 
+/** Who answers: the signed-in person, and the token when the answer comes through one. */
+function answererOf(auth: Exclude<AuthContext, { kind: 'none' }>): Answerer {
+  const token = auth.kind === 'token' ? auth : null;
+  return {
+    userId: auth.user.id,
+    username: auth.user.username,
+    tokenId: token?.tokenId ?? null,
+    tokenName: token?.tokenName ?? null,
+  };
+}
+
 // A session, or a token with `jobs:approve` (approve_job and reject_job over MCP). The answer is
-// recorded as the token's user. JOB_NOT_ACTIVE when nothing waits (answered already, or never parked).
+// recorded as the token's user, with the token. JOB_NOT_ACTIVE when nothing waits (answered already, or never parked).
 export const approve = os.jobs.approve
-  .use(requireScope('jobs:approve'))
+  .use(requirePermission('jobs:approve'))
   .handler(({ context, input, errors }) => {
     const job = findJob(context.deps.db, input.id);
     if (!job) throw errors.NOT_FOUND();
-    if (context.deps.engine.approve(input.id, context.auth.user.username) !== 'ok') {
+    if (context.deps.engine.approve(input.id, answererOf(context.auth)) !== 'ok') {
       throw errors.JOB_NOT_ACTIVE({ message: 'The job is not waiting for approval' });
     }
     // About one file: its name is the target (approving lets the result replace the original).
@@ -419,11 +442,11 @@ export const approve = os.jobs.approve
   });
 
 export const reject = os.jobs.reject
-  .use(requireScope('jobs:approve'))
+  .use(requirePermission('jobs:approve'))
   .handler(({ context, input, errors }) => {
     const job = findJob(context.deps.db, input.id);
     if (!job) throw errors.NOT_FOUND();
-    if (context.deps.engine.reject(input.id, context.auth.user.username) !== 'ok') {
+    if (context.deps.engine.reject(input.id, answererOf(context.auth)) !== 'ok') {
       throw errors.JOB_NOT_ACTIVE({ message: 'The job is not waiting for approval' });
     }
     recordAudit(context, 'job.rejected', { target: jobTarget(job) });

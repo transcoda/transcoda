@@ -446,6 +446,44 @@ describe('plugin host, integration settings validation', () => {
   });
 });
 
+describe('plugin host, the parts of a secret url', () => {
+  // Long, distinctive parts with percent-encoding, so a decoded form differs from the written one.
+  const ID = 'HookId-7e1c4a9b03f6';
+  const TOKEN = 'S3cr3tHook%3AToken-d29f6b1e8a47';
+  const KEY = 'Q%2Bs3cr3tKey-4c8e0a7d19b5';
+  const webhook = `https://hooks.example.test/api/hooks/${ID}/${TOKEN}?key=${KEY}&x=1`;
+
+  it('redacts each part the plugin logs on its own, as written and percent-decoded', async () => {
+    const h = await host('hooklog', { webhook });
+    const result = await ask(h, {
+      type: 'call',
+      hook: 'data',
+      nodeType: 'hooklog:parts',
+      nodeVersion: 1,
+      ctx: hookCtx(),
+      settings: {},
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      result: { value: 8, reason: 'posted to [redacted]' },
+    });
+    const logs: string[] = [];
+    for (let i = 0; i < 8; i++) logs.push((await h.next('log')).message);
+    expect(logs).toEqual(
+      [
+        'segment',
+        'segment decoded',
+        'suffix',
+        'suffix decoded',
+        'query value',
+        'query value decoded',
+        'pair',
+        'pair decoded',
+      ].map((name) => `${name}: [redacted]`),
+    );
+  });
+});
+
 describe('plugin host, limits and failures', () => {
   it('answers an oversize result with an error and stays alive', async () => {
     const h = await host('hog');

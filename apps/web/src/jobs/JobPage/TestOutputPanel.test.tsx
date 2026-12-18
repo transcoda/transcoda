@@ -11,7 +11,9 @@ vi.mock('../../api/client.ts', async () => {
 
 import { ORPCError } from '@orpc/client';
 import type { JobDetail } from '@transcoda/contract';
+import { AuthContext } from '../../auth/AuthProvider.tsx';
 import { ToastProvider } from '../../components/Toast.tsx';
+import { authValue } from '../../testing/auth.ts';
 import { TestOutputPanel } from './TestOutputPanel.tsx';
 
 type PanelJob = Pick<JobDetail, 'id' | 'testEncode' | 'testOutput' | 'testOutputNote'> &
@@ -56,6 +58,19 @@ afterEach(() => {
 });
 
 describe('TestOutputPanel', () => {
+  it('offers Delete now only to a role that manages jobs; a viewer still plays and downloads', () => {
+    render(
+      <AuthContext.Provider value={authValue({ role: 'viewer' })}>
+        <ToastProvider>
+          <TestOutputPanel job={kept(new Date(2026, 9, 21, 14, 5))} onChanged={vi.fn()} />
+        </ToastProvider>
+      </AuthContext.Provider>,
+    );
+    expect(screen.queryByRole('button', { name: 'Delete now' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Download' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
+  });
+
   it('says until when today it is kept, with its size, Play, Download and Delete now', () => {
     show(kept(new Date(2026, 9, 21, 14, 5)));
     expect(screen.getByRole('heading', { name: 'Test output kept until 14:05' })).toBeTruthy();

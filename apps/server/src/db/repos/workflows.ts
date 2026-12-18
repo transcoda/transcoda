@@ -1,3 +1,4 @@
+import type { WorkflowScriptChanges } from '@transcoda/contract';
 import {
   LIBRARY_INPUT_TYPE,
   libraryInputOf,
@@ -7,6 +8,7 @@ import {
   type WorkflowKind,
 } from '@transcoda/shared';
 import type { Database } from '../open.ts';
+import { parseScriptChanges } from './scripts.ts';
 
 export interface WorkflowRow {
   id: string;
@@ -39,7 +41,14 @@ export interface WorkflowVersionRow {
   createdAt: string;
 }
 
-export type VersionInfo = Omit<WorkflowVersionRow, 'graph' | 'formatVersion'>;
+/**
+ * A version without its graph; `createdByTokenId`: saved through that API token, else null;
+ * `scriptChanges`: the Script node code it changed (repos/scripts.ts), else null.
+ */
+export type VersionInfo = Omit<WorkflowVersionRow, 'graph' | 'formatVersion'> & {
+  createdByTokenId: string | null;
+  scriptChanges: WorkflowScriptChanges | null;
+};
 
 /**
  * A stored version whose JSON did not parse against WorkflowGraphSchema (never thrown while
@@ -156,12 +165,13 @@ function insertVersionRow(
     graph: WorkflowGraph;
     note: string | null;
     createdBy: string;
+    createdByTokenId?: string | null | undefined;
     createdAt: string;
   },
 ): WorkflowVersionRow {
   db.prepare(
-    `INSERT INTO workflow_versions (workflow_id, version, graph, format_version, note, created_by, created_at)
-     VALUES (@workflow_id, @version, @graph, @format_version, @note, @created_by, @created_at)`,
+    `INSERT INTO workflow_versions (workflow_id, version, graph, format_version, note, created_by, created_by_token_id, created_at)
+     VALUES (@workflow_id, @version, @graph, @format_version, @note, @created_by, @created_by_token_id, @created_at)`,
   ).run({
     workflow_id: v.workflowId,
     version: v.version,
@@ -169,6 +179,7 @@ function insertVersionRow(
     format_version: v.graph.formatVersion,
     note: v.note,
     created_by: v.createdBy,
+    created_by_token_id: v.createdByTokenId ?? null,
     created_at: v.createdAt,
   });
   return {
@@ -190,6 +201,8 @@ export function insertWorkflow(
     name: string;
     graph: WorkflowGraph;
     createdBy: string;
+    /** Created through this API token; null or absent for a session. */
+    createdByTokenId?: string | null | undefined;
     note?: string | null;
   },
   now: Date,
@@ -219,6 +232,7 @@ export function insertWorkflow(
       graph: input.graph,
       note: input.note ?? null,
       createdBy: input.createdBy,
+      createdByTokenId: input.createdByTokenId,
       createdAt: ts,
     });
   })();
@@ -329,16 +343,21 @@ export function listCurrentVersions(
 export function listVersions(db: Database, id: string): VersionInfo[] {
   const rows = db
     .prepare(
-      `SELECT workflow_id, version, note, created_by, created_at
+      `SELECT workflow_id, version, note, created_by, created_by_token_id, created_at, script_changes
        FROM workflow_versions WHERE workflow_id = ? ORDER BY version DESC`,
     )
-    .all(id) as Omit<DbVersion, 'graph' | 'format_version'>[];
+    .all(id) as (Omit<DbVersion, 'graph' | 'format_version'> & {
+    created_by_token_id: string | null;
+    script_changes: string | null;
+  })[];
   return rows.map((r) => ({
     workflowId: r.workflow_id,
     version: r.version,
     note: r.note,
     createdBy: r.created_by,
+    createdByTokenId: r.created_by_token_id,
     createdAt: r.created_at,
+    scriptChanges: parseScriptChanges(r.script_changes),
   }));
 }
 
@@ -350,6 +369,8 @@ export function appendVersion(
     graph: WorkflowGraph;
     note: string | null;
     createdBy: string;
+    /** Saved through this API token; null or absent for a session. */
+    createdByTokenId?: string | null | undefined;
   },
   now: Date,
 ): WorkflowVersionRow {
@@ -370,6 +391,7 @@ export function appendVersion(
         graph: input.graph,
         note: input.note,
         createdBy: input.createdBy,
+        createdByTokenId: input.createdByTokenId,
         createdAt: ts,
       });
       db.prepare('UPDATE workflows SET current_version = ?, updated_at = ? WHERE id = ?').run(

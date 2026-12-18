@@ -1,4 +1,10 @@
-import { AUDIT_RETENTION_DAYS_MAX, AUDIT_RETENTION_DAYS_MIN, LaneSchema } from '@transcoda/shared';
+import {
+  AUDIT_RETENTION_DAYS_MAX,
+  AUDIT_RETENTION_DAYS_MIN,
+  LaneSchema,
+  USER_LINK_DAYS_MAX,
+  USER_LINK_DAYS_MIN,
+} from '@transcoda/shared';
 import { z } from 'zod';
 
 export const ThemeSchema = z.enum(['system', 'dark', 'light']);
@@ -104,6 +110,10 @@ export const SettingsSchema = z.object({
     /** "Keep entries for": audit log entries older than this many days are removed. */
     retentionDays: editable(z.number()),
   }),
+  users: z.object({
+    /** "Links stay valid for": days a new invite or password-reset link can be used. */
+    linkDays: editable(z.number()),
+  }),
   about: z.object({ version: z.string(), node: z.string() }),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -133,6 +143,7 @@ export const SettingsUpdateInputSchema = z
       .int()
       .min(AUDIT_RETENTION_DAYS_MIN)
       .max(AUDIT_RETENTION_DAYS_MAX),
+    userLinkDays: z.number().int().min(USER_LINK_DAYS_MIN).max(USER_LINK_DAYS_MAX),
   })
   .partial()
   .strict()

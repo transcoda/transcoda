@@ -7,6 +7,7 @@ import {
   finishPhaseRank,
   type Issue,
   type NodeInstance,
+  nodeOutputsOf,
   portShown,
   RENDER_DAMAGED_PORT,
   RENDER_TYPE,
@@ -272,7 +273,9 @@ export function checkPaths(
       if (isRender) rendered = true;
     }
     const fileOutputs = def
-      ? def.outputs.filter((p) => p.type === 'file' && portShown(p, n.settings)).map((p) => p.id)
+      ? nodeOutputsOf(n.type, def.outputs, n.settings)
+          .filter((p) => p.type === 'file' && portShown(p, n.settings))
+          .map((p) => p.id)
       : (fromPorts.get(id) ?? []);
     const ports = n.bypassed === true ? fileOutputs.slice(0, 1) : fileOutputs;
     const connected = ports.filter((p) => (next.get(`${id}:${p}`)?.length ?? 0) > 0);
@@ -348,7 +351,7 @@ function sharedSetWrites(
     const def = defOf(states.get(id));
     if (!n || def?.kind !== 'finish') return false;
     if (n.bypassed !== true && WRITE_TYPES.has(def.type)) return true;
-    const port = def.outputs.find((p) => p.type === 'file')?.id;
+    const port = nodeOutputsOf(n.type, def.outputs, n.settings).find((p) => p.type === 'file')?.id;
     if (port !== undefined) work.push(...(next.get(`${id}:${port}`) ?? []));
   }
   return false;

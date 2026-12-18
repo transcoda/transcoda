@@ -26,6 +26,23 @@ export const errorDefs = {
     message: 'Host not allowed',
     data: z.object({ host: z.string() }),
   },
+  /** Another account already has this user name (names are compared without case). */
+  USERNAME_TAKEN: { status: 409, message: 'Another account already has this user name' },
+  /** The change would leave the server without an enabled admin who can sign in. */
+  LAST_ADMIN: {
+    status: 409,
+    message: 'The server needs at least one enabled admin. Make another account an admin first.',
+  },
+  /** A link can't be issued for a disabled account; enable it first. */
+  USER_DISABLED: { status: 409, message: 'This account is disabled. Enable it first.' },
+  /**
+   * An invite or password-reset link that is unknown, used, expired, replaced by a newer link, or
+   * for an account that is disabled: one answer for all, so a link reveals nothing else.
+   */
+  LINK_INVALID: {
+    status: 410,
+    message: 'This link is no longer valid. Ask an admin for a new one.',
+  },
   INVALID_EXPIRY: { status: 400, message: 'Token expiry must be a valid time in the future' },
   VERSION_CONFLICT: {
     status: 409,
@@ -88,6 +105,27 @@ export const errorDefs = {
     status: 400,
     message: 'Library input: no library with this id',
     data: z.object({ libraryId: z.string() }),
+  },
+  /**
+   * Activation: the version (or a sub-workflow it pins) holds Script node code no admin has
+   * accepted yet, as after an import (docs/script-node.md). `scripts` carries the code to review.
+   */
+  SCRIPTS_NOT_ACCEPTED: {
+    status: 409,
+    message:
+      'An admin must accept the Script node code in this workflow before it can be activated',
+    data: z.object({
+      scripts: z.array(
+        z.object({
+          workflowId: z.string(),
+          workflowName: z.string(),
+          version: z.number().int(),
+          nodeId: z.string(),
+          title: z.string(),
+          script: z.string(),
+        }),
+      ),
+    }),
   },
   NO_FEEDING_WORKFLOW: {
     status: 400,

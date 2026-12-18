@@ -15,6 +15,7 @@ import {
 import {
   buildTraceOverlay,
   currentNodeOf,
+  dataOut,
   decisions,
   encodeNode,
   executingNode,
@@ -806,5 +807,23 @@ describe("Approval's Waiting", () => {
     const none = new Map();
     const list = decisions(early, graph(), catalogFixture, none, plain, none, true);
     expect(list.some((d) => d.waited)).toBe(false);
+  });
+});
+
+describe('dataOut', () => {
+  it("reads a data node's output, a Script node's value, and nothing else", () => {
+    const data = entry(1, 'ol', 'data', null, 'x', { findings: { language: 'ja' } });
+    expect(dataOut(data, 'language')).toBe('ja');
+    const script = entry(2, 's', 'decide', 'next', 'computed', {
+      findings: { output: 'next', values: { tier: 'high', n: null } },
+      source: 'script',
+    });
+    expect(dataOut(script, 'tier')).toBe('high');
+    expect(dataOut(script, 'n')).toBeNull();
+    expect(dataOut(script, 'output')).toBeUndefined();
+    // Findings named values on a node that is not a Script node are not values.
+    const core = entry(3, 'vi', 'decide', 'pass', 'x', { findings: { values: { tier: 'high' } } });
+    expect(dataOut(core, 'tier')).toBeUndefined();
+    expect(dataOut(undefined, 'tier')).toBeUndefined();
   });
 });

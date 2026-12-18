@@ -559,6 +559,22 @@ describe('parseIsolation', () => {
     expect(() => loadConfig({ TRANSCODA_UPDATE_CHECK: 'no' })).toThrow(ConfigError);
   });
 
+  it('TRANSCODA_SCRIPTS is on unless "false"; anything else stops the start', () => {
+    expect(loadConfig({}).scripts).toBe(true);
+    expect(loadConfig({ TRANSCODA_SCRIPTS: 'true' }).scripts).toBe(true);
+    expect(loadConfig({ TRANSCODA_SCRIPTS: 'false' }).scripts).toBe(false);
+    expect(() => loadConfig({ TRANSCODA_SCRIPTS: 'off' })).toThrow(
+      new ConfigError('TRANSCODA_SCRIPTS must be "true" or "false", got "off"'),
+    );
+  });
+
+  it('TRANSCODA_SCRIPT_HOST names the script host; it defaults to script-host.js beside the entry', () => {
+    expect(loadConfig({ TRANSCODA_SCRIPT_HOST: '/opt/script-host.js' }).scriptHostPath).toBe(
+      '/opt/script-host.js',
+    );
+    expect(loadConfig({}).scriptHostPath).toMatch(/script-host\.js$/);
+  });
+
   it('TRANSCODA_METRICS is on unless "false"; anything else stops the start', () => {
     expect(loadConfig({}).metrics).toBe(true);
     expect(loadConfig({ TRANSCODA_METRICS: '' }).metrics).toBe(true);

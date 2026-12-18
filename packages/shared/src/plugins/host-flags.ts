@@ -50,7 +50,8 @@ export function hostSpawn(opts: {
   execPath: string;
   execArgv: string[];
   hostPath: string;
-  bundlePath: string;
+  /** The plugin bundle the host loads; null for the script host, which loads none. */
+  bundlePath: string | null;
   isolation: { uid: number; gid: number; setprivPath: string } | null;
   /**
    * Without isolation: a setpriv that only drops the inheritable and ambient capabilities (same
@@ -58,7 +59,11 @@ export function hostSpawn(opts: {
    */
   capDropSetpriv?: string | null | undefined;
 }): { command: string; args: string[]; viaFork: boolean } {
-  const tail = [...opts.execArgv, opts.hostPath, opts.bundlePath];
+  const tail = [
+    ...opts.execArgv,
+    opts.hostPath,
+    ...(opts.bundlePath === null ? [] : [opts.bundlePath]),
+  ];
   const iso = opts.isolation;
   if (iso === null) {
     if (opts.capDropSetpriv) {

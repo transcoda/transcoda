@@ -11,6 +11,7 @@ describe('audit actions', () => {
     expect(AUDIT_AREAS).toEqual([
       'auth',
       'token',
+      'user',
       'workflow',
       'plugin',
       'settings',

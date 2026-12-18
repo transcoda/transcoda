@@ -2,6 +2,7 @@
 // library file's page (its job history, read-only).
 import { isFinalState } from '@transcoda/shared';
 import { Link } from 'wouter';
+import { useCan } from '../auth/use-auth.ts';
 import { Icon } from '../components/Icon.tsx';
 import { fmtFull, fmtStamp, jobLastTime } from '../lib/time.ts';
 import { usePhone } from '../lib/use-phone.ts';
@@ -49,6 +50,9 @@ export function JobActions({
   block?: boolean;
 }) {
   const cls = block ? 'btn btn-ghost btn-sm btn-block' : 'btn btn-ghost btn-sm';
+  // Pausing and cancelling jobs needs `jobs:manage`.
+  const mayManage = useCan()('jobs:manage');
+  if (!mayManage) return null;
   return (
     <>
       {job.paused || !queuePaused ? (

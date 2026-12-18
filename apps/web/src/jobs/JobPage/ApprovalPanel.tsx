@@ -3,6 +3,7 @@ import { planSummary } from '@transcoda/shared';
 import { useId, useState } from 'react';
 import { api, safe } from '../../api/client.ts';
 import { describeError } from '../../api/errors.ts';
+import { useCan } from '../../auth/use-auth.ts';
 import { Dialog } from '../../components/Dialog.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import { useToast } from '../../components/Toast.tsx';
@@ -22,6 +23,8 @@ export function ApprovalPanel({ job, onChanged }: { job: ApprovalJob; onChanged(
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [confirmReject, setConfirmReject] = useState(false);
+  // A role without `jobs:approve` sees what waits, without the answers.
+  const mayAnswer = useCan()('jobs:approve');
   const a = job.approval;
   if (!a) return null;
 
@@ -46,7 +49,7 @@ export function ApprovalPanel({ job, onChanged }: { job: ApprovalJob; onChanged(
       <div className="approval-head">
         <Icon name="user-check" size={18} />
         <h2 id={headingId} className="approval-title">
-          Waiting for your approval
+          {mayAnswer ? 'Waiting for your approval' : 'Waiting for approval'}
         </h2>
       </div>
       <p className="approval-sizes mono">
@@ -58,25 +61,27 @@ export function ApprovalPanel({ job, onChanged }: { job: ApprovalJob; onChanged(
       <p className="approval-note">
         {`Nothing on disk has changed yet. Without an answer by ${fmtDate(a.expiresAt)}, the result is rejected and the original kept.`}
       </p>
-      <div className="approval-actions">
-        <button
-          type="button"
-          className="btn btn-sm btn-primary"
-          disabled={busy}
-          onClick={() => void answer('approve')}
-        >
-          <Icon name="check" size={14} />
-          Approve
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm btn-danger-outline"
-          disabled={busy}
-          onClick={() => setConfirmReject(true)}
-        >
-          Reject
-        </button>
-      </div>
+      {mayAnswer ? (
+        <div className="approval-actions">
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            disabled={busy}
+            onClick={() => void answer('approve')}
+          >
+            <Icon name="check" size={14} />
+            Approve
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-danger-outline"
+            disabled={busy}
+            onClick={() => setConfirmReject(true)}
+          >
+            Reject
+          </button>
+        </div>
+      ) : null}
       <Dialog
         open={confirmReject}
         title="Reject this result?"

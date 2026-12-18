@@ -1,9 +1,12 @@
 import { DiscoveryRateLimited } from '../../plugins/discovery/discovery.ts';
 import { PluginServiceError } from '../../plugins/errors.ts';
 import { recordAudit, urlForAudit } from '../audit.ts';
-import { os, requireHumanSessionWith, requireScope } from '../middleware.ts';
+import { os, requireHumanPermission, requirePermission } from '../middleware.ts';
 
-const requireHumanSession = requireHumanSessionWith('Plugin management is a UI action');
+const requireHumanSession = requireHumanPermission(
+  'plugins:manage',
+  'Plugin management is a UI action',
+);
 
 // Plugin management is a person's job: an API token never installs, changes, removes, enables or
 // disables a plugin, reads its settings or sees the catalog, whatever its scopes. Only `list`
@@ -53,7 +56,7 @@ function mapped(err: unknown, errors: Partial<PluginErrors>): never {
 const pluginTarget = (name: string) => ({ kind: 'plugin', id: name, name });
 
 export const list = os.plugins.list
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(({ context }) => context.deps.plugins.listing());
 
 export const catalog = os.plugins.catalog

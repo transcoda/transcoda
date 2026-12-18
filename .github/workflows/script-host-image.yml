@@ -1,0 +1,41 @@
+name: Script host image
+
+# The Script node's host checked inside an image built from the pull request: its user, flags and
+# denials probed from inside, recycling, its resident memory against the cap and the RSS watchdog
+# (docs/dev/scripts.md, "Proof in the image"). docker.yml's sandbox job runs the same check on
+# every pushed image, natively on amd64 and arm64; this builds amd64 only.
+
+on:
+  pull_request:
+    paths:
+      - apps/server/src/script-host/**
+      - apps/server/src/plugins/runtime/process.ts
+      - apps/server/src/plugins/runtime/channel.ts
+      - apps/server/src/plugins/runtime/isolation.ts
+      - apps/server/src/platform/child-caps*
+      - apps/server/src/main.ts
+      - apps/server/tsdown.config.ts
+      - apps/server/package.json
+      - packages/shared/src/plugins/host-flags.ts
+      - packages/shared/src/workflows/script.ts
+      - docker/**
+      - .node-version
+      - scripts/check-script-host-image.sh
+      - .github/workflows/script-host-image.yml
+
+concurrency:
+  group: script-host-image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  script-host-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sh scripts/check-script-host-image.sh

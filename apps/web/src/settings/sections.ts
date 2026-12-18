@@ -1,3 +1,4 @@
+import type { Permission } from '@transcoda/shared';
 import type { ComponentType } from 'react';
 import type { IconName } from '../components/Icon.tsx';
 import { AboutSection } from './AboutSection.tsx';
@@ -9,6 +10,7 @@ import { PluginsSection } from './PluginsSection.tsx';
 import { QueueSection } from './QueueSection.tsx';
 import { RecycleSection } from './RecycleSection.tsx';
 import { TokensSection } from './TokensSection.tsx';
+import { UsersSection } from './UsersSection/UsersSection.tsx';
 
 /** A page inside a section (`/settings/<section>/<id>`): the sub-nav keeps its section current. */
 export interface SettingsSubPage {
@@ -24,20 +26,59 @@ export interface SettingsSection {
   icon: IconName;
   Component: ComponentType;
   subs?: readonly SettingsSubPage[] | undefined;
+  /** What the role needs to see the section (the server refuses its changes without it); none: everyone. */
+  permission?: Permission | undefined;
 }
 
 /**
- * The sections, in the design's order: General, Queue and engine, Recycle, Plugins, Account,
+ * The sections, in the design's order: General, Queue and engine, Recycle, Plugins, Users, Account,
  * API tokens, Audit log, About. `/settings` opens the first one.
  */
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
-  { id: 'general', title: 'General', icon: 'settings', Component: GeneralSection },
-  { id: 'queue', title: 'Queue and engine', icon: 'jobs', Component: QueueSection },
-  { id: 'recycle', title: 'Recycle', icon: 'trash', Component: RecycleSection },
-  { id: 'plugins', title: 'Plugins', icon: 'plugins', Component: PluginsSection },
+  {
+    id: 'general',
+    title: 'General',
+    icon: 'settings',
+    Component: GeneralSection,
+    permission: 'settings:write',
+  },
+  {
+    id: 'queue',
+    title: 'Queue and engine',
+    icon: 'jobs',
+    Component: QueueSection,
+    permission: 'settings:write',
+  },
+  {
+    id: 'recycle',
+    title: 'Recycle',
+    icon: 'trash',
+    Component: RecycleSection,
+    permission: 'settings:write',
+  },
+  {
+    id: 'plugins',
+    title: 'Plugins',
+    icon: 'plugins',
+    Component: PluginsSection,
+    permission: 'plugins:manage',
+  },
+  {
+    id: 'users',
+    title: 'Users',
+    icon: 'users',
+    Component: UsersSection,
+    permission: 'users:manage',
+  },
   { id: 'account', title: 'Account', icon: 'user', Component: AccountSection },
   { id: 'api-tokens', title: 'API tokens', icon: 'key', Component: TokensSection },
-  { id: 'audit-log', title: 'Audit log', icon: 'history', Component: AuditSection },
+  {
+    id: 'audit-log',
+    title: 'Audit log',
+    icon: 'history',
+    Component: AuditSection,
+    permission: 'audit:read',
+  },
   {
     id: 'about',
     title: 'About',

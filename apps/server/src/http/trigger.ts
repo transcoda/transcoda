@@ -2,13 +2,13 @@
 // its own JSON here and the plugin says which files it names. Everything in the request and in the
 // plugin's answer is untrusted; files are queued by the same rules as `jobs.queue`.
 import { isAbsolute } from 'node:path';
-import type { JsonValue } from '@transcoda/shared';
+import type { JsonValue, Permission } from '@transcoda/shared';
 import type { Context } from 'hono';
 import { clientIp } from '../auth/request-info.ts';
-import { hasScope } from '../auth/tokens.ts';
 import type { QueueResult } from '../engine/queue/queue-service.ts';
 import type { PluginService } from '../plugins/service/service.ts';
 import type { AppDeps } from '../rpc/context.ts';
+import { type RouteRule, tokenNeeds } from './route-guard.ts';
 
 type PluginTrigger = NonNullable<ReturnType<PluginService['trigger']>>;
 type TriggerAuth = PluginTrigger['auth'];
@@ -16,6 +16,13 @@ type TriggerRequest = Parameters<PluginTrigger['call']>[0];
 
 /** Under `/api`, so the host check and the body limit apply; not part of the contract. */
 export const TRIGGER_PATH = '/api/triggers/:plugin/:trigger';
+
+/** API tokens only (their own credential forms), with `jobs:create` among their effective scopes. */
+export const TRIGGER_RULE: RouteRule = {
+  permission: 'jobs:create',
+  humanOnly: null,
+  sameOrigin: false,
+};
 
 const MAX_HEADERS = 64;
 const MAX_HEADER_CHARS = 4096;
@@ -99,6 +106,7 @@ async function queueFile(
   deps: AppDeps,
   path: string,
   createdBy: string,
+  createdByTokenId: string,
 ): Promise<Pick<TriggerFileResult, 'state' | 'jobId' | 'reason'>> {
   // Only an absolute path is looked up; a relative one would resolve against the server's cwd.
   if (!isAbsolute(path) || path.includes('\0')) return rejected('not an absolute path');
@@ -110,6 +118,7 @@ async function queueFile(
     realOnly: true,
     priority: 0,
     createdBy,
+    createdByTokenId,
   });
   if (r.kind !== 'queued') return describe(r);
   const job = r.jobs[0];
@@ -151,9 +160,9 @@ export async function triggerResponse(
           via: 'api',
         });
   if (!found) return problem(c, 401, 'UNAUTHORIZED', 'A valid API token is required');
-  if (!hasScope(found.scopes, 'jobs:create')) {
-    return problem(c, 403, 'FORBIDDEN', 'The token needs the jobs:create scope');
-  }
+  const needs = TRIGGER_RULE.permission ?? 'jobs:create';
+  const granted: readonly Permission[] = found.scopes;
+  if (!granted.includes(needs)) return problem(c, 403, 'FORBIDDEN', tokenNeeds(needs));
   if (!trigger) return problem(c, 404, 'NOT_FOUND', 'No such trigger');
 
   let body: JsonValue;
@@ -181,7 +190,9 @@ export async function triggerResponse(
 
   const files: TriggerFileResult[] = [];
   for (const f of answer.files) {
-    const result = f.duplicate ? DUPLICATE : await queueFile(deps, f.path, found.user.id);
+    const result = f.duplicate
+      ? DUPLICATE
+      : await queueFile(deps, f.path, found.user.id, found.tokenId);
     files.push({ path: f.path, note: f.note, ...result });
   }
   const refused = files.filter((f) => f.state === 'rejected').length;

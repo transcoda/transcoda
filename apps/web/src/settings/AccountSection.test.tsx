@@ -7,6 +7,8 @@ vi.mock('../api/client.ts', () => ({
   api: { auth: { changePassword: mocks.changePassword } },
 }));
 
+import { AuthContext } from '../auth/AuthProvider.tsx';
+import { authValue } from '../testing/auth.ts';
 import { renderAt } from '../testing/render.tsx';
 import { AccountSection } from './AccountSection.tsx';
 
@@ -24,6 +26,18 @@ function fill(current: string, next: string, repeat: string) {
 }
 
 describe('AccountSection', () => {
+  it('shows the role read-only, with what it may do', () => {
+    renderAt(
+      '/settings/account',
+      <AuthContext.Provider value={authValue({ role: 'operator' })}>
+        <AccountSection />
+      </AuthContext.Provider>,
+    );
+    expect(screen.getByText('Role')).toBeTruthy();
+    expect(screen.getByText('Operator')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Role' })).toBeNull();
+  });
+
   it('Save waits for all three fields, a long enough new password and a matching repeat', () => {
     renderAt('/settings/account', <AccountSection />);
     expect(field('Current password').type).toBe('password');

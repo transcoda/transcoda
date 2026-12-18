@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, isDefinedError, safe } from '../../api/client.ts';
+import { refusalOf } from '../../api/errors.ts';
 import { Dialog } from '../../components/Dialog.tsx';
 import { useToast } from '../../components/Toast.tsx';
 import type { Job } from '../job-text.ts';
@@ -16,7 +17,7 @@ export function useJobControls(reload: () => void) {
     if (isDefinedError(err) && err.code === 'JOB_NOT_ACTIVE') {
       toast.info('That job already finished');
     } else if (err) {
-      toast.error(`Couldn't ${kind} ${jobTitle(job)}`);
+      toast.error(refusalOf(err) ?? `Couldn't ${kind} ${jobTitle(job)}`);
       return;
     }
     // The event stream brings the change; a reload also covers a stream that is reconnecting.

@@ -42,6 +42,17 @@ describe('workflows router', () => {
     expect(WorkflowSaveInputSchema.safeParse({ ...base, restoredFrom: 0 }).success).toBe(false);
   });
 
+  it('acceptScripts takes a workflow version; activate declares SCRIPTS_NOT_ACCEPTED', () => {
+    expect(route(contract.workflows.acceptScripts)).toMatchObject({
+      method: 'POST',
+      path: '/workflows/{id}/accept-scripts',
+    });
+    expect(errorsOf(contract.workflows.acceptScripts)).toEqual(
+      expect.arrayContaining(['FORBIDDEN', 'NOT_FOUND']),
+    );
+    expect(errorsOf(contract.workflows.activate)).toContain('SCRIPTS_NOT_ACCEPTED');
+  });
+
   it('workflows router: activate and deactivate replace setMode', () => {
     expect(route(contract.workflows.activate)).toMatchObject({
       method: 'POST',

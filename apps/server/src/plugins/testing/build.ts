@@ -23,6 +23,7 @@ export const FIXTURE_NAMES = [
   'twolists',
   'finder',
   'nodrop',
+  'hooklog',
 ] as const;
 export type FixtureName = (typeof FIXTURE_NAMES)[number];
 
@@ -43,6 +44,16 @@ function built(path: string): string {
 
 export function hostPath(): string {
   return built(join(BUILD_DIR, 'plugin-host.js'));
+}
+
+/** The Script node sandbox host (script-host/main.ts). */
+export function scriptHostPath(): string {
+  return built(join(BUILD_DIR, 'script-host.js'));
+}
+
+/** The script host with its probe (script-host/testing/probe-host.ts). */
+export function scriptHostProbePath(): string {
+  return built(join(BUILD_DIR, 'fixtures', 'script-host-probe.js'));
 }
 
 export function fixturePluginPath(name: FixtureName): string {

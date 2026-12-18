@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { api, isDefinedError, safe } from '../api/client.ts';
 import { describeError } from '../api/errors.ts';
+import { useCan } from '../auth/use-auth.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { ListboxSelect } from '../components/ListboxSelect.tsx';
@@ -114,6 +115,8 @@ function LibraryFolder({
   onChanged(): void;
 }) {
   const groups = groupRecycled(library.entries);
+  // Restore, Delete and Empty folder are an admin's (`recycle:manage`).
+  const canManage = useCan()('recycle:manage');
   return (
     <>
       <section className="recycle-summary" aria-label="Folder">
@@ -130,7 +133,7 @@ function LibraryFolder({
           {`${fmtBytes(library.totalBytes)} in the folder`}
           {library.freeBytes !== null ? ` · ${fmtBytes(library.freeBytes)} free on this disk` : ''}
         </p>
-        {library.entries.length > 0 ? (
+        {library.entries.length > 0 && canManage ? (
           <EmptyFolder library={library} onChanged={onChanged} />
         ) : null}
       </section>
@@ -241,6 +244,7 @@ function EntryRow({
 /** Restore (or put back) and Delete for one entry. */
 function EntryActions({ entry, onChanged }: { entry: RecycledEntry; onChanged(): void }) {
   const toast = useToast();
+  const can = useCan();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const name = baseName(entry.relativePath);
@@ -262,6 +266,7 @@ function EntryActions({ entry, onChanged }: { entry: RecycledEntry; onChanged():
     onChanged();
   }
 
+  if (!can('recycle:manage')) return null;
   return (
     <>
       {entry.kind === 'sidecar' ? null : (

@@ -1,6 +1,6 @@
 import type { BlockList } from 'node:net';
 import type { Capabilities, User } from '@transcoda/contract';
-import type { TokenScope } from '@transcoda/shared';
+import type { Permission, TokenScope } from '@transcoda/shared';
 import type { Database } from 'better-sqlite3';
 import type { AuditService } from '../auth/audit.ts';
 import type { LoginRateLimiter } from '../auth/rate-limit.ts';
@@ -15,15 +15,28 @@ import type { Config } from '../platform/config.ts';
 import type { Logger } from '../platform/logger.ts';
 import type { PluginDiscoveryService } from '../plugins/discovery/discovery.ts';
 import type { PluginService } from '../plugins/service/service.ts';
+import type { ScriptHost } from '../script-host/script-host.ts';
 import type { SettingsDeps } from '../settings.ts';
 import type { AppUpdateChecker } from '../system/app-update.ts';
 import type { HealthService } from '../system/health.ts';
 import type { WorkflowService } from '../workflows/service.ts';
 
+/**
+ * The caller. `permissions` is what it may do: a session's role's permissions, or a token's
+ * effective scopes (its scopes that the owner's role grants now; `scopes` is the same list).
+ */
 export type AuthContext =
   | { kind: 'none' }
-  | { kind: 'session'; user: User; sessionIdHash: string }
-  | { kind: 'token'; user: User; tokenId: string; scopes: TokenScope[] };
+  | { kind: 'session'; user: User; sessionIdHash: string; permissions: readonly Permission[] }
+  | {
+      kind: 'token';
+      user: User;
+      tokenId: string;
+      /** The token's name, for records that say "via token '<name>'". */
+      tokenName: string;
+      scopes: TokenScope[];
+      permissions: readonly Permission[];
+    };
 
 // Single definition; later tasks add fields (capabilities). Built by `createAppDeps` (app/deps.ts).
 export interface AppDeps {
@@ -62,6 +75,8 @@ export interface AppDeps {
   savings: SavingsService;
   /** Installed plugins: started by bootstrap (tests start it themselves), stopped at shutdown. */
   plugins: PluginService;
+  /** The Script node sandbox process (docs/dev/scripts.md); null when TRANSCODA_SCRIPTS=false. */
+  scripts?: ScriptHost | null;
   /** Auto-discover for plugin integrations: one search at a time, rate-limited per user. */
   discovery: PluginDiscoveryService;
   /** Deep health check for monitors (`GET /system/health?deep=1`), cached for 10 s. */
@@ -81,4 +96,9 @@ export interface ServerContext {
   deps: AppDeps;
   /** Set when the call comes from an MCP tool (`mcp/handler.ts`); the audit log says "via MCP". */
   via?: 'mcp';
+}
+
+/** The API token a call came through, for a record's who-did-what; null for a session. */
+export function tokenIdOf(auth: AuthContext): string | null {
+  return auth.kind === 'token' ? auth.tokenId : null;
 }

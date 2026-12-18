@@ -2,6 +2,51 @@
 
 All notable changes to Transcoda, newest first. Generated from the notes in `.changes/` when a release is cut.
 
+## 0.13.0 — 2026-12-04
+
+#### Script node: your own rule in a few lines of JavaScript
+
+When no other condition fits, the new **Script** node runs a short JavaScript function of your own. It reads facts about the file, such as its size, name, streams, codecs, resolution, HDR and languages, and the steps before it. From those it picks which way the file goes, or works out values for the steps after it, such as the file's original language by a rule of your own. The code runs in a sandbox with tight limits. It can't read or write files, reach the network or see the server: it only decides.
+
+**Edit code** opens the script in an editor the size of the window. It colours the JavaScript, numbers the lines, can search, and suggests as you type: `facts.` and its fields, your parameters and the outputs `decide` can return. A panel beside the code lists the outputs, parameters and every fact. **Try this node** dry-runs it on a file and shows its decision, its reason and what it logged. Only admins can write script code, and a workflow imported with scripts waits for an admin to read and accept the code before it can be activated. The Script node guide has examples to start from.
+
+![The Script code editor: a script that sends a file to 4K or HDR, HD or Already small by its codec, height and size, with suggestions for the video stream's fields (hdr, height) open under the cursor, and the outputs and parameter listed beside the code](docs/releases/0.13.0/script-editor.png)
+
+#### Invite people, with roles and an audit log
+
+Admins can now invite people under **Settings → Users** with one of four roles: Admin, Editor, Operator or Viewer. Each person chooses their own password from a one-time link, and an API token never does more than its owner's role. The new **Audit log** beside it shows who changed what, and when: sign-ins, API tokens, workflows and script code, plugins, settings and approvals.
+
+![Settings → Users: the admin's own account, marta as an Editor and theo as an Operator, both active, and june as a Viewer, still invited, with the date the invite link expires](docs/releases/0.13.0/users.png)
+
+#### Smaller changes you may notice
+
+An Intel GPU with two video engines, such as an Intel Arc card, now runs two encodes at once. The Plugins page shows which versions of a service a plugin release was tested with, and plugins written as a settings-and-requests document are marked "No plugin code" and can use a webhook URL that holds its own token.
+
+### New
+
+- An audit log under Settings → Audit log shows who changed what, when and from which address: sign-ins, API tokens, workflows, plugins, settings, libraries, approvals and the recycle folder, with changes made by an AI agent marked as coming through MCP. Entries are kept 180 days by default and never hold a password, token or secret; scripts and agents can read the log with a token that has the new `audit:read` scope.
+- The Plugins page shows which versions of a service a plugin release was tested with, such as "Tested with Emby 4.9 and 4.10", with the exact builds in its details. When a connection test or Auto-discover reports a server version outside those, the plugin's settings say so in a quiet note; nothing is blocked.
+- A Script node can now work out values for the steps after it, such as a file's original language by a rule of your own: declare them in the script's header and connect each value to a later step's input. Every value is checked against its type before any step reads it. See [Script node](docs/script-node.md#values-for-later-steps).
+- A new Script node runs a short JavaScript function that decides which way a file goes, from read-only facts about the file, in a sandbox with tight limits. Writing script code needs the new `workflows:scripts` permission (admins), imported scripts wait for an admin to accept them before activation, and `TRANSCODA_SCRIPTS=false` turns the node off. See [Script node](docs/script-node.md).
+- Plugins written as a settings-and-requests document can now use a webhook URL that holds its own token, as chat services hand out. The URL is stored encrypted and never shown again, and the plugin can reach only that URL's server.
+- Admins can now add people under Settings → Users: invite someone with a user name and a role, and they choose their own password from a one-time link. From the same page you can change a role, disable or enable an account, and make a password-reset link. A reset link can also revoke the account's API tokens when it is used. If you are locked out, `--reset-admin <username>` run in the container prints a fresh link (`--revoke-tokens` revokes the tokens too). See [Users, roles and API tokens](docs/users.md).
+- Accounts now have roles (Admin, Editor, Operator, Viewer), ready for more users in a later release; your account is an Admin and can do everything as before. An API token can never do more than its owner's role, approvals and workflow versions say which token they came through, and the new `libraries:write` scope covers adding and changing libraries (tokens with `jobs:manage` get it automatically). See [Users, roles and API tokens](docs/users.md).
+
+### Improved
+
+- Plugins written as a settings-and-requests document are now marked "No plugin code" on the Plugins page and in the install dialog, so you can see what kind of plugin you are trusting. Transcoda shows this only after checking that the file really is such a document.
+- An Intel GPU with two video engines, such as an Intel Arc card, now runs two encodes at once instead of one. The Jobs page lists its two encoders as (1) and (2).
+- The Script node's code field is now a code editor: it colours the JavaScript, suggests the file's facts, the script's parameters, header lines and the outputs to return as you type (Ctrl+Space asks for them), and underlines a header line that is wrong with the reason. Tab indents; Ctrl+M (Shift+Alt+M on a Mac) makes Tab move focus instead.
+- A Script node's code now opens in an editor the size of the window, with line numbers, search, folding and a panel listing the outputs, parameters, values and facts. Apply or Ctrl+S puts your changes in the node, and closing with changes you haven't applied asks first.
+
+### Fixed
+
+- The encoder chart on the Jobs page no longer dips each time one encode ends and the next starts on an Intel GPU that stays busy.
+- On a phone, scrolling the workflow editor's inspector sheet no longer slides settings under its Close button, where a setting's name could be hidden while its field still showed.
+- On a phone, the workflow editor's inspector sheet shows a selected node's settings in full, with the issues list below them instead of drawn over them.
+- Plugins now see the real status when a service answers an error in plain text instead of JSON. For example, Check connection for Emby with a wrong API key now says the key was rejected, not that Emby is unreachable.
+- A read-only workflow editor (an older version, a role that cannot edit workflows, or a phone) no longer shows Duplicate, Remove node and the other edit buttons in the inspector. The Script code suggestions stay inside the window instead of running to its edge.
+
 ## 0.12.0 — 2026-12-01
 
 ### New

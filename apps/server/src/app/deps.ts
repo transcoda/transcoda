@@ -30,6 +30,7 @@ import { loadLimits } from '../plugins/runtime/limits.ts';
 import { PluginRestartGate } from '../plugins/runtime/restart-gate.ts';
 import { PluginService, type PluginServiceDeps } from '../plugins/service/service.ts';
 import type { AppDeps } from '../rpc/context.ts';
+import { ScriptHost } from '../script-host/script-host.ts';
 import { AppUpdateChecker } from '../system/app-update.ts';
 import { usableInstallDir } from '../system/browse.ts';
 import { HealthService } from '../system/health.ts';
@@ -116,6 +117,22 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
     input.hooks ??
     new PluginHooksRunner({ log: input.log, now, timeoutMs: loadLimits(db).hookTimeoutMs });
   const restartGate = new PluginRestartGate();
+  // Script nodes run in their own process as a plugin user, from the plugin hosts' range
+  // (docs/dev/scripts.md); TRANSCODA_SCRIPTS=false starts none.
+  const scripts = config.scripts
+    ? new ScriptHost({
+        hostPath: config.scriptHostPath,
+        users:
+          config.pluginIsolation === null
+            ? null
+            : {
+                take: () => plugins.supervisor.hostUsers?.take() ?? null,
+                release: async (uid) => plugins.supervisor.hostUsers?.release(uid),
+              },
+        log: input.log,
+        ...(input.identityOf ? { identityOf: input.identityOf } : {}),
+      })
+    : null;
   const engine = new EngineService({
     db,
     config,
@@ -132,6 +149,7 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
     ...(input.timeZone !== undefined ? { timeZone: input.timeZone } : {}),
     hooks,
     restartGate,
+    ...(scripts ? { scripts } : {}),
   });
   const plugins = new PluginService({
     db,
@@ -231,7 +249,9 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
       },
       now,
       log: input.log,
+      ...(scripts ? { scripts } : {}),
     }),
+    scripts,
     plugins,
     discovery: new PluginDiscoveryService({
       plugin: (name) => plugins.get(name),

@@ -16,6 +16,8 @@ export const RunSchema = z.object({
   note: z.string().nullable(),
   /** User id. */
   createdBy: z.string(),
+  /** The API token the run was started through (who-did-what); null for a session or a scan. */
+  createdByTokenId: z.string().nullable(),
   createdAt: z.iso.datetime(),
 });
 

@@ -74,6 +74,17 @@ const GATE_TYPES: ReadonlySet<string> = new Set([
 const isRecord = (v: JsonValue | undefined): v is Record<string, JsonValue> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/**
+ * What `entry`'s node put out on its data output `port`: a data node's findings by output id, a
+ * Script node's `findings.values` (docs/script-node.md). Undefined for any other entry, or a port
+ * it gave nothing on.
+ */
+export function dataOut(entry: TraceEntry | undefined, port: string): JsonValue | undefined {
+  if (entry?.phase === 'data') return entry.findings[port];
+  const values = entry?.source === 'script' ? entry.findings.values : undefined;
+  return isRecord(values) ? values[port] : undefined;
+}
+
 /** Per node and attempt: `<path>#<node>#<attempt>`. */
 const attemptKey = (e: TraceEntry): string => `${pathKey(e.workflowPath)}#${e.nodeId}#${e.attempt}`;
 
@@ -328,8 +339,8 @@ export function buildTraceOverlay(
   const edges: TraceOverlay['edges'] = new Map();
   for (const e of graph.edges) {
     const source = entries.get(e.from.node)?.entry;
-    if (source?.phase === 'data') {
-      const v = source.findings[e.from.port];
+    const v = dataOut(source, e.from.port);
+    if (source?.phase === 'data' || v !== undefined) {
       edges.set(e.id, {
         taken: false,
         untaken: false,

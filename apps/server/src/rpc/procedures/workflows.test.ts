@@ -152,6 +152,27 @@ describe('workflows procedures', () => {
     expect(vBody.versions.map((v) => v.version).sort()).toEqual([1, 2]);
     expect(vBody.versions.every((v) => v.createdBy === me.user.id)).toBe(true);
 
+    // A version saved through an API token says so: by the token's user, via the token.
+    const { id: tokenId, token } = await createToken(t, s, {
+      name: 'ci',
+      scopes: ['workflows:write'],
+    });
+    const viaToken = await send(t, 'PUT', `/workflows/${created.id}`, {
+      body: { baseVersion: 2, graph: mainWith(node('b', 'test:bump')) },
+      headers: bearer(token),
+    });
+    expect(viaToken.status).toBe(200);
+    const after = await send(t, 'GET', `/workflows/${created.id}/versions`, {
+      headers: asSession(s, false),
+    });
+    const [newest, older] = (await json<{ versions: { by: unknown }[] }>(after)).versions;
+    expect(newest?.by).toEqual({
+      userId: me.user.id,
+      username: 'admin',
+      token: { id: tokenId, name: 'ci' },
+    });
+    expect(older?.by).toEqual({ userId: me.user.id, username: 'admin', token: null });
+
     for (const path of [
       '/workflows/nope',
       `/workflows/${created.id}?version=9`,

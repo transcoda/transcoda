@@ -301,6 +301,20 @@ Reviewed from the plugins repository's maintaining guide and workflows. The sign
 
 Residual: one key for all three document types (each has its own schema, and the index pins each bundle's sha256, so swapping one signed document for another type is not useful today). Core verifies each official bundle's build attestation at install and update (#438).
 
+## The script sandbox
+
+Script nodes (#477, [scripts.md](scripts.md)) are the one place core runs code a person typed into a workflow. Unlike a plugin, that code is **not trusted**: it may come from an import nobody read. The promise is stronger than the plugin one: a script reads the facts it is given and returns an output id and the values its header declares (#508), and nothing else. Values are data: the server checks each against its declared type and size, later nodes read them as they read any data input, and nothing evaluates them.
+
+| Boundary | What stops a script |
+| --- | --- |
+| Script ↔ QuickJS runtime | No host function in the context: `console` is in-sandbox JavaScript; `facts` and `params` are JSON text parsed and frozen inside; no module loader, no `eval` or `Function` from strings, no promise jobs run. A fresh WebAssembly instance per run, so nothing carries over (S, T, E) |
+| QuickJS ↔ script host process | WebAssembly memory only; CPU by the interrupt deadline, memory by the WebAssembly memory's maximum (16 MiB plus the 32 MB limit; QuickJS's own limit does not count in this build, #510), the stack below the engine's own; answers and values read as one bounded JSON string (4 KB) and checked again by the server, values against the header's types (D, T) |
+| Script host ↔ OS | As B4, B5, B9, B10: a plugin user from the shared range, no capabilities, `no_new_privs`, the permission model with no grant at all once QuickJS is loaded, no network, no child processes, only `PATH` and `NODE_ENV`; identity checked before the first run, and all of it probed from inside the host in the image (`--check-script-host`, [scripts.md](scripts.md#proof-in-the-image)) (E, I) |
+| Script host ↔ server | The fd 3 channel, zod-checked messages, a watchdog of the CPU limit plus 2 s, the process replaced after 50 runs, past 256 MiB resident memory, and after anything unusual (D, T) |
+| Who writes code | `workflows:scripts` (admins; tokens only from an admin), a byte-for-byte save gate, the audit log and version marker; imported code waits for an admin's acceptance before activation (S, R, E) |
+
+Residual: a flaw in QuickJS or in V8's WebAssembly is contained by the process layer, which is the plugin host's (so residual 2 below applies). A script can still decide badly within its outputs: the outputs it can reach are whatever the workflow connects them to. Isolation turned off (residual 8) runs the script host as the server's user, inside QuickJS still.
+
 ## Main residual risks
 
 1. **Plugins are trusted code.** A plugin uses its own secrets as it likes, can do on its services what their API keys allow, and can send anything core gives it to its allowed origins.
@@ -341,4 +355,4 @@ From this pass:
 
 ## Keeping this page current
 
-Change this page in the same pull request as a change to a boundary above: a new host message, flag, grant or limit, a new way plugin data leaves the server, or a new kind of network access core makes for a plugin.
+Change this page in the same pull request as a change to a boundary above: a new host message, flag, grant or limit, a new way plugin data leaves the server, a new kind of network access core makes for a plugin, or anything a script gets or can reach.

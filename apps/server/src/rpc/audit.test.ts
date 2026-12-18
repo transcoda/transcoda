@@ -11,12 +11,26 @@ describe('urlForAudit', () => {
 });
 
 describe('viaOf', () => {
-  const user = { id: 'u', username: 'robin', createdAt: '2026-01-01T00:00:00.000Z' };
+  const user = {
+    id: 'u',
+    username: 'robin',
+    role: 'admin' as const,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  };
   it('says mcp for an MCP call, api for a token, session otherwise', () => {
-    const token = { kind: 'token' as const, user, tokenId: 't', scopes: [] };
+    const token = {
+      kind: 'token' as const,
+      user,
+      tokenId: 't',
+      tokenName: 'ci',
+      scopes: [],
+      permissions: [],
+    };
     expect(viaOf({ auth: token, via: 'mcp' })).toBe('mcp');
     expect(viaOf({ auth: token })).toBe('api');
-    expect(viaOf({ auth: { kind: 'session', user, sessionIdHash: 'h' } })).toBe('session');
+    expect(viaOf({ auth: { kind: 'session', user, sessionIdHash: 'h', permissions: [] } })).toBe(
+      'session',
+    );
     expect(viaOf({ auth: { kind: 'none' } })).toBe('session');
   });
 });

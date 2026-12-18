@@ -120,3 +120,45 @@ export function parkedBytes(db: Database): number {
   };
   return r.n;
 }
+
+/** A person's answer to a job's parked result, kept on the job (`jobs.approval_*`). */
+export interface ApprovalAnswerRow {
+  answer: 'approved' | 'rejected';
+  at: string;
+  /** User id. */
+  by: string;
+  /** The API token the answer came through; null for a session. */
+  tokenId: string | null;
+}
+
+export function recordApprovalAnswer(db: Database, jobId: string, row: ApprovalAnswerRow): void {
+  db.prepare(
+    `UPDATE jobs SET approval_answer = ?, approval_at = ?, approval_by = ?, approval_token_id = ?
+     WHERE id = ?`,
+  ).run(row.answer, row.at, row.by, row.tokenId, jobId);
+}
+
+/** The job's answer; null when nobody answered (yet, or at all: it expired or never parked). */
+export function findApprovalAnswer(db: Database, jobId: string): ApprovalAnswerRow | null {
+  const r = db
+    .prepare(
+      'SELECT approval_answer, approval_at, approval_by, approval_token_id FROM jobs WHERE id = ?',
+    )
+    .get(jobId) as
+    | {
+        approval_answer: 'approved' | 'rejected' | null;
+        approval_at: string | null;
+        approval_by: string | null;
+        approval_token_id: string | null;
+      }
+    | undefined;
+  if (!r || r.approval_answer === null || r.approval_at === null || r.approval_by === null) {
+    return null;
+  }
+  return {
+    answer: r.approval_answer,
+    at: r.approval_at,
+    by: r.approval_by,
+    tokenId: r.approval_token_id,
+  };
+}

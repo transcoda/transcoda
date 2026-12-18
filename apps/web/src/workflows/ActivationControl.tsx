@@ -2,6 +2,7 @@ import type { WorkflowSummary } from '@transcoda/contract';
 import type { Issue } from '@transcoda/shared';
 import { type HTMLAttributes, type ReactNode, type RefObject, useState } from 'react';
 import { api, safe } from '../api/client.ts';
+import { useCan } from '../auth/use-auth.ts';
 import { Icon } from '../components/Icon.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { countIssues } from '../editor/model/issues.ts';
@@ -122,7 +123,11 @@ export function useActivation({
   const toast = useToast();
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
-  if (workflow === null || !hasActivation(workflow)) return { items: [], dialog: null };
+  // Activation is an admin's (`workflows:activate`): a role without it gets no items.
+  const mayActivate = useCan()('workflows:activate');
+  if (workflow === null || !hasActivation(workflow) || !mayActivate) {
+    return { items: [], dialog: null };
+  }
 
   const workflowId = workflow.id;
   const active = workflow.active;

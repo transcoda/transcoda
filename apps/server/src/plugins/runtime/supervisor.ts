@@ -89,6 +89,11 @@ export class PluginSupervisor {
       : null;
   }
 
+  /** The plugin users, shared with the script host (docs/dev/scripts.md); null without isolation. */
+  get hostUsers(): HostUids | null {
+    return this.uids;
+  }
+
   async add(rt: PluginRuntime): Promise<StartResult | null> {
     if (this.entries.has(rt.name)) throw new Error(`plugin ${rt.name} is already supervised`);
     const entry: Entry = {

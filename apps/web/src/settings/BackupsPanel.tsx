@@ -2,6 +2,7 @@ import { ORPCError } from '@orpc/client';
 import type { Backup, BackupReason } from '@transcoda/contract';
 import { useId, useState } from 'react';
 import { api } from '../api/client.ts';
+import { useCan } from '../auth/use-auth.ts';
 import { Disclosure } from '../components/Disclosure.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Loading } from '../components/Loading.tsx';
@@ -48,6 +49,9 @@ export function BackupsPanel() {
 
   const backups = list.data?.backups;
 
+  // Backups hold every secret hash: an admin's (`backups:manage`).
+  const can = useCan();
+  if (!can('backups:manage')) return null;
   return (
     <section className="about-backups" aria-labelledby={`${id}-title`}>
       <div className="about-backups-head">

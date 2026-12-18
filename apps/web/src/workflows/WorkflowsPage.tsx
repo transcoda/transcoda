@@ -3,6 +3,7 @@ import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { api, isDefinedError, safe } from '../api/client.ts';
 import { describeError } from '../api/errors.ts';
+import { useCan } from '../auth/use-auth.ts';
 import { StatusChip } from '../components/Chips.tsx';
 import { Dialog } from '../components/Dialog.tsx';
 import { Icon } from '../components/Icon.tsx';
@@ -40,7 +41,8 @@ function ActiveCell({
   const active = w.active;
   const reasonId = `wf-cant-run-${w.id}`;
   const cantRun = active !== null && !active.runnable;
-  const canActivate = w.valid && w.currentVersion !== active?.version;
+  const canActivate =
+    useCan()('workflows:activate') && w.valid && w.currentVersion !== active?.version;
   const offer =
     active === null
       ? 'Not active'
@@ -420,6 +422,9 @@ function RunOnFile({ workflow, onStale }: { workflow: WorkflowSummary; onStale()
 
 export function WorkflowsPage() {
   usePageTitle('Workflows');
+  const can = useCan();
+  // Creating, changing and removing workflows needs `workflows:write`; running them the job scopes.
+  const mayWrite = can('workflows:write');
   const { workflows, error, loading, reload } = useWorkflows();
   const [, navigate] = useLocation();
   const toast = useToast();
@@ -596,32 +601,43 @@ export function WorkflowsPage() {
                     <RowMenu
                       name={w.name}
                       items={[
-                        ...(sub
+                        ...(sub || !can('jobs:create')
+                          ? []
+                          : [runMenuItem(w, () => setRunning((r) => ({ w, n: (r?.n ?? 0) + 1 })))]),
+                        ...(sub || !(can('plan') || can('jobs:create'))
                           ? []
                           : [
-                              runMenuItem(w, () => setRunning((r) => ({ w, n: (r?.n ?? 0) + 1 }))),
                               {
                                 label: 'Dry run on a file',
                                 icon: 'eye',
                                 onSelect: () => setDryRunning((r) => ({ w, n: (r?.n ?? 0) + 1 })),
                               } satisfies RowMenuItem,
                             ]),
-                        {
-                          label: 'Duplicate',
-                          icon: 'copy',
-                          onSelect: () => void onDuplicate(w),
-                        },
-                        {
-                          label: 'Rename',
-                          icon: 'pencil',
-                          onSelect: (menu) => setRenaming({ id: w.id, menu }),
-                        },
-                        {
-                          label: 'Delete',
-                          icon: 'trash',
-                          danger: true,
-                          onSelect: (menu) => setDeleting({ w, menu }),
-                        },
+                        ...(mayWrite
+                          ? [
+                              {
+                                label: 'Duplicate',
+                                icon: 'copy',
+                                onSelect: () => void onDuplicate(w),
+                              } satisfies RowMenuItem,
+                              {
+                                label: 'Rename',
+                                icon: 'pencil',
+                                onSelect: (menu) => setRenaming({ id: w.id, menu }),
+                              } satisfies RowMenuItem,
+                            ]
+                          : []),
+                        // Deleting an active workflow stops it, as deactivating does: an admin's.
+                        ...(mayWrite && (w.active === null || can('workflows:activate'))
+                          ? [
+                              {
+                                label: 'Delete',
+                                icon: 'trash',
+                                danger: true,
+                                onSelect: (menu) => setDeleting({ w, menu }),
+                              } satisfies RowMenuItem,
+                            ]
+                          : []),
                       ]}
                     />
                   </td>
@@ -649,11 +665,13 @@ export function WorkflowsPage() {
           ) : null}
         </div>
         <div className="page-actions">
-          <Link href="/workflows/new?kind=workflow" className="btn btn-primary">
-            <Icon name="plus" size={16} />
-            New workflow
-          </Link>
-          {workflows && workflows.length > 0 ? (
+          {mayWrite ? (
+            <Link href="/workflows/new?kind=workflow" className="btn btn-primary">
+              <Icon name="plus" size={16} />
+              New workflow
+            </Link>
+          ) : null}
+          {mayWrite && workflows && workflows.length > 0 ? (
             <ExamplesMenu
               busy={creating}
               onBundled={(ex) => void onGraph(ex.name, ex.graph, `the ${ex.name} example`)}

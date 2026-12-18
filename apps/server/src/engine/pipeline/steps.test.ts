@@ -24,6 +24,7 @@ import { fixturePluginPath } from '../../plugins/testing/build.ts';
 import { edge, mainGraph, node } from '../../workflows/testing.ts';
 import { PLUGIN_RETRY_MS } from './steps.ts';
 import {
+  ALICE,
   base,
   encodeAnd,
   fake,
@@ -256,7 +257,7 @@ describe('pipeline: plugin finish steps and hooks', () => {
       approval: { expiresAt: findApproval(t.db, id)?.expiresAt, reminder: false },
       jobUrl: `https://t.example.net/jobs/${id}`,
     });
-    expect(t.deps.engine.approve(id, 'alice')).toBe('ok');
+    expect(t.deps.engine.approve(id, ALICE)).toBe('ok');
     const job = await settled(id);
     expect(job).toMatchObject({ state: 'done', reason: null });
     // The Waiting step's failure does not make the written job need attention.

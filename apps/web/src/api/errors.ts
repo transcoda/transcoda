@@ -2,6 +2,15 @@ import { ORPCError } from '@orpc/client';
 
 export type ApiFailure = { code: string | null; status: number | null; message: string };
 
+/**
+ * The server's refusal for a call the role may not make ("Needs an admin", 'Needs the
+ * "jobs:approve" permission'); null for any other failure. For places whose own message would
+ * otherwise hide why.
+ */
+export function refusalOf(err: unknown): string | null {
+  return err instanceof ORPCError && err.code === 'FORBIDDEN' && err.message ? err.message : null;
+}
+
 /** One plain-language description for any failed API call (defined, undefined or network). */
 export function describeError(err: unknown): ApiFailure {
   if (err instanceof ORPCError) {

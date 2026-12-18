@@ -9,6 +9,7 @@ vi.mock('./sections.ts', () => ({
       title: 'About',
       icon: 'info',
       Component: () => <p>about body</p>,
+      permission: 'audit:read',
       subs: [
         { id: 'licenses', title: 'Open-source licenses', Component: () => <p>licenses body</p> },
       ],
@@ -16,10 +17,38 @@ vi.mock('./sections.ts', () => ({
   ],
 }));
 
+import { AuthContext } from '../auth/AuthProvider.tsx';
+import { authValue } from '../testing/auth.ts';
 import { renderAt } from '../testing/render.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
 
 afterEach(cleanup);
+
+describe('SettingsPage for a role without every permission', () => {
+  const asViewer = (path: string, section?: string) =>
+    renderAt(
+      path,
+      <AuthContext.Provider value={authValue({ permissions: ['read'] })}>
+        <SettingsPage section={section} />
+      </AuthContext.Provider>,
+    );
+
+  it('lists only the sections the role may use', () => {
+    asViewer('/settings/api-tokens', 'api-tokens');
+    const nav = screen.getByRole('navigation', { name: 'Settings' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((a) => a.textContent),
+    ).toEqual(['API tokens']);
+  });
+
+  it("shows Page not found for a section the role can't use", () => {
+    asViewer('/settings/about', 'about');
+    expect(screen.getByRole('heading', { name: 'Page not found' })).toBeTruthy();
+    expect(screen.queryByText('about body')).toBeNull();
+  });
+});
 
 describe('SettingsPage (desktop)', () => {
   it('has a Settings h1, a sub-nav of the sections and the current one as h2', () => {

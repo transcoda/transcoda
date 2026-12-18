@@ -38,6 +38,11 @@ const base = {
 // A plugin bundle and the host run under a permission allow-list that excludes
 // /app/node_modules, so zod and the workspace packages are inlined; only `node:` stays external.
 const standalone = { deps: { alwaysBundle: [/^@transcoda\//, 'zod'] } } satisfies UserConfig;
+/** One file with every chunk inlined: QuickJS loads its WebAssembly module by a dynamic import. */
+const scriptHost = {
+  deps: { alwaysBundle: [/^@transcoda\//, 'zod', /^quickjs-emscripten-core/, /^@jitl\//] },
+  outputOptions: { codeSplitting: false },
+} satisfies UserConfig;
 
 export default defineConfig([
   {
@@ -49,9 +54,18 @@ export default defineConfig([
     deps: { alwaysBundle: [/^@transcoda\//] },
     define: { 'process.env.TRANSCODA_VERSION': JSON.stringify(version) },
   },
-  // `pnpm build:host` builds just this one (see package.json) for `pnpm dev`.
+  // `pnpm build:host` builds just these two (see package.json) for `pnpm dev`.
   { ...base, ...standalone, name: 'host', entry: { 'plugin-host': 'src/plugin-host/main.ts' } },
-  // The image's sandbox job (Task 14) runs the denial suite against the built host.
+  // The script host (docs/dev/scripts.md) runs under a read grant for its own file only, so
+  // QuickJS and its WebAssembly (inlined as data in the single-file variant) go into that file.
+  {
+    ...base,
+    ...scriptHost,
+    name: 'script-host',
+    entry: { 'script-host': 'src/script-host/main.ts' },
+  },
+  // The image's sandbox job runs the denial suite against the built plugin host, and
+  // `--check-script-host` the script host with its probe (src/script-host/testing/probe-host.ts).
   ...(process.env.TRANSCODA_BUILD_FIXTURES === '1'
     ? [
         {
@@ -59,6 +73,12 @@ export default defineConfig([
           ...standalone,
           name: 'fixtures',
           entry: { 'fixtures/denial-0.1.0': 'src/plugins/testing/fixtures/denial.plugin.ts' },
+        } satisfies UserConfig,
+        {
+          ...base,
+          ...scriptHost,
+          name: 'script-host-probe',
+          entry: { 'fixtures/script-host-probe': 'src/script-host/testing/probe-host.ts' },
         } satisfies UserConfig,
       ]
     : []),

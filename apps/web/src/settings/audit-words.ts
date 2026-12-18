@@ -1,10 +1,10 @@
 import type { AuditActor, AuditDetailValue, AuditEntry, AuditVia } from '@transcoda/contract';
-import type { AuditAction, AuditArea } from '@transcoda/shared';
+import { type AuditAction, type AuditArea, isRoleId, ROLES } from '@transcoda/shared';
 import { fmtBytes } from '../lib/bytes.ts';
 
 /**
- * How the audit log page words each action. Keyed by `AUDIT_ACTIONS`, so a new action (a future
- * `workflow.script_changed`, say) does not type-check until it has its words here.
+ * How the audit log page words each action. Keyed by `AUDIT_ACTIONS`, so a new action (such as
+ * `workflow.script_changed`) does not type-check until it has its words here.
  */
 export const AUDIT_ACTION_WORDS: Record<AuditAction, string> = {
   'auth.setup': 'Created the first account',
@@ -15,6 +15,15 @@ export const AUDIT_ACTION_WORDS: Record<AuditAction, string> = {
   'token.created': 'Created an API token',
   'token.revoked': 'Revoked an API token',
   'token.first_used': 'Used an API token for the first time',
+  'user.invited': 'Invited a user',
+  'user.link_issued': 'Issued a sign-in link',
+  'user.role_changed': 'Changed a role',
+  'user.disabled': 'Disabled an account',
+  'user.enabled': 'Enabled an account',
+  'user.invite_used': 'Accepted an invite',
+  'user.password_reset': 'Reset the password with a link',
+  'user.reset_via_cli': 'Reset from the command line',
+  'user.tokens_revoked': "Revoked an account's API tokens",
   'workflow.created': 'Created a workflow',
   'workflow.saved': 'Saved a workflow',
   'workflow.duplicated': 'Duplicated a workflow',
@@ -22,6 +31,8 @@ export const AUDIT_ACTION_WORDS: Record<AuditAction, string> = {
   'workflow.activated': 'Activated a workflow',
   'workflow.deactivated': 'Deactivated a workflow',
   'workflow.deleted': 'Deleted a workflow',
+  'workflow.script_changed': 'Changed script code',
+  'workflow.scripts_accepted': 'Accepted script code',
   'plugin.installed': 'Installed a plugin',
   'plugin.updated': 'Updated a plugin',
   'plugin.removed': 'Removed a plugin',
@@ -45,6 +56,7 @@ export const AUDIT_ACTION_WORDS: Record<AuditAction, string> = {
 export const AUDIT_AREA_WORDS: Record<AuditArea, string> = {
   auth: 'Sign-in',
   token: 'API tokens',
+  user: 'Users',
   workflow: 'Workflows',
   plugin: 'Plugins',
   settings: 'Settings',
@@ -102,6 +114,10 @@ const list = (v: AuditDetailValue | undefined): string =>
 
 const num = (v: AuditDetailValue | undefined): number | null => (typeof v === 'number' ? v : null);
 
+/** A role id as its label ("Editor"); an id the registry doesn't know shows as it is. */
+const roleWord = (v: AuditDetailValue | undefined): string | null =>
+  typeof v !== 'string' ? null : isRoleId(v) ? ROLES[v].label : v;
+
 /** The details line under the action: "v4", "Scopes: read, plan", "Fields: apiKey". */
 export function detailText(entry: AuditEntry): string | null {
   const d = entry.details;
@@ -118,6 +134,29 @@ export function detailText(entry: AuditEntry): string | null {
     case 'token.created':
     case 'token.first_used':
       return Array.isArray(d.scopes) ? `Scopes: ${list(d.scopes)}` : null;
+    case 'user.invited': {
+      const role = roleWord(d.role);
+      return role === null ? null : `Role: ${role}`;
+    }
+    case 'user.link_issued': {
+      const kind = d.kind === 'invite' ? 'Invite' : d.kind === 'reset' ? 'Password reset' : null;
+      return kind !== null && d.revokeTokens === true ? `${kind}, revokes API tokens` : kind;
+    }
+    case 'user.role_changed': {
+      const from = roleWord(d.from);
+      const to = roleWord(d.to);
+      return from === null || to === null ? null : `${from} → ${to}`;
+    }
+    case 'user.reset_via_cli':
+      return d.restoredAdmin === true ? 'Made an admin' : null;
+    case 'user.tokens_revoked': {
+      const n = num(d.count);
+      if (n === null) return null;
+      const what = n === 1 ? '1 token' : `${n} tokens`;
+      return d.reason === 'reset_via_cli'
+        ? `${what}, from the command line`
+        : `${what}, with the password reset`;
+    }
     case 'plugin.installed':
       return typeof d.version === 'string' ? `Version ${d.version}` : null;
     case 'plugin.updated':

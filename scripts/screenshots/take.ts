@@ -31,7 +31,13 @@ import {
   request,
 } from '@playwright/test';
 import { compressPng } from './compress.ts';
-import { type Clip, HIGHLIGHTS, type Shot, type ShowcaseIds } from './highlights.ts';
+import {
+  type Clip,
+  HIGHLIGHTS,
+  type Shot,
+  type ShowcaseIds,
+  scriptEditorInUse,
+} from './highlights.ts';
 import { type PluginInstall, serveFixtureCatalog } from './plugin-catalog.ts';
 
 /** What this script uses from the seed, which lives with the server's code it writes through. */
@@ -515,6 +521,11 @@ async function pages(page: Page, ids: ShowcaseIds) {
   await savings.getByRole('button', { name: /^Estimate/ }).click();
   await savings.getByText(/^Estimated /).waitFor({ timeout: 60_000 });
   await shot(page, 'library-stats');
+
+  // Last: a Script node's code being written, in the full-size editor (never saved).
+  await page.clock.setFixedTime(BROWSER_NOW);
+  await scriptEditorInUse(page, ids.workflows.quality);
+  await shot(page, 'script-editor');
 }
 
 /** Installs the shots' plugins from the fixture catalog. */

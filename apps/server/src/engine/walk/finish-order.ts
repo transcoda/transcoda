@@ -11,6 +11,7 @@ import {
   guardOr,
   isAlways,
   type NodeInstance,
+  nodeOutputsOf,
   portShown,
   type WorkflowGraph,
 } from '@transcoda/shared';
@@ -18,7 +19,9 @@ import type { NodeRef } from './types.ts';
 
 /** The node's file outputs its settings show; the walk never follows a hidden one. */
 export function fileOutputs(def: AnyNodeDefinition, n: NodeInstance): string[] {
-  return def.outputs.filter((p) => p.type === 'file' && portShown(p, n.settings)).map((p) => p.id);
+  return nodeOutputsOf(n.type, def.outputs, n.settings)
+    .filter((p) => p.type === 'file' && portShown(p, n.settings))
+    .map((p) => p.id);
 }
 
 /**

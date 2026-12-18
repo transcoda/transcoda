@@ -1,5 +1,5 @@
 import { nodeMetadata, parseSettings } from '@transcoda/sdk';
-import { CHECK_SOURCE_TYPE } from '@transcoda/shared';
+import { CHECK_SOURCE_TYPE, SCRIPT_TYPE } from '@transcoda/shared';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { coreNodes } from './index.ts';
@@ -26,6 +26,9 @@ describe('core nodes', () => {
         ['ok', 'OK'],
         ['damaged', 'Damaged'],
       ]);
+    } else if (def.type === SCRIPT_TYPE) {
+      // Its header declares the other outputs (nodeOutputsOf); Error is its own.
+      expect(def.outputs.map((p) => [p.id, p.label])).toEqual([['error', 'Error']]);
     } else if (def.kind === 'condition') {
       // The stored ids never change; people read Yes and No.
       expect(def.outputs.map((p) => p.id)).toEqual(['pass', 'else']);
@@ -102,6 +105,7 @@ describe('core nodes', () => {
       'core:reorder-tracks',
       'core:replace-original',
       'core:run-subworkflow',
+      'core:script',
       'core:set-default-track',
       'core:size-gate',
       'core:subworkflow-end',

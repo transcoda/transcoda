@@ -97,3 +97,26 @@
 .dialog:has(.dialog-close) .dialog-title {
   padding-right: 60px;
 }
+
+/* A work surface (the Script code overlay): nearly the whole window; the whole screen on a phone. */
+.dialog-full {
+  width: calc(100vw - 2 * var(--sp-6));
+  max-width: none;
+}
+
+.dialog-full[open] {
+  height: calc(100dvh - 2 * var(--sp-6));
+  max-height: none;
+}
+
+@media (max-width: 639px) {
+  .dialog-full {
+    width: 100vw;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .dialog-full[open] {
+    height: 100dvh;
+  }
+}

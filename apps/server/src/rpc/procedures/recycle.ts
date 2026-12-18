@@ -1,12 +1,12 @@
 import { basename } from 'node:path';
 import { findLibrary } from '../../db/repos/libraries.ts';
 import { recordAudit } from '../audit.ts';
-import { os, requireHumanSessionWith, requireScope } from '../middleware.ts';
+import { os, requireHumanPermission, requirePermission } from '../middleware.ts';
 
 // Session-only (Restore on the job page and the Recycle page): any API token is refused and no MCP
 // tool wraps it, since it moves files in the library.
 export const restore = os.recycle.restore
-  .use(requireHumanSessionWith('Restore is a UI action'))
+  .use(requireHumanPermission('recycle:manage', 'Restore is a UI action'))
   .handler(async ({ context, input, errors }) => {
     const result = await context.deps.engine.restoreRecycled({
       path: input.path,
@@ -30,7 +30,7 @@ export const restore = os.recycle.restore
   });
 
 export const list = os.recycle.list
-  .use(requireScope('read'))
+  .use(requirePermission('read'))
   .handler(async ({ context, input, errors }) => {
     const out = await context.deps.engine.recycleList(input.libraryId);
     if (input.libraryId !== undefined && out.library === null) throw errors.NOT_FOUND();
@@ -60,7 +60,7 @@ export const list = os.recycle.list
 const DELETE_REFUSAL = 'Deleting from the recycle folder is a UI action';
 
 export const remove = os.recycle.delete
-  .use(requireHumanSessionWith(DELETE_REFUSAL))
+  .use(requireHumanPermission('recycle:manage', DELETE_REFUSAL))
   .handler(async ({ context, input, errors }) => {
     const result = await context.deps.engine.deleteRecycled(input.path);
     switch (result.kind) {
@@ -78,7 +78,7 @@ export const remove = os.recycle.delete
   });
 
 export const empty = os.recycle.empty
-  .use(requireHumanSessionWith(DELETE_REFUSAL))
+  .use(requireHumanPermission('recycle:manage', DELETE_REFUSAL))
   .handler(async ({ context, input, errors }) => {
     const out = await context.deps.engine.emptyRecycle(input.libraryId, input.throughRecycledAt);
     if (out === null) throw errors.NOT_FOUND();

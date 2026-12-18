@@ -225,6 +225,20 @@ describe('readSettings: encoding device', () => {
     });
   });
 
+  it('the encode lane counts two slots on an Intel GPU with two video engines', () => {
+    const arc2 = { ...ARC, videoEngines: 2 };
+    const both = withGpus([RTX, arc2], ['libx265', 'hevc_nvenc', 'hevc_qsv']);
+    expect(readSettings(make({ capabilities: both })).queue.lanes[0]).toEqual({
+      id: 'encode',
+      label: 'Encode ×3 (one per GPU, two on an Intel GPU with two video engines)',
+    });
+    const alone = withGpus([arc2], ['libx265', 'hevc_qsv']);
+    expect(readSettings(make({ capabilities: alone })).queue.lanes[0]).toEqual({
+      id: 'encode',
+      label: 'Encode ×2 (one per video engine)',
+    });
+  });
+
   it('lanes: one encode slot per GPU on auto with two GPUs, else the one encode lane', () => {
     const two = make({ capabilities: withGpus([RTX, { ...RTX, id: 'nvidia:1', index: 1 }]) });
     expect(readSettings(two).queue.lanes).toEqual([
@@ -464,6 +478,22 @@ describe('updateSettings', () => {
     expect(
       db.prepare("SELECT value FROM settings WHERE key = 'audit.retentionDays'").get(),
     ).toEqual({ value: '30' });
+  });
+
+  it('writes how long new invite and reset links stay valid, 7 days by default', () => {
+    expect(readSettings(deps).users.linkDays).toEqual({
+      value: 7,
+      default: 7,
+      source: { kind: 'default' },
+    });
+    expect(updateSettings(deps, { userLinkDays: 3 }).users.linkDays).toEqual({
+      value: 3,
+      default: 7,
+      source: { kind: 'database' },
+    });
+    expect(db.prepare("SELECT value FROM settings WHERE key = 'users.linkDays'").get()).toEqual({
+      value: '3',
+    });
   });
 
   it('writes the test-encode retention and logs the field name', () => {

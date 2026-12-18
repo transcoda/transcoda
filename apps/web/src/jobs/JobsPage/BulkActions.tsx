@@ -3,6 +3,7 @@ import { CANCELLABLE_JOB_STATES, type JobState } from '@transcoda/shared';
 import { useState } from 'react';
 import { api, safe } from '../../api/client.ts';
 import { describeError } from '../../api/errors.ts';
+import { useCan } from '../../auth/use-auth.ts';
 import { Dialog } from '../../components/Dialog.tsx';
 import { Icon } from '../../components/Icon.tsx';
 import { useToast } from '../../components/Toast.tsx';
@@ -16,7 +17,8 @@ const num = new Intl.NumberFormat('en-US');
 export function RetryFailed({ failed, onDone }: { failed: number; onDone(): void }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  if (failed === 0) return null;
+  const mayManage = useCan()('jobs:manage');
+  if (failed === 0 || !mayManage) return null;
   async function retry() {
     setBusy(true);
     const [err, out] = await safe(api.jobs.retryFailed());
@@ -89,8 +91,9 @@ export function CancelAll({
   const toast = useToast();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const mayManage = useCan()('jobs:manage');
   const count = counts ? CANCELLABLE_JOB_STATES.reduce((sum, st) => sum + (counts[st] ?? 0), 0) : 0;
-  if (count === 0 && !asking) return null;
+  if ((count === 0 && !asking) || !mayManage) return null;
 
   async function cancelAll() {
     setAsking(false);

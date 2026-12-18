@@ -48,6 +48,8 @@ export interface SysFs {
   realpath(path: string): Promise<string>;
   /** Whether the node can be opened for reading (it is closed again at once). */
   canOpen(path: string): Promise<boolean>;
+  /** Names in a sysfs directory; without it, no Intel GPU's video engines are counted. */
+  listDir?(path: string): Promise<string[]>;
 }
 
 const realSysFs: SysFs = {
@@ -56,6 +58,7 @@ const realSysFs: SysFs = {
   listDeviceNodes: async () => (await readdir('/dev/dri')).filter((n) => /^renderD\d+$/.test(n)),
   readFile: (path) => readFile(path, 'utf8'),
   realpath: (path) => realpath(path),
+  listDir: (path) => readdir(path),
   canOpen: async (path) => {
     let handle: FileHandle | undefined;
     try {
@@ -99,6 +102,27 @@ export function amdName(deviceId: string): string {
 }
 
 /**
+ * How many video engines (VCS) an Intel GPU's driver lists, or undefined when sysfs does not say.
+ * Under i915 the card that shares the render node's PCI device has one `engine/vcs<n>` entry per
+ * engine (`vecs<n>` are video-enhance engines, not counted); the xe driver has no such directory.
+ * Read at startup, before any ffmpeg holds the node. Never throws.
+ */
+export async function intelVideoEngines(fs: SysFs, node: string): Promise<number | undefined> {
+  if (!fs.listDir) return undefined;
+  try {
+    const card = (await fs.listDir(`/sys/class/drm/${node}/device/drm`)).find((n) =>
+      /^card\d+$/.test(n),
+    );
+    if (card === undefined) return undefined;
+    const engines = await fs.listDir(`/sys/class/drm/${card}/engine`);
+    const n = engines.filter((e) => /^vcs\d+$/.test(e)).length;
+    return n > 0 ? n : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Intel and AMD GPUs from the DRM render nodes: vendor 0x8086 (Intel) or 0x1002 (AMD), and
  * openable. One entry per render node, so each GPU names the node its encodes open. Intel GPUs
  * first, then AMD, each sorted by PCI address (index 0, 1, … per vendor). Never throws: no
@@ -117,7 +141,15 @@ export async function probeDrmGpus(fs: SysFs = realSysFs): Promise<Gpu[]> {
         const pci = basename(await fs.realpath(dev));
         const id = await fs.readFile(`${dev}/device`);
         const name = vendor === 'intel' ? intelName(id) : amdName(id);
-        found.push({ id: `${vendor}:${pci}`, vendor, name, renderNode, pci });
+        const engines = vendor === 'intel' ? await intelVideoEngines(fs, node) : undefined;
+        found.push({
+          id: `${vendor}:${pci}`,
+          vendor,
+          name,
+          renderNode,
+          pci,
+          ...(engines !== undefined ? { videoEngines: engines } : {}),
+        });
       } catch {
         // a node that cannot be read is not a usable GPU
       }
@@ -367,15 +399,43 @@ export function gpuLabel(g: Gpu): string {
 }
 
 /**
- * The name of the GPU a slot encodes on, for the job's "Encoded on": a per-GPU slot's label, or
- * the pinned GPU's name for the one plain slot (whose label is only "Encode").
+ * The name of the GPU a slot encodes on, for the job's "Encoded on": the GPU's label, without the
+ * "(1)" or "(2)" that tells two slots on one GPU apart, and for the one plain slot (whose label is
+ * only "Encode") the pinned GPU's name.
  */
 export function slotGpuLabel(slot: EncodeSlot, caps: Capabilities): string {
-  if (slot.id !== 'encode' || slot.gpuId === null) return slot.label;
+  if (slot.gpuId === null) return slot.label;
   const gpu = (caps.available ? (caps.gpus ?? []) : []).find((g) => g.id === slot.gpuId);
   if (gpu) return gpuLabel(gpu);
   // NVENC without nvidia-smi: an unnamed GPU
   return slot.device?.kind === 'cuda' ? `GPU ${slot.device.index}` : slot.label;
+}
+
+/** The most encode slots one Intel GPU gets, however many video engines it has. */
+const MAX_INTEL_SLOTS = 2;
+
+/**
+ * An Intel GPU's encode slots: one, or one per video engine (at most {@link MAX_INTEL_SLOTS}),
+ * since one QSV encode does not keep two engines busy. Ids are stable (`gpu:<gpu id>`, then
+ * `gpu:<gpu id>#2`), labels tell them apart ("(1)", "(2)"), and every one names the same `gpuId`,
+ * so a job that failed on the GPU skips them all.
+ */
+function intelSlots(g: Gpu): EncodeSlot[] {
+  const device = intelDevice(g);
+  if (!device) return [];
+  const n = Math.min(Math.max(g.videoEngines ?? 1, 1), MAX_INTEL_SLOTS);
+  const label = gpuLabel(g);
+  return Array.from({ length: n }, (_, i) => ({
+    id: i === 0 ? `gpu:${g.id}` : `gpu:${g.id}#${i + 1}`,
+    label: n > 1 ? `${label} (${i + 1})` : label,
+    device,
+    gpuId: g.id,
+  }));
+}
+
+/** An Intel GPU with two or more video engines: it gets more than one encode slot. */
+function multiEngine(g: Gpu): boolean {
+  return g.vendor === 'intel' && (g.videoEngines ?? 1) >= 2;
 }
 
 /** The GPU ids of a slot's device, when the device names one. */
@@ -408,7 +468,8 @@ export function usableGpus(caps: Capabilities, order: string[] = []): Gpu[] {
  * The encode lane's slots: with `auto` and two or more usable GPUs (NVIDIA with NVENC in ffmpeg,
  * Intel with a QSV encoder), one per GPU in the GPU order, so encodes run side by side. Otherwise
  * the one slot there always was, on the pinned GPU if the setting names one (or on the only usable
- * Intel GPU). A software encode takes any free slot (its device flags do nothing).
+ * Intel GPU). An Intel GPU with two or more video engines gets two slots wherever it gets one
+ * ({@link intelSlots}). A software encode takes any free slot (its device flags do nothing).
  */
 export function encodeSlots(
   caps: Capabilities,
@@ -428,22 +489,17 @@ export function encodeSlots(
           },
         ];
       }
-      const device = intelDevice(g);
-      return device
-        ? [
-            {
-              id: `gpu:${g.id}`,
-              label: gpuLabel(g),
-              device,
-              gpuId: g.id,
-            },
-          ]
-        : [];
+      return intelSlots(g);
     });
   }
   const only = gpus[0];
   if (setting.kind === 'auto' && gpus.length === 1 && only?.vendor === 'intel') {
+    if (multiEngine(only)) return intelSlots(only);
     return [{ id: 'encode', label: 'Encode', device: intelDevice(only), gpuId: only.id }];
+  }
+  if (setting.kind === 'intel') {
+    const pinned = gpus.find((g) => g.vendor === 'intel' && g.pci === setting.pci);
+    if (pinned && multiEngine(pinned)) return intelSlots(pinned);
   }
   // No GPU auto encodes on, but an AMD GPU: auto never picks VA-API, yet a node that names a
   // `*_vaapi` encoder encodes on the first AMD GPU's render node, not on whatever node ffmpeg

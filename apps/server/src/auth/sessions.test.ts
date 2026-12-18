@@ -12,7 +12,7 @@ function setup() {
       t = new Date(t.getTime() + ms);
     },
   };
-  const user = createUser(db, { username: 'admin', passwordHash: 'h' }, t);
+  const user = createUser(db, { username: 'admin', passwordHash: 'h', role: 'admin' }, t);
   const svc = new SessionService(db, () => t);
   return { db, svc, user, clock };
 }
@@ -85,7 +85,11 @@ describe('SessionService', () => {
 
   it('revokeAllForUser removes only that user sessions and returns the count', () => {
     const { db, svc, user, clock } = setup();
-    const other = createUser(db, { username: 'other', passwordHash: 'h' }, new Date());
+    const other = createUser(
+      db,
+      { username: 'other', passwordHash: 'h', role: 'admin' },
+      new Date(),
+    );
     const a = svc.create(user.id);
     svc.create(user.id);
     const b = svc.create(other.id);

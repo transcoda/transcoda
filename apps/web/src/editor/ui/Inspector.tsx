@@ -6,8 +6,10 @@ import {
   linkedNodes,
   type NodeInstance,
   RUN_SUBWORKFLOW_TYPE,
+  SCRIPT_TYPE,
 } from '@transcoda/shared';
 import { useEffect, useId, useMemo, useState } from 'react';
+import { useCan } from '../../auth/use-auth.ts';
 import { KIND_WORD, KindEyebrow } from '../../components/Chips.tsx';
 import { Disclosure } from '../../components/Disclosure.tsx';
 import { Icon } from '../../components/Icon.tsx';
@@ -50,6 +52,7 @@ import { GroupInspector } from './GroupInspector.tsx';
 import { messageUnder } from './IssuesPanel.tsx';
 import { NodeForm } from './NodeForm.tsx';
 import { RunSubworkflowInspector } from './RunSubworkflowInspector.tsx';
+import { ScriptInspector } from './ScriptInspector.tsx';
 import { ValuesInspector } from './ValuesInspector.tsx';
 
 /** The page's guarded apply: refusals become toasts, read-only drafts never change. */
@@ -96,24 +99,24 @@ export function Inspector(props: InspectorProps) {
         <div className="inspector-body">
           <p className="inspector-multi">{plural(ids.length)} selected</p>
         </div>
-        <div className="inspector-footer">
-          <button
-            type="button"
-            className="btn btn-sm btn-secondary"
-            disabled={readOnly}
-            onClick={() => props.groupSelection(DEFAULT_GROUP_NAME)}
-          >
-            Group {plural(ids.length)}
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-danger-outline"
-            disabled={readOnly}
-            onClick={() => dispatch((g) => removeNodes(g, ids))}
-          >
-            Remove {plural(ids.length)}
-          </button>
-        </div>
+        {!readOnly && (
+          <div className="inspector-footer">
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary"
+              onClick={() => props.groupSelection(DEFAULT_GROUP_NAME)}
+            >
+              Group {plural(ids.length)}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-danger-outline"
+              onClick={() => dispatch((g) => removeNodes(g, ids))}
+            >
+              Remove {plural(ids.length)}
+            </button>
+          </div>
+        )}
       </section>
     );
   }
@@ -270,6 +273,9 @@ function NodeInspector({
   // Already processed picks a workflow by name: its own inspector, like the Run node's.
   const processedInline =
     def !== null && node.type === ALREADY_PROCESSED_TYPE && isSettingsObject(node.settings);
+  // Script: the code, its header's outputs and parameters (docs/script-node.md).
+  const scriptInline = def !== null && node.type === SCRIPT_TYPE;
+  const can = useCan();
   const fields = useMemo(
     () => (def && !runInline ? fieldsFor(def.settingsSchema) : null),
     [def, runInline],
@@ -351,6 +357,15 @@ function NodeInspector({
             // A sub-workflow never runs itself.
             subworkflows={(subworkflows ?? []).filter((w) => w.id !== state.workflow.id)}
             readOnly={readOnly}
+            dispatch={dispatch}
+            focusField={focusField}
+          />
+        ) : scriptInline ? (
+          <ScriptInspector
+            instance={node}
+            state={nodeState}
+            readOnly={readOnly}
+            mayWrite={can('workflows:scripts')}
             dispatch={dispatch}
             focusField={focusField}
           />
@@ -455,26 +470,29 @@ function NodeInspector({
         </Disclosure>
       </div>
 
-      <footer className="inspector-footer">
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost"
-          disabled={readOnly || catalog === null}
-          onClick={() => {
-            if (catalog) edit((g) => duplicateNode(g, id, catalog));
-          }}
-        >
-          Duplicate
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm btn-danger-outline"
-          disabled={readOnly}
-          onClick={() => edit((g) => removeNodes(g, [id]))}
-        >
-          Remove node
-        </button>
-      </footer>
+      {/* Read-only (a past version, a role without workflows:write, a narrow window): nothing to
+          duplicate or remove, so no buttons that only say no (issue 520). */}
+      {!readOnly && (
+        <footer className="inspector-footer">
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            disabled={catalog === null}
+            onClick={() => {
+              if (catalog) edit((g) => duplicateNode(g, id, catalog));
+            }}
+          >
+            Duplicate
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-danger-outline"
+            onClick={() => edit((g) => removeNodes(g, [id]))}
+          >
+            Remove node
+          </button>
+        </footer>
+      )}
     </section>
   );
 }

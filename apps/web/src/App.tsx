@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Redirect, Route, Switch } from 'wouter';
 import { HostNotAllowedPage } from './auth/HostNotAllowedPage.tsx';
+import { InvitePage } from './auth/InvitePage.tsx';
 import { LoginPage } from './auth/LoginPage.tsx';
 import { SetupPage } from './auth/SetupPage.tsx';
 import { useAuth } from './auth/use-auth.ts';
@@ -40,6 +41,16 @@ function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/**
+ * An invite or password-reset link opens for anyone, signed in or not (the session is known
+ * first, so a sign-in from the link replaces it cleanly).
+ */
+function LinkGate() {
+  const { status } = useAuth();
+  if (status === 'loading') return <AppLoading />;
+  return <InvitePage />;
+}
+
 function Gate({ page, when }: { page: ReactNode; when: 'setup' | 'anonymous' }) {
   const { status } = useAuth();
   if (status === 'loading') return <AppLoading />;
@@ -62,6 +73,9 @@ export function App() {
         </Route>
         <Route path="/login">
           <Gate when="anonymous" page={<LoginPage />} />
+        </Route>
+        <Route path="/invite">
+          <LinkGate />
         </Route>
         {/* The tokens screen's old URL (before Settings). */}
         <Route path="/settings/tokens">

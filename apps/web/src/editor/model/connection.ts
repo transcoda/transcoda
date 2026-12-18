@@ -12,7 +12,7 @@ import {
   type WorkflowGraph,
   type WorkflowKind,
 } from '@transcoda/shared';
-import type { Catalog, PortSpec, PortType } from '../../hooks/use-catalog.ts';
+import { type Catalog, nodeDef, type PortSpec, type PortType } from '../../hooks/use-catalog.ts';
 import { shownOutputs } from './hidden-ports.ts';
 
 export type ConnectionCheck = { ok: true } | { ok: false; reason: string };
@@ -25,7 +25,7 @@ function portOf(
 ): PortSpec | string {
   const node = g.nodes.find((n) => n.id === ref.node);
   if (!node) return 'That node no longer exists';
-  const def = catalog.byType.get(node.type);
+  const def = nodeDef(catalog, node);
   if (!def) return `Unknown node type ${node.type}`;
   return def[side].find((p) => p.id === ref.port) ?? 'That port does not exist';
 }
@@ -163,7 +163,7 @@ export function nextNodeRule(
   catalog: Catalog,
 ): NextRule {
   const node = g.nodes.find((n) => n.id === nodeId);
-  const def = node && catalog.byType.get(node.type);
+  const def = node && nodeDef(catalog, node);
   if (!node || !def) return { kind: 'any' };
   const afterTitle = node.label ?? def.title;
   const shown = shownOutputs(def, node);
@@ -223,7 +223,7 @@ export function compatibleTargets(
 /** Outputs of `nodeId` with no edge leaving them; empty for a missing or unknown node. */
 export function freeOutputs(g: WorkflowGraph, nodeId: string, catalog: Catalog): PortSpec[] {
   const node = g.nodes.find((n) => n.id === nodeId);
-  const def = node && catalog.byType.get(node.type);
+  const def = node && nodeDef(catalog, node);
   if (!def || !node) return [];
   return shownOutputs(def, node).filter(
     (p) => !g.edges.some((e) => e.from.node === nodeId && e.from.port === p.id),

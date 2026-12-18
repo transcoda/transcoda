@@ -148,8 +148,11 @@ export const TraceEntrySchema = z.object({
   port: z.string().nullable(),
   reason: z.string(),
   findings: z.record(z.string(), JsonValueSchema),
-  /** Absent = core. */
-  source: z.enum(['core', 'plugin']).optional(),
+  /**
+   * Who wrote the entry's reason. Absent = core. `plugin`: a plugin node; `script`: a Script
+   * node, whose reason and console lines its code wrote (and can quote media tags).
+   */
+  source: z.enum(['core', 'plugin', 'script']).optional(),
   /**
    * An action node whose build hook ran: what it changed in the build model. Absent on every other
    * entry (and in traces written before it existed).

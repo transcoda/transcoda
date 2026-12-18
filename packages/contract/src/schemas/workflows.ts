@@ -7,6 +7,7 @@ import {
 } from '@transcoda/shared';
 import { z } from 'zod';
 import { LibraryRefSchema } from './libraries.ts';
+import { ActorSchema } from './user.ts';
 
 export const WorkflowRefSchema = z.object({ id: z.string(), name: z.string() });
 export const WorkflowActiveSchema = z
@@ -138,11 +139,30 @@ export const WorkflowRenameInputSchema = z.object({
   id: z.string(),
   name: z.string().trim().min(1).max(120),
 });
+/** Script node ids by what a save did to their code (docs/script-node.md). */
+export const WorkflowScriptChangesSchema = z.object({
+  added: z.array(z.string()),
+  changed: z.array(z.string()),
+  removed: z.array(z.string()),
+});
+export const WorkflowAcceptScriptsInputSchema = z.object({
+  id: z.string(),
+  version: z.number().int().min(1),
+});
+export const WorkflowAcceptScriptsOutputSchema = z.object({
+  /** How many scripts were newly accepted (0: all of them already were). */
+  accepted: z.number().int(),
+});
 export const WorkflowVersionInfoSchema = z.object({
   version: z.number().int(),
   note: z.string().nullable(),
+  /** User id, or `system:upgrade` for a version the server's node upgrader wrote. */
   createdBy: z.string(),
+  /** Who saved it, and through which API token (null for a session). */
+  by: ActorSchema,
   createdAt: z.iso.datetime(),
+  /** The Script nodes whose code this version added, changed or removed; null when none. */
+  scriptChanges: WorkflowScriptChangesSchema.nullable().optional(),
 });
 export const WorkflowVersionsOutputSchema = z.object({
   versions: z.array(WorkflowVersionInfoSchema),
@@ -158,3 +178,4 @@ export type WorkflowDuplicateOutput = z.infer<typeof WorkflowDuplicateOutputSche
 export type WorkflowSaveOutput = z.infer<typeof WorkflowSaveOutputSchema>;
 export type WorkflowValidateOutput = z.infer<typeof WorkflowValidateOutputSchema>;
 export type WorkflowVersionInfo = z.infer<typeof WorkflowVersionInfoSchema>;
+export type WorkflowScriptChanges = z.infer<typeof WorkflowScriptChangesSchema>;

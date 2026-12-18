@@ -45,6 +45,7 @@ export function settingsFixture(): Settings {
       devDir: { value: null, variable: 'TRANSCODA_PLUGIN_DEV_DIR', set: false },
     },
     audit: { retentionDays: { value: 180, default: 180, source: { kind: 'default' } } },
+    users: { linkDays: { value: 7, default: 7, source: { kind: 'default' } } },
     about: { version: '1.4.0', node: '26.13.1' },
   };
 }

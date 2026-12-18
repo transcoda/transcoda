@@ -74,6 +74,19 @@ test('main pages', async ({ page }) => {
   );
   await shot(page, 'workflow-editor');
 
+  // A selected node's settings: the inspector column, or on a phone the bottom sheet (#517).
+  await page
+    .locator('[aria-roledescription="node"]')
+    .filter({ has: page.getByText('Already HEVC?', { exact: true }) })
+    // On a phone the node can sit outside the viewport: a click event selects it.
+    .dispatchEvent('click');
+  await expect(
+    page
+      .getByRole('complementary', { name: 'Inspector' })
+      .getByRole('heading', { name: 'Video is', level: 2 }),
+  ).toBeVisible();
+  await shot(page, 'workflow-editor-node');
+
   await page.goto('/jobs');
   // A table on a desktop, a list of links on a phone.
   const harbor = page.getByRole('link', { name: /Harbor Lights/ }).first();

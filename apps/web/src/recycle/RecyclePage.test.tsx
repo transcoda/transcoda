@@ -11,7 +11,9 @@ vi.mock('../api/client.ts', async () => {
 
 import { ORPCError } from '@orpc/client';
 import type { RecycledEntry, RecycleListOutput } from '@transcoda/contract';
+import { AuthContext } from '../auth/AuthProvider.tsx';
 import { fmtDate } from '../lib/time.ts';
+import { authValue } from '../testing/auth.ts';
 import { renderAt } from '../testing/render.tsx';
 import { RecyclePage } from './RecyclePage.tsx';
 
@@ -115,6 +117,20 @@ describe('RecyclePage', () => {
     expect(within(srt).getByText('Show/a.de.srt')).toBeTruthy();
     expect(within(srt).getByText('Subtitle file, comes back with its video')).toBeTruthy();
     expect(within(out).getByText("Transcoda's version (restored original)")).toBeTruthy();
+  });
+
+  it('shows a role without recycle:manage the folder but no actions', async () => {
+    renderAt(
+      '/recycle',
+      <AuthContext.Provider value={authValue({ role: 'editor' })}>
+        <RecyclePage />
+      </AuthContext.Provider>,
+    );
+    const table = await screen.findByRole('table', { name: 'Recycle folder of Shows' });
+    expect(within(table).getAllByRole('row').slice(1)).toHaveLength(3);
+    expect(screen.queryByRole('button', { name: 'Empty folder' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Restore original' })).toBeNull();
   });
 
   it('the switcher loads another library', async () => {
