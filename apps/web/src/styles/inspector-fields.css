@@ -70,12 +70,6 @@
 }
 
 .tc-field-clear:focus-visible,
-.tc-switch:focus-visible,
-.tc-segmented button:focus-visible,
-.tc-chip-remove:focus-visible,
-.tc-chip-add:focus-visible,
-.tc-toggle-chip:focus-visible,
-.lang-picker-option:focus-visible,
 .tc-input:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
@@ -116,13 +110,6 @@
   left: auto;
   right: 3px;
   background: var(--bg);
-}
-
-.tc-switch:disabled,
-.tc-segmented button:disabled,
-.tc-toggle-chip:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
 }
 
 .tc-number {
@@ -576,4 +563,22 @@
 .alert-warning {
   background: var(--st-dry-bg);
   color: var(--st-dry);
+}
+
+/* The controls' states last: Biome's noDescendingSpecificity wants each after its base rule above. */
+.tc-switch:disabled,
+.tc-segmented button:disabled,
+.tc-toggle-chip:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.tc-switch:focus-visible,
+.tc-segmented button:focus-visible,
+.tc-chip-remove:focus-visible,
+.tc-chip-add:focus-visible,
+.tc-toggle-chip:focus-visible,
+.lang-picker-option:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }

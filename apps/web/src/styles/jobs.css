@@ -127,13 +127,6 @@
   color: var(--on-accent);
 }
 
-.filter-chip:focus-visible,
-.job-name:focus-visible,
-.phone-finished:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
 /* A job's poster thumbnail, or a film placeholder. */
 .poster {
   display: block;
@@ -233,9 +226,6 @@
   padding: var(--sp-2) var(--sp-3);
   vertical-align: middle;
 }
-.job-table .row-link + .row-link td {
-  border-top: 1px solid var(--line);
-}
 .job-table th:first-child,
 .job-table td:first-child {
   padding-left: var(--sp-4);
@@ -243,6 +233,9 @@
 .job-table th:last-child,
 .job-table td:last-child {
   padding-right: var(--sp-4);
+}
+.job-table .row-link + .row-link td {
+  border-top: 1px solid var(--line);
 }
 .job-table .job-when {
   text-align: right;
@@ -297,6 +290,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   border-radius: var(--r-sm);
+}
+.filter-chip:focus-visible,
+.job-name:focus-visible,
+.phone-finished:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 @media (hover: hover) {
   .job-name:hover {

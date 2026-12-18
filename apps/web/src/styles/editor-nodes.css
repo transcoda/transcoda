@@ -259,13 +259,6 @@
   left: auto;
 }
 
-.tc-onnode-input:focus-visible,
-.listbox-select-node .listbox-select-button:focus-visible,
-.tc-onnode-summary:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
 .tc-onnode-input[aria-invalid="true"] {
   border-color: var(--st-needs-setting);
 }
@@ -282,6 +275,13 @@
   font-size: var(--fs-mono);
   text-align: left;
   cursor: pointer;
+}
+
+.tc-onnode-input:focus-visible,
+.listbox-select-node .listbox-select-button:focus-visible,
+.tc-onnode-summary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .tc-onnode-summary::before {
