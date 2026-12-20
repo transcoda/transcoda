@@ -211,27 +211,26 @@ const dockerArg = (dockerfile: string, name: string): string => {
 };
 
 /**
- * The release of the ffmpeg that only scores VMAF, from its two pins (`<tag>@sha256:<hex>`, one
- * per architecture). Both must name the same release: Renovate moves them together.
+ * The release two per-architecture pins (`<release>@sha256:<hex>`) name. Both must name the same
+ * release: Renovate moves them together.
  */
-function vmafFfmpegRelease(dockerfile: string): string {
-  const tags = ['FFMPEG_VMAF_AMD64', 'FFMPEG_VMAF_ARM64'].map((name) => {
+function pinnedRelease(dockerfile: string, names: [string, string], what: string, tag: RegExp) {
+  const tags = names.map((name) => {
     const pin = dockerArg(dockerfile, name);
-    const match = pin.match(/^(autobuild-[\d-]+)@sha256:[0-9a-f]{64}$/);
+    const match = pin.match(new RegExp(`^(${tag.source})@sha256:[0-9a-f]{64}$`));
     if (!match?.[1]) throw new Error(`docker/Dockerfile: ${name} ${pin} is not <tag>@sha256:<hex>`);
     return match[1];
   });
   if (tags[0] !== tags[1]) {
-    throw new Error(
-      `docker/Dockerfile: the VMAF ffmpeg pins name two releases (${tags.join(', ')})`,
-    );
+    throw new Error(`docker/Dockerfile: the ${what} pins name two releases (${tags.join(', ')})`);
   }
   return tags[0] as string;
 }
 
 /**
  * The image's entries, versions read from docker/Dockerfile ARGs (NODE_IMAGE,
- * JELLYFIN_FFMPEG_VERSION, FFMPEG_VMAF_BRANCH and the FFMPEG_VMAF_* pins).
+ * JELLYFIN_FFMPEG_VERSION, FFMPEG_VMAF_BRANCH, the FFMPEG_VMAF_* and DOVI_TOOL_* pins and
+ * MKVTOOLNIX_VERSION).
  */
 export function imageEntries(dockerfile: string, texts: HandTexts): Entry[] {
   const nodeImage = dockerArg(dockerfile, 'NODE_IMAGE');
@@ -245,7 +244,19 @@ export function imageEntries(dockerfile: string, texts: HandTexts): Entry[] {
   const ffmpegTag = `v${ffmpeg.replace(`-${debian}`, '')}`;
   const nodeTag = nodeVersion.split('.').length === 2 ? `v${nodeVersion}.0` : `v${nodeVersion}`;
   const vmafBranch = dockerArg(dockerfile, 'FFMPEG_VMAF_BRANCH');
-  const vmafRelease = vmafFfmpegRelease(dockerfile);
+  const vmafRelease = pinnedRelease(
+    dockerfile,
+    ['FFMPEG_VMAF_AMD64', 'FFMPEG_VMAF_ARM64'],
+    'VMAF ffmpeg',
+    /autobuild-[\d-]+/,
+  );
+  const doviTool = pinnedRelease(
+    dockerfile,
+    ['DOVI_TOOL_AMD64', 'DOVI_TOOL_ARM64'],
+    'dovi_tool',
+    /\d+\.\d+\.\d+/,
+  );
+  const mkvtoolnix = dockerArg(dockerfile, 'MKVTOOLNIX_VERSION');
   const vmafBuilds = `https://github.com/BtbN/FFmpeg-Builds/releases/tag/${vmafRelease}`;
   return [
     {
@@ -291,6 +302,41 @@ export function imageEntries(dockerfile: string, texts: HandTexts): Entry[] {
       ),
     },
     {
+      name: 'dovi_tool',
+      version: doviTool,
+      licence: 'MIT',
+      homepage: 'https://github.com/quietvoid/dovi_tool',
+      origin: 'image',
+      usedBy: ['image'],
+      text: normalise(
+        [
+          'dovi_tool is a separate program in the image (/usr/local/bin/dovi_tool), the static',
+          `musl build of release ${doviTool} from https://github.com/quietvoid/dovi_tool, run by`,
+          'Transcoda as a process to convert Dolby Vision.',
+          '',
+          texts('dovi_tool-MIT.txt'),
+        ].join('\n'),
+      ),
+    },
+    {
+      name: 'MKVToolNix',
+      version: mkvtoolnix,
+      licence: 'GPL-2.0-or-later',
+      homepage: 'https://mkvtoolnix.download',
+      origin: 'image',
+      usedBy: ['image'],
+      text: normalise(
+        [
+          'MKVToolNix (mkvmerge) is a separate program in the image, the Debian mkvtoolnix package,',
+          'run by Transcoda as a process to convert Dolby Vision. It is licensed under the GNU',
+          'General Public License, version 2 or later; the license text and copyright notices are',
+          'in the image at /usr/share/doc/mkvtoolnix/copyright and',
+          '/usr/share/common-licenses/GPL-2. Its source code: the Debian source package',
+          `mkvtoolnix ${mkvtoolnix} (https://sources.debian.org/src/mkvtoolnix/).`,
+        ].join('\n'),
+      ),
+    },
+    {
       name: 'Node.js',
       version: nodeVersion,
       licence: 'MIT',
@@ -317,8 +363,8 @@ export function imageEntries(dockerfile: string, texts: HandTexts): Entry[] {
       text: normalise(
         [
           `The image is based on Debian ${debian} (${nodeImage}) and adds Debian packages`,
-          '(ca-certificates, tini, procps and the libraries jellyfin-ffmpeg needs). Each package',
-          'carries its own license; its copyright file is in the image at',
+          '(ca-certificates, tini, procps and the libraries jellyfin-ffmpeg and mkvtoolnix need).',
+          'Each package carries its own license; its copyright file is in the image at',
           '/usr/share/doc/<package>/copyright.',
         ].join('\n'),
       ),

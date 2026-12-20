@@ -71,9 +71,27 @@ RUN set -eux; \
     sh /tmp/install-ffmpeg-vmaf.sh /out "$TARGETARCH" "$FFMPEG_VMAF_AMD64" "$FFMPEG_VMAF_ARM64" \
       "$FFMPEG_VMAF_BRANCH"
 
-# 4. Runtime image.
+# 4. dovi_tool, which Convert Dolby Vision runs to rewrite Dolby Vision metadata:
+#    docker/dovi-tool/install.sh, downloaded on the build host for the target architecture. Each
+#    pin is a quietvoid/dovi_tool release tag and the SHA-256 of that architecture's archive (the
+#    static musl build). Renovate updates tag and checksum together (renovate.json, "dovi_tool").
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS dovi-tool
+ARG TARGETARCH
+ARG DOVI_TOOL_AMD64=2.3.4@sha256:1844258e13c26607b32224bf1fa82b595d3b35949f5467405fda560daad32b3f
+ARG DOVI_TOOL_ARM64=2.3.4@sha256:b4f22a7db56954efe4ed8d02276d0f991799e84602f3584711be6c9df950cb15
+COPY docker/dovi-tool/install.sh /tmp/install-dovi-tool.sh
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl; \
+    sh /tmp/install-dovi-tool.sh /out "$TARGETARCH" "$DOVI_TOOL_AMD64" "$DOVI_TOOL_ARM64"
+
+# 5. Runtime image.
 FROM ${NODE_IMAGE} AS runtime
 ARG JELLYFIN_FFMPEG_VERSION=8.1.3-2-bookworm
+# mkvmerge (MKVToolNix, GPL-2.0), which Convert Dolby Vision runs to put a converted stream back
+# into Matroska: ffmpeg cannot time a raw HEVC stream with B-frames. Debian's package, from the
+# bookworm security suite; Renovate updates it (renovate.json, "mkvtoolnix").
+ARG MKVTOOLNIX_VERSION=74.0.0-1+deb12u1
 LABEL org.opencontainers.image.title="Transcoda" \
       org.opencontainers.image.description="Node-based ffmpeg workflow runner" \
       org.opencontainers.image.source="https://github.com/transcoda/transcoda" \
@@ -92,7 +110,8 @@ RUN set -eux; \
     echo "deb [signed-by=/usr/share/keyrings/jellyfin.gpg] https://repo.jellyfin.org/debian bookworm main" \
       > /etc/apt/sources.list.d/jellyfin.list; \
     apt-get update; \
-    apt-get install -y --no-install-recommends "jellyfin-ffmpeg8=${JELLYFIN_FFMPEG_VERSION}"; \
+    apt-get install -y --no-install-recommends "jellyfin-ffmpeg8=${JELLYFIN_FFMPEG_VERSION}" \
+      "mkvtoolnix=${MKVTOOLNIX_VERSION}"; \
     apt-get purge -y --auto-remove curl gnupg; \
     rm -rf /var/lib/apt/lists/*; \
     command -v setpriv; \
@@ -118,6 +137,10 @@ COPY --from=ffmpeg-vmaf /out /usr/lib/transcoda/ffmpeg-vmaf
 # The scoring ffmpeg must run here and have libvmaf; the server reports VMAF unavailable otherwise,
 # but an image that ships without it is a broken build.
 RUN /usr/lib/transcoda/ffmpeg-vmaf/ffmpeg -hide_banner -filters | grep -q ' libvmaf '
+COPY --from=dovi-tool /out/dovi_tool /usr/local/bin/dovi_tool
+# Convert Dolby Vision needs both; the server reports it unavailable otherwise, but an image that
+# ships without them is a broken build.
+RUN dovi_tool --version && mkvmerge --version
 
 # Optional build id (for example `--build-arg TRANSCODA_BUILD_ID=$(git rev-parse --short HEAD)`);
 # a new one makes the server back up its database at start. Empty: it hashes /app/server/main.js.

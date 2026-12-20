@@ -45,6 +45,9 @@ const fakeDockerfile = [
   'ARG FFMPEG_VMAF_BRANCH=8.1',
   `ARG FFMPEG_VMAF_AMD64=autobuild-2026-10-31-12-59@sha256:${'a'.repeat(64)}`,
   `ARG FFMPEG_VMAF_ARM64=autobuild-2026-10-31-12-59@sha256:${'b'.repeat(64)}`,
+  `ARG DOVI_TOOL_AMD64=2.3.4@sha256:${'d'.repeat(64)}`,
+  `ARG DOVI_TOOL_ARM64=2.3.4@sha256:${'e'.repeat(64)}`,
+  'ARG MKVTOOLNIX_VERSION=74.0.0-1+deb12u1',
 ].join('\n');
 
 const fixtureEntries = (): Entry[] => [
@@ -181,6 +184,8 @@ it('imageEntries reads both ARGs from the real Dockerfile', () => {
   expect(entries.map((e) => [e.name, e.origin])).toEqual([
     ['jellyfin-ffmpeg', 'image'],
     ['FFmpeg for VMAF scoring', 'image'],
+    ['dovi_tool', 'image'],
+    ['MKVToolNix', 'image'],
     ['Node.js', 'image'],
     [
       `Debian ${realDockerfile.match(/^ARG NODE_IMAGE=node:[\d.]+-([a-z]+)/m)?.[1]} base packages`,
@@ -210,6 +215,23 @@ it('imageEntries refuses VMAF ffmpeg pins that are malformed or name two release
     /is not <tag>@sha256:<hex>/,
   );
   expect(() => imageEntries(withArm(pin('autobuild-2026-10-31-12-59')), handTexts)).not.toThrow();
+});
+
+it('imageEntries reads dovi_tool from its two pins and MKVToolNix from its version', () => {
+  const entries = imageEntries(fakeDockerfile, handTexts);
+  const dovi = entries.find((e) => e.name === 'dovi_tool');
+  expect(dovi?.version).toBe('2.3.4');
+  expect(dovi?.licence).toBe('MIT');
+  expect(dovi?.text ?? '').toMatch(/hand text dovi_tool-MIT\.txt/);
+  const mkv = entries.find((e) => e.name === 'MKVToolNix');
+  expect(mkv?.version).toBe('74.0.0-1+deb12u1');
+  expect(mkv?.text ?? '').toContain('mkvtoolnix 74.0.0-1+deb12u1');
+  const withArm = (value: string) =>
+    fakeDockerfile.replace(/^ARG DOVI_TOOL_ARM64=.*$/m, `ARG DOVI_TOOL_ARM64=${value}`);
+  expect(() => imageEntries(withArm(`2.3.3@sha256:${'f'.repeat(64)}`), handTexts)).toThrow(
+    /dovi_tool pins name two releases/,
+  );
+  expect(() => imageEntries(withArm('2.3.4'), handTexts)).toThrow(/is not <tag>@sha256:<hex>/);
 });
 
 it('problems names a package without text and a licence outside the list; image entries are exempt', () => {

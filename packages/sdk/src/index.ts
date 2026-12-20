@@ -40,6 +40,7 @@ export {
   type DataValue,
   type DecideContext,
   type DecideResult,
+  type DolbyVisionConversion,
   type ExtraInput,
   type FileStats,
   type FinishAction,

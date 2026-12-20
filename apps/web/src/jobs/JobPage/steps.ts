@@ -26,6 +26,8 @@ import {
 import type { Decision } from '../../editor/trace/trace-overlay.ts';
 import { fmtKbps } from '../../lib/rate.ts';
 import { languageNameOf } from '../plan-text.ts';
+import { codecName } from './codec-words.ts';
+import { dolbyVisionStep } from './dolby-vision-step.ts';
 import { approvalSentence, coreFinishSentence, runsIfSentence } from './finish-step-words.ts';
 import { gateSentence } from './quality-gate-step.ts';
 import { withoutTitle, withoutVerdict } from './reason-text.ts';
@@ -185,27 +187,6 @@ function someOf(names: string[], noun: string): string {
   if (names.length <= SHOWN_NAMES) return names.join(', ');
   const rest = names.length - SHOWN_NAMES;
   return `${names.slice(0, SHOWN_NAMES).join(', ')} and ${rest} more ${noun}`;
-}
-
-const CODEC_NAMES: Record<string, string> = {
-  hevc: 'HEVC',
-  h264: 'H.264',
-  av1: 'AV1',
-  vp9: 'VP9',
-  mpeg2video: 'MPEG-2',
-  aac: 'AAC',
-  ac3: 'AC-3',
-  eac3: 'E-AC-3',
-  opus: 'Opus',
-  flac: 'FLAC',
-  dts: 'DTS',
-  truehd: 'TrueHD',
-  mp3: 'MP3',
-};
-
-/** A codec as people name it ("HEVC", "AC-3"); an unknown one in capitals. */
-export function codecName(codec: string): string {
-  return CODEC_NAMES[codec] ?? codec.toUpperCase();
 }
 
 const LAYOUTS: Record<number, string> = { 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' };
@@ -609,6 +590,7 @@ const ACTIONS: Record<string, Wording> = {
   'core:remux': remux,
   'core:embed-sidecar-subtitles': embedSubtitles,
   'core:extract-subtitles': extractSubtitles,
+  'core:dolby-vision': dolbyVisionStep,
 };
 
 const TRIGGERS: Record<string, (ctx: StepContext) => string> = {

@@ -493,6 +493,12 @@ export const encodeVideo = defineNode({
           videoFilters: picture.filters,
         });
         reason = `video ${from} → ${codec} (${rate.how})${rate.note}`;
+        // Only a copied stream keeps Dolby Vision, so an encode ends an earlier conversion.
+        if (s.dolbyVision !== undefined) {
+          delete s.dolbyVision;
+          reason +=
+            '; the Dolby Vision conversion is dropped: an encode does not keep Dolby Vision';
+        }
         if (settings.skipIf === 'plays-on-all-targets' && targets.length === 0) {
           reason += '; plays-on-all-targets has no targets to check';
         }

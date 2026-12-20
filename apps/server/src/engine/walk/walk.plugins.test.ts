@@ -540,6 +540,23 @@ describe('walk', () => {
           }
         });
       });
+
+      it('a plugin build hook cannot ask for a Dolby Vision conversion', async () => {
+        const { deps } = pluginBuild((m) => ({
+          ...m,
+          streams: m.streams.map((st) =>
+            st.type === 'video'
+              ? { ...st, dolbyVision: { from: 7, to: '8.1', enhancementLayer: 'mel' } }
+              : st,
+          ),
+        }));
+        expect(await walk(deps, input(buildGraph))).toMatchObject({
+          kind: 'failed',
+          nodeId: 'pa',
+          reason: 'plugin build hooks cannot change a Dolby Vision conversion',
+          retryable: false,
+        });
+      });
     });
 
     describe('an unavailable plugin entry', () => {

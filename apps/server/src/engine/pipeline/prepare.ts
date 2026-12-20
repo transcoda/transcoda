@@ -24,6 +24,7 @@ import { checkPath, skipReasonFor } from '../files/paths.ts';
 // Two functions are named replaceOriginal: the finish node (nodes/core/finish.ts) and this one.
 import { fingerprintFromStats } from '../files/replace.ts';
 import { detectCrop } from '../media/crop-detect.ts';
+import { detectDolbyVisionLayer } from '../media/dolby-vision-layer.ts';
 import { probeFile, probeLog, probeReason } from '../media/probe.ts';
 import {
   autoStreams,
@@ -553,6 +554,19 @@ function coreTools(
         signal: ctl.signal,
       });
     },
+    detectDolbyVisionLayer: (streamIndex) =>
+      detectDolbyVisionLayer({
+        path: realPath,
+        ffmpegPath: core.deps.config.ffmpegPath,
+        doviToolPath: core.deps.config.doviToolPath,
+        streamIndex,
+        durationSeconds: probe.durationSeconds,
+        // Before execute the job has no temp dir; the samples get a folder of their own here,
+        // which the start-up sweep empties like any leftover.
+        scratchDir: core.deps.config.transcodeDir,
+        exec: core.deps.exec ?? cropExec,
+        signal: ctl.signal,
+      }),
     checkSource: async ({ decodeVideo }) => {
       const key = `${realPath}\0${fp.sizeBytes}\0${fp.mtimeMs}\0${decodeVideo ? 1 : 0}`;
       const hit = core.checkResults.get(key);

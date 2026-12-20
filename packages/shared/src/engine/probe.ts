@@ -33,6 +33,22 @@ export const ProbeStreamSchema = z.object({
   pixelFormat: z.string().nullable(),
   bitDepth: z.number().int().nullable(),
   hdr: z.enum(['none', 'hdr10', 'hlg', 'dolby-vision']).nullable(),
+  /**
+   * A Dolby Vision video stream's configuration record (ffprobe's `DOVI configuration record`
+   * side data): the profile (5, 7, 8, …), level, base-layer compatibility id (1: HDR10, 2: SDR,
+   * 4: HLG, 6: profile 7's Blu-ray HDR10, 0: none), and which layers the stream carries. Absent
+   * when the stream has no such record.
+   */
+  dolbyVision: z
+    .object({
+      profile: z.number().int(),
+      level: z.number().int().nullable(),
+      compatibilityId: z.number().int().nullable(),
+      rpu: z.boolean(),
+      enhancementLayer: z.boolean(),
+      baseLayer: z.boolean(),
+    })
+    .optional(),
   channels: z.number().int().nullable(),
   sampleRate: z.number().int().nullable(),
   bitrateKbps: z.number().nullable(),

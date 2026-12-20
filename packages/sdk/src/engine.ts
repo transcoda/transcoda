@@ -222,6 +222,25 @@ export interface StreamPlan {
    * may read, change or clear it.
    */
   targetVmaf?: number | undefined;
+  /**
+   * A copied Dolby Vision video stream written as another profile (since 1.13.0): core's Convert
+   * Dolby Vision. The engine converts the stream's metadata with dovi_tool before the encode and
+   * writes the converted stream in place of the source's. Set by core only: a plugin build hook
+   * may read it, or drop the stream, but the walk fails a hook that adds or changes it.
+   */
+  dolbyVision?: DolbyVisionConversion | undefined;
+}
+
+/**
+ * A Dolby Vision profile conversion of a copied HEVC stream (since 1.13.0): from profile 7 (an
+ * HDR10 base layer with an enhancement layer) to profile 8.1 (the base layer with the metadata
+ * only). The enhancement layer is dropped: a minimal one (`mel`) carries nothing a player shows,
+ * a full one (`fel`) carries picture detail that is lost.
+ */
+export interface DolbyVisionConversion {
+  from: 7;
+  to: '8.1';
+  enhancementLayer: 'mel' | 'fel';
 }
 
 /**

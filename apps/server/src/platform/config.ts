@@ -48,6 +48,10 @@ export interface Config {
    * used to encode). Defaults to `ffmpegPath`, which works when that ffmpeg has libvmaf.
    */
   vmafFfmpegPath: string;
+  /** TRANSCODA_DOVI_TOOL_PATH: dovi_tool, which Convert Dolby Vision runs (default from `PATH`). */
+  doviToolPath: string;
+  /** TRANSCODA_MKVMERGE_PATH: mkvmerge, which Convert Dolby Vision runs (default from `PATH`). */
+  mkvmergePath: string;
   /** Absolute roots an output node may write under (none by default). */
   outputRoots: string[];
   /** linuxserver.io-style owner for files the engine writes; null when unset. */
@@ -534,6 +538,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ffmpegPath,
     ffprobePath: env.TRANSCODA_FFPROBE_PATH || defaultFfprobe(ffmpegPath),
     vmafFfmpegPath: env.TRANSCODA_VMAF_FFMPEG_PATH || ffmpegPath,
+    doviToolPath: env.TRANSCODA_DOVI_TOOL_PATH || 'dovi_tool',
+    mkvmergePath: env.TRANSCODA_MKVMERGE_PATH || 'mkvmerge',
     outputRoots: parseOutputRoots(env.TRANSCODA_OUTPUT_ROOTS),
     puid: parseId('PUID', env.PUID),
     pgid: parseId('PGID', env.PGID),

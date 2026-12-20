@@ -2,8 +2,10 @@
 // Declared here, where the nodes use them; the engine implements them (engine/pipeline-prepare.ts).
 import type { JsonValue, ScriptEntry, ScriptFacts, ScriptRunResult } from '@transcoda/shared';
 import type { CropDetectResult } from '../engine/media/crop-detect.ts';
+import type { DolbyVisionLayerResult } from '../engine/media/dolby-vision-layer.ts';
 
 export type { CropDetectResult } from '../engine/media/crop-detect.ts';
+export type { DolbyVisionLayerResult } from '../engine/media/dolby-vision-layer.ts';
 
 /**
  * What Check source's pass found. `damaged`: a source decoder reported an error the source
@@ -60,6 +62,13 @@ export interface CoreTools {
    * probe index (engine/media/crop-detect.ts). A dry run runs it too, so its plan names the crop.
    */
   detectCrop(streamIndex: number): Promise<CropDetectResult>;
+  /**
+   * Convert Dolby Vision: whether the profile 7 stream with this probe index has a minimal or a
+   * full enhancement layer, from dovi_tool's reading of a few samples
+   * (engine/media/dolby-vision-layer.ts). A dry run reads them too, so its plan says which. Absent
+   * where the file is not read (an estimate): the node then converts nothing.
+   */
+  detectDolbyVisionLayer?(streamIndex: number): Promise<DolbyVisionLayerResult>;
   /**
    * The Script node's run in the sandbox (docs/dev/scripts.md); absent where scripts cannot run
    * (an estimate without a script host): the node then takes its error output.

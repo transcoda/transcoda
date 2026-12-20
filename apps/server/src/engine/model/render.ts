@@ -2,6 +2,7 @@
 import { isAbsolute } from 'node:path';
 import type { BuildModel, StreamPlan } from '@transcoda/sdk';
 import type { ProbeStream } from '@transcoda/shared';
+import { dolbyVisionFile, dolbyVisionProblem, dolbyVisionStreams } from './dolby-vision.ts';
 import { encoderFlags, opt, profileName, RenderError, yuv420Depth } from './encoders.ts';
 import {
   cpuFilterChain,
@@ -582,6 +583,10 @@ export function renderArgs(r: RenderInput): string[] {
     const problem = filterProblem(s.videoFilters);
     if (problem !== null) throw new RenderError(`video #${s.sourceIndex}: ${problem}`);
   }
+  for (const s of all) {
+    const problem = dolbyVisionProblem(s);
+    if (problem !== null) throw new RenderError(problem);
+  }
   const extras = model.extraInputs ?? [];
   extras.forEach((e, n) => {
     if (e.kind !== 'subtitle') {
@@ -606,6 +611,13 @@ export function renderArgs(r: RenderInput): string[] {
   const streams = all.filter((s) => !isMkvCover(model, s));
   const covers = all.filter((s) => isMkvCover(model, s));
   const frames = gpuFrames(model, streams, r);
+  // A converted Dolby Vision stream is read from the file the pass before the encode leaves next
+  // to the output, as stream 0 of an input after the extra inputs.
+  const converted = dolbyVisionStreams(model);
+  const inputOf = (s: StreamPlan): string => {
+    if (s.dolbyVision !== undefined) return `${extras.length + 1 + converted.indexOf(s)}:0`;
+    return isExtraStream(s) ? `${s.input}:0` : `0:${s.sourceIndex}`;
+  };
   const args = [
     '-nostdin',
     '-hide_banner',
@@ -629,17 +641,21 @@ export function renderArgs(r: RenderInput): string[] {
       '-i',
       r.extraInputFiles?.get(n + 1) as string,
     ]),
+    ...converted.flatMap((s) => ['-i', dolbyVisionFile(r.output, s.sourceIndex)]),
     '-map_metadata',
     '0',
     '-map_chapters',
     '0',
     // An extra stream is stream 0 of its own input.
-    ...streams.flatMap((s) => ['-map', isExtraStream(s) ? `${s.input}:0` : `0:${s.sourceIndex}`]),
+    ...streams.flatMap((s) => ['-map', inputOf(s)]),
     ...streams.flatMap((s, i) => [
       ...codecArgs(s, i, r.device, frames?.get(s), r.loudness),
       ...metadataArgs(s, i),
     ]),
     ...coverArgs(covers, streams.length, r.coverFiles),
+    // ffmpeg's mp4 muxer writes the Dolby Vision configuration box (dvcC) only when asked to: the
+    // box is not in the ISO standard. Without it a player sees plain HDR10.
+    ...(converted.length > 0 && model.container === 'mp4' ? ['-strict', 'unofficial'] : []),
     '-f',
     model.container === 'mp4' ? 'mp4' : 'matroska',
     r.output,

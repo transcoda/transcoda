@@ -459,11 +459,15 @@ function speedParts(job: Job): string[] {
 const MEASURING_LOUDNESS = 'Measuring loudness';
 /** An encoding job's pass before the encode: Encode video's VMAF mode trying samples. */
 const FINDING_QUALITY = 'Finding the quality setting';
+/** An encoding job's pass before the encode: Convert Dolby Vision rewriting the video. */
+const CONVERTING_DOLBY_VISION = 'Converting Dolby Vision';
 
 /** The words for an encoding job's pass before the encode; null while it encodes. */
 function measureWord(job: Job): string | null {
   const m = job.progress?.measure;
-  return m === 'loudness' ? MEASURING_LOUDNESS : m === 'quality' ? FINDING_QUALITY : null;
+  if (m === 'loudness') return MEASURING_LOUDNESS;
+  if (m === 'quality') return FINDING_QUALITY;
+  return m === 'dolby-vision' ? CONVERTING_DOLBY_VISION : null;
 }
 /** A Quality gate scoring the result against the source. */
 const MEASURING_QUALITY = 'Measuring picture quality (VMAF)';
@@ -531,7 +535,9 @@ export function activityLine(job: Job): string | undefined {
   }
   const measuring = job.state === 'encoding' ? measureWord(job) : null;
   if (measuring !== null) {
-    return `${word} · ${measuring.toLowerCase()}${pct === null ? '' : ` ${pct}%`}`;
+    // Only the first letter: "Dolby Vision" keeps its capitals.
+    const lower = measuring.charAt(0).toLowerCase() + measuring.slice(1);
+    return `${word} · ${lower}${pct === null ? '' : ` ${pct}%`}`;
   }
   return pct === null ? word : `${word} · ${pct}%`;
 }

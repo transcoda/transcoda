@@ -26,9 +26,10 @@ export interface JobProgress {
   };
   /**
    * Encoding only: a pass before the encode that reads the source (`loudness`: its measure;
-   * `quality`: Encode video's search for the quality that reaches a VMAF score).
+   * `quality`: Encode video's search for the quality that reaches a VMAF score; `dolby-vision`:
+   * Convert Dolby Vision's conversion of the video).
    */
-  measure?: 'loudness' | 'quality';
+  measure?: 'loudness' | 'quality' | 'dolby-vision';
 }
 
 /** An *intent*: the action the replace is about to perform (written before it); the sweep decides from the disk, not from the step. */

@@ -30,6 +30,7 @@ import { preparedFromParked, readParkedJob } from './approval-resume.ts';
 import { BranchRun } from './branch-outputs.ts';
 import { takeElse, takeQualityElse } from './branches.ts';
 import { PipelineCore } from './core.ts';
+import { convertDolbyVision } from './dolby-vision.ts';
 import { coverFailure, coverTimeoutMs, encode } from './encode.ts';
 import { measureLoudness } from './loudness.ts';
 import { moveCopy, recycleSidecarsAfterReplace, replace } from './output.ts';
@@ -353,6 +354,9 @@ export class Pipeline implements JobExecutor {
     const unextracted = await extractSidecars(this.core, ctl, p);
     if (unextracted !== null) return unextracted;
 
+    // A Dolby Vision conversion writes the converted video the encode reads in its place.
+    const unconverted = await convertDolbyVision(this.core, job, ctl, p);
+    if (unconverted !== null) return unconverted;
     // Two-pass loudness normalization measures its tracks first, and renders the argv again.
     const unmeasured = await measureLoudness(this.core, job, ctl, p);
     if (unmeasured !== null) return unmeasured;

@@ -1230,6 +1230,52 @@
       }
     },
     {
+      "type": "core:dolby-vision",
+      "version": 1,
+      "kind": "action",
+      "title": "Convert Dolby Vision",
+      "description": "Converts Dolby Vision profile 7 (UHD Blu-ray) to profile 8.1, which far more TVs and players can show. The HDR10 picture stays as it is and players without Dolby Vision show it as HDR10.",
+      "icon": "sun",
+      "inputs": [
+        {
+          "id": "file",
+          "label": "File",
+          "type": "file"
+        }
+      ],
+      "outputs": [
+        {
+          "id": "file",
+          "label": "File",
+          "type": "file"
+        }
+      ],
+      "settingsSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "fullEnhancementLayer": {
+            "default": "skip",
+            "description": "Full enhancement layer (FEL)",
+            "help": "Some profile 7 files carry a full enhancement layer with extra picture detail, which profile 8.1 cannot hold. Skip leaves such files as they are; Drop converts them anyway and the extra detail is lost for good.",
+            "type": "string",
+            "enum": [
+              "skip",
+              "drop"
+            ]
+          }
+        }
+      },
+      "onNodeSettings": [],
+      "finishPhase": null,
+      "source": {
+        "kind": "core"
+      },
+      "availability": {
+        "available": true
+      }
+    },
+    {
       "type": "core:remux",
       "version": 1,
       "kind": "action",

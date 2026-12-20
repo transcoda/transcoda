@@ -108,6 +108,14 @@
       "prBodyNotes": [
         "**Release note:** this updates the ffmpeg that Transcoda runs only to score VMAF (never to encode). It rarely needs a note; see `.changes/README.md`. The real-ffmpeg check runs the scorer's tests against it."
       ]
+    },
+    {
+      "description": "dovi_tool for Convert Dolby Vision (docker/dovi-tool/install.sh): one pin per architecture, each a quietvoid/dovi_tool release with that architecture's archive checksum, read from the release's asset digests by the custom datasources below. Both architectures move together in one pull request.",
+      "matchPackageNames": ["dovi_tool-x86_64", "dovi_tool-aarch64"],
+      "groupName": "dovi_tool",
+      "prBodyNotes": [
+        "**Release note:** this updates the dovi_tool that Convert Dolby Vision runs. It rarely needs a note; see `.changes/README.md`. The real-ffmpeg check converts a profile 7 clip with it."
+      ]
     }
   ],
   "customManagers": [
@@ -142,6 +150,38 @@
       "depNameTemplate": "ffmpeg-vmaf-linuxarm64",
       "datasourceTemplate": "custom.btbn-ffmpeg-linuxarm64",
       "autoReplaceStringTemplate": "ARG FFMPEG_VMAF_ARM64={{{newValue}}}@sha256:{{{newDigest}}}"
+    },
+    {
+      "description": "MKVToolNix for Convert Dolby Vision, from Debian bookworm's security suite in docker/Dockerfile.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^docker/Dockerfile$/"],
+      "matchStrings": ["ARG MKVTOOLNIX_VERSION=(?<currentValue>\\S+)"],
+      "depNameTemplate": "mkvtoolnix",
+      "datasourceTemplate": "deb",
+      "registryUrlTemplate": "https://deb.debian.org/debian-security?suite=bookworm-security&components=main&binaryArch=amd64",
+      "versioningTemplate": "deb"
+    },
+    {
+      "description": "dovi_tool's x86_64 pin in docker/Dockerfile: release version and archive SHA-256.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^docker/Dockerfile$/"],
+      "matchStrings": [
+        "ARG DOVI_TOOL_AMD64=(?<currentValue>[0-9.]+)@sha256:(?<currentDigest>[0-9a-f]{64})"
+      ],
+      "depNameTemplate": "dovi_tool-x86_64",
+      "datasourceTemplate": "custom.dovi-tool-x86_64",
+      "autoReplaceStringTemplate": "ARG DOVI_TOOL_AMD64={{{newValue}}}@sha256:{{{newDigest}}}"
+    },
+    {
+      "description": "dovi_tool's aarch64 pin in docker/Dockerfile: release version and archive SHA-256.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^docker/Dockerfile$/"],
+      "matchStrings": [
+        "ARG DOVI_TOOL_ARM64=(?<currentValue>[0-9.]+)@sha256:(?<currentDigest>[0-9a-f]{64})"
+      ],
+      "depNameTemplate": "dovi_tool-aarch64",
+      "datasourceTemplate": "custom.dovi-tool-aarch64",
+      "autoReplaceStringTemplate": "ARG DOVI_TOOL_ARM64={{{newValue}}}@sha256:{{{newDigest}}}"
     }
   ],
   "customDatasources": {
@@ -159,6 +199,22 @@
       "format": "json",
       "transformTemplates": [
         "{\"releases\": $[$contains(tag_name, /^autobuild-[0-9]{4}-((01|03|05|07|08|10|12)-31|(04|06|09|11)-30|02-2[89])-/)].{\"version\": tag_name, \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[$contains(name, /^ffmpeg-n8\\.1(\\.[0-9]+)*-[0-9]+-g[0-9a-f]+-linuxarm64-gpl-8\\.1\\.tar\\.xz$/)].digest, \"sha256:\")}[$exists(digest) and digest != \"\"]}"
+      ]
+    },
+    "dovi-tool-x86_64": {
+      "description": "quietvoid/dovi_tool releases with the SHA-256 of their x86_64 musl archive, from GitHub's asset digest.",
+      "defaultRegistryUrlTemplate": "https://api.github.com/repos/quietvoid/dovi_tool/releases?per_page=100",
+      "format": "json",
+      "transformTemplates": [
+        "{\"releases\": $[prerelease = false].{\"version\": tag_name, \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[$contains(name, /^dovi_tool-[0-9.]+-x86_64-unknown-linux-musl\\.tar\\.gz$/)].digest, \"sha256:\")}[$exists(digest) and digest != \"\"]}"
+      ]
+    },
+    "dovi-tool-aarch64": {
+      "description": "quietvoid/dovi_tool releases with the SHA-256 of their aarch64 musl archive, from GitHub's asset digest.",
+      "defaultRegistryUrlTemplate": "https://api.github.com/repos/quietvoid/dovi_tool/releases?per_page=100",
+      "format": "json",
+      "transformTemplates": [
+        "{\"releases\": $[prerelease = false].{\"version\": tag_name, \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[$contains(name, /^dovi_tool-[0-9.]+-aarch64-unknown-linux-musl\\.tar\\.gz$/)].digest, \"sha256:\")}[$exists(digest) and digest != \"\"]}"
       ]
     }
   }

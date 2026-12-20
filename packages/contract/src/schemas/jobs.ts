@@ -37,8 +37,9 @@ export const JobProgressSchema = z.object({
    * Encoding only: a pass that reads the source before the encode, measured by its time like an
    * encode. `loudness`: measuring an audio track for loudness normalization. `quality`: encoding
    * and scoring samples to find the quality that reaches Encode video's VMAF target.
+   * `dolby-vision`: converting the video's Dolby Vision profile (Convert Dolby Vision).
    */
-  measure: z.enum(['loudness', 'quality']).optional(),
+  measure: z.enum(['loudness', 'quality', 'dolby-vision']).optional(),
 });
 
 /**

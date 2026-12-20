@@ -2,7 +2,7 @@
 // chevron-up, trash, play; bypass is lucide's skip-forward); info, check-circle, x-circle,
 // subworkflow, chevron-right, chevron-left, history, search, pencil and pause are not drawn there and follow
 // the same 24-unit stroke style.
-// Node icons (catalogue names: languages, star, ..., log-out, and the plugin nodes' download,
+// Node icons (catalogue names: languages, star, ..., log-out, sun, and the plugin nodes' download,
 // refresh, user, bell, file-type; code is the Script node's) and the kind icons (kind-trigger is
 // lucide play, kind-condition git-branch, kind-action wand, kind-finish flag, kind-data database)
 // are lucide's (ISC licence) path data; plug-off is the handoff's plugin icon with a slash
@@ -181,6 +181,13 @@ const PATHS = {
     <>
       <rect x="3" y="3" width="18" height="18" rx="2" />
       <path d="M7 3v18M3 7.5h4M3 12h18M3 16.5h4M17 3v18M17 7.5h4M17 16.5h4" />
+    </>
+  ),
+  // Convert Dolby Vision (HDR): lucide's sun.
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
     </>
   ),
   clapperboard: (

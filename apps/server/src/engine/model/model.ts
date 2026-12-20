@@ -4,6 +4,7 @@
 // re-exports here.
 import type { BuildModel, ProbeResult, StreamPlan } from '@transcoda/sdk';
 import { isPicture, type ProbeStream } from '@transcoda/shared';
+import { dolbyVisionNote } from './dolby-vision.ts';
 import { filterNotes } from './filters.ts';
 import { sidecarOutputLines } from './sidecar-outputs.ts';
 import {
@@ -16,6 +17,13 @@ import {
 } from './streams.ts';
 
 export { modelChanges } from './changes.ts';
+export {
+  dolbyVisionExtractArgs,
+  dolbyVisionFile,
+  dolbyVisionStreams,
+  doviToolConvertArgs,
+  mkvmergeArgs,
+} from './dolby-vision.ts';
 export { VIDEO_ENCODERS, yuv420Depth } from './encoders.ts';
 export { ffmpegFailure, looksLikeGpuFailure, softwareFallback } from './fallback.ts';
 export { cpuFilterChain, filteredSize, hasFilters, type Size, shownSize } from './filters.ts';
@@ -216,8 +224,8 @@ function moves(model: BuildModel): Map<number, number> {
 
 /**
  * True when writing the model would reproduce the file: same container, every probe stream kept,
- * every non-data stream in copy mode, in the same relative order, with unchanged language, title,
- * flags and dispositions, no kept stream that the probe does not have, and no subtitle file to
+ * every non-data stream in copy mode (and no Dolby Vision conversion), in the same relative order,
+ * with unchanged language, title, flags and dispositions, no kept stream that the probe does not have, and no subtitle file to
  * write next to it. An explicit drop of a data stream is a change; a data stream's mode and
  * position are not (it is always copied).
  */
@@ -253,7 +261,9 @@ function sameVideo(model: BuildModel, probe: ProbeResult): boolean {
     if (!s?.keep) return false;
     // A kept data stream is always copied as it is; only dropping one changes the file.
     if (p.type === 'data') continue;
-    if (s.mode !== 'copy' || metadataChanges(s, p).length > 0) return false;
+    if (s.mode !== 'copy' || s.dolbyVision !== undefined || metadataChanges(s, p).length > 0) {
+      return false;
+    }
   }
   const known = new Set(probe.streams.map((p) => p.index));
   if (kept(model).some((s) => !known.has(s.sourceIndex))) return false;
@@ -368,6 +378,7 @@ export function diffFromProbe(model: BuildModel, probe: ProbeResult): string[] {
       if (s.type === 'video' && s.targetVmaf !== undefined) changes.push(targetVmafNote(s));
     }
     if (s.loudness !== undefined) changes.push(loudnessNote(s.loudness));
+    if (s.dolbyVision !== undefined) changes.push(dolbyVisionNote(s.dolbyVision));
     const to = moved.get(s.sourceIndex);
     if (to !== undefined) changes.push(`moved to output #${to}`);
     if (isMkvCover(model, s) && probe.container !== 'mkv') {

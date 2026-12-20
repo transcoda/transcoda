@@ -6,13 +6,18 @@ FROM mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795
 # Node (the node_image build context), corepack (the corepack build context: docker/corepack's
 # lockfile, as docker/Dockerfile installs it) and jellyfin-ffmpeg at the version docker/Dockerfile
 # pins; the script passes them. Also the ffmpeg that only scores VMAF (the ffmpeg_vmaf build
-# context: docker/ffmpeg-vmaf), with docker/Dockerfile's pins.
+# context: docker/ffmpeg-vmaf), with docker/Dockerfile's pins. And Convert Dolby Vision's tools:
+# dovi_tool (the dovi_tool build context: docker/dovi-tool) at docker/Dockerfile's pins, and this
+# Ubuntu's mkvtoolnix (the image pins Debian's, which this base cannot install).
 ARG JELLYFIN_FFMPEG_VERSION
 ARG TARGETARCH
 ARG FFMPEG_VMAF_BRANCH
 ARG FFMPEG_VMAF_AMD64
 ARG FFMPEG_VMAF_ARM64
+ARG DOVI_TOOL_AMD64
+ARG DOVI_TOOL_ARM64
 COPY --from=ffmpeg_vmaf install.sh /tmp/install-ffmpeg-vmaf.sh
+COPY --from=dovi_tool install.sh /tmp/install-dovi-tool.sh
 COPY --from=node_image /usr/local/bin/node /usr/local/bin/node
 COPY --from=node_image /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 COPY --from=corepack package.json package-lock.json /opt/corepack/
@@ -36,10 +41,12 @@ RUN set -eux; \
     echo "deb [signed-by=/usr/share/keyrings/jellyfin.gpg] https://repo.jellyfin.org/ubuntu $codename main" \
       > /etc/apt/sources.list.d/jellyfin.list; \
     apt-get update; \
-    apt-get install -y --no-install-recommends "jellyfin-ffmpeg8=${JELLYFIN_FFMPEG_VERSION%-*}-$codename"; \
+    apt-get install -y --no-install-recommends "jellyfin-ffmpeg8=${JELLYFIN_FFMPEG_VERSION%-*}-$codename" \
+      mkvtoolnix; \
     sh /tmp/install-ffmpeg-vmaf.sh /usr/lib/transcoda/ffmpeg-vmaf "$TARGETARCH" \
       "$FFMPEG_VMAF_AMD64" "$FFMPEG_VMAF_ARM64" "$FFMPEG_VMAF_BRANCH"; \
-    rm -rf /var/lib/apt/lists/* /tmp/install-ffmpeg-vmaf.sh
+    sh /tmp/install-dovi-tool.sh /usr/local/bin "$TARGETARCH" "$DOVI_TOOL_AMD64" "$DOVI_TOOL_ARM64"; \
+    rm -rf /var/lib/apt/lists/* /tmp/install-ffmpeg-vmaf.sh /tmp/install-dovi-tool.sh
 ENV PATH="/usr/lib/jellyfin-ffmpeg:${PATH}" \
     TRANSCODA_VMAF_FFMPEG_PATH=/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg \
     TRANSCODA_E2E_CONTAINER=1 \
