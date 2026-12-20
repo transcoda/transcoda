@@ -8,13 +8,13 @@ run-name: >-
   ${{ github.event_name == 'pull_request_target'
   && format('PR gate #{0} {1}', github.event.pull_request.number,
   github.event.action == 'edited' && github.event.changes.base && 'base' || github.event.action)
-  || github.event_name == 'workflow_run' && 'PR gate after a review'
+  || github.event_name == 'workflow_run' && 'PR gate after a review or CI'
   || 'PR gate by hand' }}
 
 # Posts the `pr-gate` commit status on a pull request's head commit (transcoda/.github's
 # actions/pr-gate, pinned by commit): a high-risk path needs the `risk-approved` label, added after
 # the last push, and an external pull request needs CodeRabbit's and the owner's approval on its
-# head commit.
+# head commit. It stays pending until CI's check and e2e jobs have passed on that commit.
 #
 # pull_request_target and workflow_run run main's copy of this file, never the pull request's, and
 # the action comes from the pinned commit of transcoda/.github, not from this repository: nothing
@@ -25,9 +25,11 @@ run-name: >-
 on:
   pull_request_target:
     types: [opened, reopened, synchronize, edited, labeled, unlabeled, ready_for_review]
-  # A review was submitted, edited or dismissed (pr-review.yml records it with no permissions).
+  # A review was submitted, edited or dismissed (pr-review.yml records it with no permissions), or
+  # CI finished on a pull request, a re-run included: the gate waits for its check and e2e jobs.
+  # workflow_run gives only the head commit; the action reads the rest through the API.
   workflow_run:
-    workflows: [PR review]
+    workflows: [PR review, CI]
     types: [completed]
   # Re-evaluate one pull request by hand, from main only.
   workflow_dispatch:
@@ -60,7 +62,7 @@ jobs:
       # Read this run: when the push happened.
       actions: read
     steps:
-      - uses: transcoda/.github/actions/pr-gate@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
+      - uses: transcoda/.github/actions/pr-gate@19b48e2889950b88f6cfa9a58bde98d33bcef63b # v1.4.0
         with:
           step: invalidate
 
@@ -74,7 +76,8 @@ jobs:
     if: >-
       always() &&
       (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') &&
-      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request_review')
+      (github.event_name != 'workflow_run' ||
+      contains(fromJSON('["pull_request_review", "pull_request"]'), github.event.workflow_run.event))
     concurrency:
       group: pr-gate-${{ github.event.pull_request.number || github.event.workflow_run.head_sha || inputs.pr }}
       cancel-in-progress: false
@@ -88,12 +91,19 @@ jobs:
       issues: read
       # Read this workflow's runs for the pull request: when its head commit was pushed.
       actions: read
+      # Read the head commit's check runs: the jobs the gate waits for.
+      checks: read
       statuses: write
     steps:
-      - uses: transcoda/.github/actions/pr-gate@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
+      - uses: transcoda/.github/actions/pr-gate@19b48e2889950b88f6cfa9a58bde98d33bcef63b # v1.4.0
         with:
           step: evaluate
           invalidate-result: ${{ needs.invalidate.result }}
+          # ci.yml's jobs; CI is in this workflow's workflow_run list, so the gate evaluates again
+          # when it ends.
+          required-checks: |
+            check
+            e2e
           # The high-risk paths (docs/dev/ci-release.md, "The pr-gate check").
           risky: |
             # CI, dependencies and package-manager settings
