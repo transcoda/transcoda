@@ -42,16 +42,22 @@ export function picksOf(before: BuildModel, after: BuildModel): AutoPick[] {
 }
 
 /**
- * Whether `after` adds or changes a stream's loudness targets (`StreamPlan.loudness`, core's Encode
- * audio only): every normalized stream after the hook must be one before it, same source and same
- * targets. Dropping such a stream, or taking it out, is not a change.
+ * Whether `after` adds or changes a stream field only core nodes set: loudness targets
+ * (`StreamPlan.loudness`, core's Encode audio) or a Dolby Vision conversion
+ * (`StreamPlan.dolbyVision`, core's Convert Dolby Vision). Every stream with the field after the
+ * hook must be one before it, same source and same value. Dropping such a stream, or taking the
+ * field out, is not a change.
  */
-function changesLoudness(before: BuildModel, after: BuildModel): boolean {
+function changesCoreField(
+  before: BuildModel,
+  after: BuildModel,
+  field: 'loudness' | 'dolbyVision',
+): boolean {
   const sig = (s: BuildModel['streams'][number]) =>
-    `${s.input ?? 0}#${s.sourceIndex}:${JSON.stringify(s.loudness)}`;
-  const pool = before.streams.filter((s) => s.loudness !== undefined).map(sig);
+    `${s.input ?? 0}#${s.sourceIndex}:${JSON.stringify(s[field])}`;
+  const pool = before.streams.filter((s) => s[field] !== undefined).map(sig);
   for (const s of after.streams) {
-    if (s.loudness === undefined) continue;
+    if (s[field] === undefined) continue;
     const at = pool.indexOf(sig(s));
     if (at < 0) return true;
     pool.splice(at, 1);
@@ -83,7 +89,7 @@ function fixedFieldsOf(model: BuildModel): string {
 /**
  * What a plugin build hook must leave alone, read before it runs; the check returns why the hook's
  * model is refused (null: it is not). Only core nodes choose input files (a plugin could otherwise
- * make ffmpeg read any path), set loudness targets (a pass over the source of their own), choose
+ * make ffmpeg read any path), set loudness targets or a Dolby Vision conversion (a pass over the source of their own), choose
  * subtitle files to write (a plugin could otherwise name any file in the library) and set ffmpeg's
  * global and input options (which reach past the output file). A plugin changes the container,
  * the targets and the streams only.
@@ -106,8 +112,11 @@ export function pluginGuard(before: BuildModel): (after: BuildModel) => string |
     if (fixedFieldsOf(after) !== fixed) {
       return 'plugin build hooks can change only the container, the targets and the streams';
     }
-    if (changesLoudness(before, after)) {
+    if (changesCoreField(before, after, 'loudness')) {
       return 'plugin build hooks cannot change loudness normalization';
+    }
+    if (changesCoreField(before, after, 'dolbyVision')) {
+      return 'plugin build hooks cannot change a Dolby Vision conversion';
     }
     return null;
   };

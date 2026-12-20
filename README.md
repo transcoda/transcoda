@@ -32,6 +32,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 - **Safe by default.** Every file is rewritten at most once. The result is checked (duration, streams, a decode test) before it replaces the original, a Quality gate can keep the original when the result scores too low on VMAF, the original goes to a recycle folder, and a crash halfway through never leaves a broken file behind. Add an Approval step and nothing is replaced until you approve the result on the job page.
 - **Uses your GPU.** NVIDIA (NVENC) and Intel (Quick Sync) encoders are detected and used automatically, with a software fallback if a hardware encode fails. AMD GPUs can encode through VA-API when you choose a VA-API encoder in Encode video; that path is new and not yet checked on real AMD hardware, so `auto` does not pick it.
 - **Smaller pictures, cleaned up.** Encode video can scale 4K down to 1080p (never up), deinterlace interlaced video and crop black bars, found on its own or set by hand. Instead of a fixed quality it can aim at a VMAF score: it tries a few settings on short samples of each file and encodes with the smallest one that still looks right ([details](docs/encode-video.md)).
+- **Dolby Vision that plays.** Convert Dolby Vision turns UHD Blu-ray profile 7 into profile 8.1, which far more TVs and players show, without encoding the picture again; players without Dolby Vision still get HDR10. Files with a full enhancement layer are left alone unless you choose to drop it ([details](docs/dolby-vision.md)).
 - **Watch it work.** The Jobs page shows what's running, how much space you've saved each day and how busy the encoder is. Each job draws the path the file took through the workflow, and you can step through it node by node to see what each one got, decided and passed on.
 - **Titles and posters.** The Jobs list shows each show or movie by its title, with a poster, read from the `.nfo` and `poster.jpg` files next to the file; without them it works the title out from the file name.
 - **Works with your stack.** Official plugins for Sonarr, Radarr, Jellyfin, Plex, Emby, Bazarr, Seerr, TMDB, ntfy, Discord and Slack: branch on a show's original language, rescan after a file changes, get a push when a job is done. Plugins are signed and run sandboxed. [More plugins →](https://github.com/transcoda/transcoda-plugins)
@@ -163,6 +164,7 @@ The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server 
 
 - [Environment variables](docs/env.md) and reverse proxies
 - [Encode video: scale down, deinterlace, crop and aim at a VMAF score](docs/encode-video.md)
+- [Convert Dolby Vision profile 7 to 8.1](docs/dolby-vision.md)
 - [Likely savings: what a workflow would save on a library](docs/likely-savings.md)
 - [Plugins: install and set up](docs/plugins.md) · [write your own](docs/plugin-sdk.md) · [settings forms](docs/settings-forms.md)
 - [MCP server for AI assistants](docs/mcp.md)

@@ -159,6 +159,37 @@ describe('parseProbe on hand-written streams', () => {
       ]),
     );
     expect(probe.streams.map((s) => s.hdr)).toEqual(['hlg', 'dolby-vision']);
+    // A record without a profile says nothing about the layers.
+    expect(probe.streams[1]?.dolbyVision).toBeUndefined();
+  });
+
+  it("reads a Dolby Vision stream's profile and layers from its configuration record", () => {
+    const record = {
+      side_data_type: 'DOVI configuration record',
+      dv_version_major: 1,
+      dv_version_minor: 0,
+      dv_profile: 7,
+      dv_level: 6,
+      rpu_present_flag: 1,
+      el_present_flag: 1,
+      bl_present_flag: 1,
+      dv_bl_signal_compatibility_id: 6,
+    };
+    const probe = parseProbe(
+      doc([
+        { index: 0, codec_type: 'video', codec_name: 'hevc', side_data_list: [record] },
+        { index: 1, codec_type: 'video', codec_name: 'hevc', color_transfer: 'smpte2084' },
+      ]),
+    );
+    expect(probe.streams[0]?.dolbyVision).toEqual({
+      profile: 7,
+      level: 6,
+      compatibilityId: 6,
+      rpu: true,
+      enhancementLayer: true,
+      baseLayer: true,
+    });
+    expect(probe.streams[1]?.dolbyVision).toBeUndefined();
   });
 
   it('marks interlaced video (field_order) and a turned picture (display matrix rotation)', () => {

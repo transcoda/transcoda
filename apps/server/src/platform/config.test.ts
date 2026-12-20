@@ -269,6 +269,19 @@ describe('loadConfig', () => {
     ).toBe('/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg');
   });
 
+  it('finds dovi_tool and mkvmerge on the PATH unless their paths are named', () => {
+    expect(loadConfig({})).toMatchObject({ doviToolPath: 'dovi_tool', mkvmergePath: 'mkvmerge' });
+    expect(
+      loadConfig({
+        TRANSCODA_DOVI_TOOL_PATH: '/usr/lib/transcoda/dovi_tool',
+        TRANSCODA_MKVMERGE_PATH: '/opt/mkv/mkvmerge',
+      }),
+    ).toMatchObject({
+      doviToolPath: '/usr/lib/transcoda/dovi_tool',
+      mkvmergePath: '/opt/mkv/mkvmerge',
+    });
+  });
+
   it('parses output roots', () => {
     expect(loadConfig({}).outputRoots).toEqual([]);
     expect(loadConfig({ TRANSCODA_OUTPUT_ROOTS: '/out, /mnt/x' }).outputRoots).toEqual([

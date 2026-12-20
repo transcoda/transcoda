@@ -36,6 +36,9 @@ export const APPROVAL_WAITING_PORT = 'waiting';
  */
 export const QUALITY_GATE_TYPE = 'core:quality-gate';
 
+/** Convert Dolby Vision: needs dovi_tool and mkvmerge (`capabilities.dolbyVision`). */
+export const DOLBY_VISION_TYPE = 'core:dolby-vision';
+
 /**
  * The finish steps with a Yes/No branch whose `else` keeps the original (size gate, quality gate,
  * approval).
@@ -69,6 +72,11 @@ export function nodeAvailability(
     // The reason says why, so the person can fix it (docs/env.md, TRANSCODA_VMAF_FFMPEG_PATH).
     const why = caps.vmaf?.available === false ? `: ${caps.vmaf.error}` : '';
     return { available: false, reason: `needs VMAF scoring, which is not available${why}` };
+  }
+  if (def.type === DOLBY_VISION_TYPE && caps.dolbyVision?.available !== true) {
+    // The reason names the missing tool (docs/env.md, TRANSCODA_DOVI_TOOL_PATH).
+    const why = caps.dolbyVision?.available === false ? `: ${caps.dolbyVision.error}` : '';
+    return { available: false, reason: `needs dovi_tool and mkvmerge${why}` };
   }
   const { encoders = [], filters = [], hwaccels = [] } = def.requires ?? {};
   if (encoders.length + filters.length + hwaccels.length === 0) return { available: true };

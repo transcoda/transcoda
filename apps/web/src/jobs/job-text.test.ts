@@ -867,6 +867,26 @@ describe('quality search progress (Encode video in VMAF mode)', () => {
   });
 });
 
+describe('Dolby Vision conversion progress (Convert Dolby Vision)', () => {
+  const converting = {
+    ...fx.running,
+    progress: {
+      percent: null,
+      outTimeSeconds: 0,
+      speed: null,
+      fps: null,
+      sizeBytes: null,
+      etaSeconds: null,
+      measure: 'dolby-vision' as const,
+    },
+  };
+
+  it('reads as converting Dolby Vision', () => {
+    expect(activityLine(converting)).toBe('Encoding · converting Dolby Vision');
+    expect(phoneRunningLine(converting)).toBe('Converting Dolby Vision');
+  });
+});
+
 describe('fmtTimeLeft', () => {
   it('reads seconds, minutes, and hours with minutes', () => {
     expect(fmtTimeLeft(40)).toBe('40 s');

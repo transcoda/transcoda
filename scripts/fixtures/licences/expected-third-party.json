@@ -8,7 +8,16 @@
       "homepage": "https://www.debian.org",
       "origin": "image",
       "usedBy": ["image"],
-      "textKey": "sha256:a5f4c1cc4755a2ebed2c0a4af9a63ffb8f72f41e2cf1e1d52eebb218370fd772"
+      "textKey": "sha256:dbcea530606aeea8b865f959adaee49b90f1ba0f96d0790a4956f1590bad3072"
+    },
+    {
+      "name": "dovi_tool",
+      "version": "2.3.4",
+      "licence": "MIT",
+      "homepage": "https://github.com/quietvoid/dovi_tool",
+      "origin": "image",
+      "usedBy": ["image"],
+      "textKey": "sha256:770914bc0320931422ab33f1c285b27afde39e9ff6eae3c0bea5c697475c2475"
     },
     {
       "name": "FFmpeg for VMAF scoring",
@@ -36,6 +45,15 @@
       "origin": "vendored",
       "usedBy": ["web"],
       "textKey": "sha256:db2aa0494fd05285f6698526fc281d329ad588f0187f8491e272a8001170bc17"
+    },
+    {
+      "name": "MKVToolNix",
+      "version": "74.0.0-1+deb12u1",
+      "licence": "GPL-2.0-or-later",
+      "homepage": "https://mkvtoolnix.download",
+      "origin": "image",
+      "usedBy": ["image"],
+      "textKey": "sha256:ed3ce8032f8c3f9f9f3c6cf1f888e144c73633d3b30ed6e4998dd228d1ff3259"
     },
     {
       "name": "Node.js",
@@ -96,10 +114,12 @@
     "sha256:0d3165a5f62fc42a4925adcca93b32a58676f61c3de1160a6b06915bbda1c67a": "A second FFmpeg is a separate program in the image\n(/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg), run by Transcoda as a process only to measure\nVMAF; it includes libvmaf (BSD-2-Clause-Patent) and further libraries under their own\nlicenses. It is the static GPL build of the FFmpeg 8.1 release branch from\nBtbN/FFmpeg-Builds, release autobuild-2026-10-31-12-59:\nhttps://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-10-31-12-59\nIts source code: the archive name in /usr/lib/transcoda/ffmpeg-vmaf/BUILD names the FFmpeg\ncommit (https://github.com/FFmpeg/FFmpeg), and the build scripts of\nhttps://github.com/BtbN/FFmpeg-Builds at that release name the source of every library\nit includes. On request, the maintainers of Transcoda provide the complete corresponding\nsource through https://github.com/transcoda/transcoda/issues.\n\nhand text GPL-3.0.txt\n",
     "sha256:6dbb0f633035a362f594b5d57e18becf58be673b387e420571dc810de7024199": "MIT License\n\nCopyright (c) Example Author\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software.\n",
     "sha256:6e8d1a7017011bc6df98ec3fda7a450b48d81d197fcdec86bf6b256e0b6fac6c": "Hand-supplied licence text for pkg-d\n",
+    "sha256:770914bc0320931422ab33f1c285b27afde39e9ff6eae3c0bea5c697475c2475": "dovi_tool is a separate program in the image (/usr/local/bin/dovi_tool), the static\nmusl build of release 2.3.4 from https://github.com/quietvoid/dovi_tool, run by\nTranscoda as a process to convert Dolby Vision.\n\nhand text dovi_tool-MIT.txt\n",
     "sha256:98306953d88249ecdeb18915358b9a0d9067365d8333802d2da85e4bc10a2108": "Node.js 26.13 (the image's node:26.13-bookworm-slim base; `node --version` in the\ncontainer names the exact release) is licensed under the MIT license and bundles\nthird-party components under their own licenses. The full text, with every bundled\ncomponent, is the LICENSE file of that release, for example\nhttps://github.com/nodejs/node/blob/v26.13.0/LICENSE\n",
-    "sha256:a5f4c1cc4755a2ebed2c0a4af9a63ffb8f72f41e2cf1e1d52eebb218370fd772": "The image is based on Debian bookworm (node:26.13-bookworm-slim) and adds Debian packages\n(ca-certificates, tini, procps and the libraries jellyfin-ffmpeg needs). Each package\ncarries its own license; its copyright file is in the image at\n/usr/share/doc/<package>/copyright.\n",
     "sha256:cbcdaba0361899748305ddab7fb01104c8dc78fc8a6975cf3264c8fb4dc1bb99": "jellyfin-ffmpeg is a separate program in the image (/usr/lib/jellyfin-ffmpeg/ffmpeg),\ninstalled from the Jellyfin Debian repository and run by Transcoda as a process.\nIts source code: https://github.com/jellyfin/jellyfin-ffmpeg at tag v8.1.3-1.\n\nhand text GPL-3.0.txt\n",
     "sha256:d3aae4ca121b6098410ad6005c9fe0224bb840882130c744b892521d5b3f9c5a": "Apache-ish licence of pkg-a\n\npkg-a NOTICE: includes code by Someone\n",
-    "sha256:db2aa0494fd05285f6698526fc281d329ad588f0187f8491e272a8001170bc17": "Icon path data copied into apps/web/src/components/Icon.tsx.\n\nhand text lucide-ISC.txt\n"
+    "sha256:db2aa0494fd05285f6698526fc281d329ad588f0187f8491e272a8001170bc17": "Icon path data copied into apps/web/src/components/Icon.tsx.\n\nhand text lucide-ISC.txt\n",
+    "sha256:dbcea530606aeea8b865f959adaee49b90f1ba0f96d0790a4956f1590bad3072": "The image is based on Debian bookworm (node:26.13-bookworm-slim) and adds Debian packages\n(ca-certificates, tini, procps and the libraries jellyfin-ffmpeg and mkvtoolnix need).\nEach package carries its own license; its copyright file is in the image at\n/usr/share/doc/<package>/copyright.\n",
+    "sha256:ed3ce8032f8c3f9f9f3c6cf1f888e144c73633d3b30ed6e4998dd228d1ff3259": "MKVToolNix (mkvmerge) is a separate program in the image, the Debian mkvtoolnix package,\nrun by Transcoda as a process to convert Dolby Vision. It is licensed under the GNU\nGeneral Public License, version 2 or later; the license text and copyright notices are\nin the image at /usr/share/doc/mkvtoolnix/copyright and\n/usr/share/common-licenses/GPL-2. Its source code: the Debian source package\nmkvtoolnix 74.0.0-1+deb12u1 (https://sources.debian.org/src/mkvtoolnix/).\n"
   }
 }

@@ -122,6 +122,26 @@ function hdrOf(s: Obj): ProbeStream['hdr'] {
   return 'none';
 }
 
+/** The Dolby Vision configuration record of a video stream, when it has one. */
+function dolbyVisionOf(s: Obj, type: ProbeStream['type']): Pick<ProbeStream, 'dolbyVision'> {
+  if (type !== 'video') return {};
+  const sideData = Array.isArray(s.side_data_list) ? s.side_data_list : [];
+  const record = sideData.find((d) => isObj(d) && d.side_data_type === 'DOVI configuration record');
+  if (!isObj(record)) return {};
+  const profile = int(record.dv_profile);
+  if (profile === null) return {};
+  return {
+    dolbyVision: {
+      profile,
+      level: int(record.dv_level),
+      compatibilityId: int(record.dv_bl_signal_compatibility_id),
+      rpu: record.rpu_present_flag === 1,
+      enhancementLayer: record.el_present_flag === 1,
+      baseLayer: record.bl_present_flag === 1,
+    },
+  };
+}
+
 /** File extensions of image formats, for a stream's `FILENAME` tag. */
 const IMAGE_EXTENSIONS = new Set([
   'jpg',
@@ -220,6 +240,7 @@ function parseStream(s: unknown): ProbeStream {
       positiveInt(s.bits_per_raw_sample) ??
       (type === 'video' ? bitDepthOfPixFmt(pixelFormat) : null),
     hdr: type === 'video' ? hdrOf(s) : null,
+    ...dolbyVisionOf(s, type),
     channels: positiveInt(s.channels),
     sampleRate: positiveInt(s.sample_rate),
     bitrateKbps: kbps(s.bit_rate) ?? statisticsKbps(tags),

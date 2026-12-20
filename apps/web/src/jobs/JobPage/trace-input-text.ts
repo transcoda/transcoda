@@ -1,7 +1,7 @@
 // The stepper's words for the tracks a node got (`TraceEntry.input.tracks`).
 import type { TraceTrack } from '@transcoda/shared';
 import { languageNameOf } from '../plan-text.ts';
-import { codecName } from './steps.ts';
+import { codecName } from './codec-words.ts';
 
 const TYPE_WORD: Record<TraceTrack['type'], string> = {
   video: 'Video',

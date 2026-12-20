@@ -86,6 +86,7 @@ describe('core nodes', () => {
       'core:approval',
       'core:check-source',
       'core:cover-attachments',
+      'core:dolby-vision',
       'core:embed-sidecar-subtitles',
       'core:encode-audio',
       'core:encode-video',

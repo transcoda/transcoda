@@ -1,6 +1,6 @@
 # @transcoda/sdk
 
-The plugin SDK (version `1.12.0`), on npm as [`@transcoda/sdk`](https://www.npmjs.com/package/@transcoda/sdk): `npm install --save-dev @transcoda/sdk zod`. Plugins bundle it, so it is a dev dependency; a bundle has no runtime `dependencies`. The author guide (manifest, limits, secrets, finish phases, dev mode, releasing, the security promise) is [`docs/plugin-sdk.md`](../../docs/plugin-sdk.md). `@transcoda/sdk/testing` holds the test helpers.
+The plugin SDK (version `1.13.0`), on npm as [`@transcoda/sdk`](https://www.npmjs.com/package/@transcoda/sdk): `npm install --save-dev @transcoda/sdk zod`. Plugins bundle it, so it is a dev dependency; a bundle has no runtime `dependencies`. The author guide (manifest, limits, secrets, finish phases, dev mode, releasing, the security promise) is [`docs/plugin-sdk.md`](../../docs/plugin-sdk.md). `@transcoda/sdk/testing` holds the test helpers.
 
 ## Verifying the package
 
@@ -8,7 +8,7 @@ The plugin SDK (version `1.12.0`), on npm as [`@transcoda/sdk`](https://www.npmj
 
 ```sh
 npm audit signatures                         # every installed package: registry signatures and attestations
-npm view @transcoda/sdk@1.12.0 dist.attestations   # this version's provenance (predicate https://slsa.dev/provenance/v1)
+npm view @transcoda/sdk@1.13.0 dist.attestations   # this version's provenance (predicate https://slsa.dev/provenance/v1)
 ```
 
 `npm audit signatures` should report `@transcoda/sdk` under "verified attestations". The provenance it checks names `https://github.com/transcoda/transcoda`, `.github/workflows/sdk-publish.yml` and `refs/tags/sdk-v<version>`; a version without provenance, or with another repository or workflow, did not come from us. The only official package is `@transcoda/sdk` on npm; look-alike names (other scopes, `transcoda-sdk`) are not ours.
@@ -27,6 +27,7 @@ npm view @transcoda/sdk@1.12.0 dist.attestations   # this version's provenance (
 - A build hook may change the model's `container`, `targets` and `streams`; the walk fails a hook that changes any other field, ffmpeg's global and input options (`globalArgs`, `inputArgs`) among them.
 - Since 1.6.0 a video `StreamPlan` in convert mode may carry `videoFilters: { deinterlace?, crop?: { width, height, x, y }, scale?: { width, height } }`, the picture changes core's Encode video planned (deinterlace, then crop, then scale; whole, even pixels). A build hook may read or change them; the render refuses values that are not whole, even pixel counts.
 - Since 1.6.0 an audio `StreamPlan` in convert mode may carry `loudness: { integrated, truePeak, range }` (`LoudnessTarget`), the targets of core's Encode audio for a loudness-normalized track. The engine measures the source track in a first pass and normalizes in the encode. A build hook may read it or drop the stream, but the walk fails a hook that adds or changes it.
+- Since 1.13.0 a video `StreamPlan` in copy mode may carry `dolbyVision: { from: 7, to: '8.1', enhancementLayer: 'mel' | 'fel' }` (`DolbyVisionConversion`), core's Convert Dolby Vision: the engine converts the stream to profile 8.1 with dovi_tool before the encode and writes the converted stream instead of the source's. A build hook may read it or drop the stream, but the walk fails a hook that adds or changes it.
 - Since 1.6.0 a `BuildModel` may carry `sidecarOutputs` (`SidecarOutput[]`): subtitle tracks of the source that core's Extract subtitles to files writes next to the video (`sourceIndex`, the `file` name such as `Example Show S01E03.en.forced.srt`, `codec`, `format`, `ifExists`, `label`). A build hook may read them, but the walk fails a hook that adds, removes or changes one.
 - Hooks (`onJobDone`, `onJobFailed`, `afterReplace`) are best effort and never change a job.
 - Since 1.11.0 `declarativePlugin(document)` turns a declarative plugin (a JSON document with `"transcoda": "declarative/1"`: settings, a test request, and finish steps as requests with placeholder templates such as `{settings.url}` and `{file.name}`) into the plugin Transcoda's host runs; it throws a `TypeError` naming what is wrong. `checkDeclarative(document)` only checks it, `isDeclarativeText(text)` tells such a document from a JavaScript bundle (its first character that is not white space is `{`), and `DECLARATIVE_FORMAT` is `'declarative/1'`. Details: [`docs/plugin-sdk.md`](../../docs/plugin-sdk.md), "Declarative plugins".

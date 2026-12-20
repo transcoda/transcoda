@@ -40,10 +40,13 @@ docker build -q --platform "$platform" -t "$image" -f e2e/Dockerfile \
   --build-context "node_image=docker-image://$node_image" \
   --build-context corepack=docker/corepack \
   --build-context ffmpeg_vmaf=docker/ffmpeg-vmaf \
+  --build-context dovi_tool=docker/dovi-tool \
   --build-arg "JELLYFIN_FFMPEG_VERSION=$(arg JELLYFIN_FFMPEG_VERSION)" \
   --build-arg "FFMPEG_VMAF_BRANCH=$(arg FFMPEG_VMAF_BRANCH)" \
   --build-arg "FFMPEG_VMAF_AMD64=$(arg FFMPEG_VMAF_AMD64)" \
   --build-arg "FFMPEG_VMAF_ARM64=$(arg FFMPEG_VMAF_ARM64)" \
+  --build-arg "DOVI_TOOL_AMD64=$(arg DOVI_TOOL_AMD64)" \
+  --build-arg "DOVI_TOOL_ARM64=$(arg DOVI_TOOL_ARM64)" \
   e2e >/dev/null
 
 tty=; [ -t 1 ] && tty=-t

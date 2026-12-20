@@ -23,13 +23,18 @@ const ENCODING = [
   'targetVmaf',
 ] as const satisfies readonly (keyof StreamPlan)[];
 
-/** The fields that land in the output as metadata or flags (`other` when any differs). */
+/**
+ * The fields that land in the output as metadata or flags (`other` when any differs). A Dolby
+ * Vision conversion rewrites the stream's metadata (its RPUs), not its picture: the stream is
+ * still copied, so it is not `converted`.
+ */
 const METADATA = [
   'language',
   'title',
   'forced',
   'attachedPic',
   'dispositions',
+  'dolbyVision',
 ] as const satisfies readonly (keyof StreamPlan)[];
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

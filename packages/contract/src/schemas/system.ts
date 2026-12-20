@@ -130,6 +130,20 @@ export const VmafCapabilitySchema = z.discriminatedUnion('available', [
 ]);
 export type VmafCapability = z.infer<typeof VmafCapabilitySchema>;
 
+/**
+ * The tools Convert Dolby Vision runs (TRANSCODA_DOVI_TOOL_PATH, TRANSCODA_MKVMERGE_PATH; the
+ * image bundles both): usable, with their versions, or why not.
+ */
+export const DolbyVisionCapabilitySchema = z.discriminatedUnion('available', [
+  z.object({
+    available: z.literal(true),
+    doviTool: z.object({ path: z.string(), version: z.string() }),
+    mkvmerge: z.object({ path: z.string(), version: z.string() }),
+  }),
+  z.object({ available: z.literal(false), error: z.string() }),
+]);
+export type DolbyVisionCapability = z.infer<typeof DolbyVisionCapabilitySchema>;
+
 const ffmpegAvailable = z.object({
   available: z.literal(true),
   path: z.string(),
@@ -141,12 +155,15 @@ const ffmpegAvailable = z.object({
   gpus: z.array(GpuSchema).optional(),
   /** Absent from probes made without the VMAF probe (tests): VMAF unavailable. */
   vmaf: VmafCapabilitySchema.optional(),
+  /** Absent from probes made without the Dolby Vision tools probe (tests): unavailable. */
+  dolbyVision: DolbyVisionCapabilitySchema.optional(),
 });
 const ffmpegUnavailable = z.object({
   available: z.literal(false),
   path: z.string(),
   error: z.string(),
   vmaf: VmafCapabilitySchema.optional(),
+  dolbyVision: DolbyVisionCapabilitySchema.optional(),
 });
 
 /** The startup ffmpeg probe, as the server keeps it. */

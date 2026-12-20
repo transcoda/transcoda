@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadOrCreateSecretKey } from '../auth/secret-key.ts';
 import { probeGpus, usableHardware } from '../capabilities/devices.ts';
+import { probeDolbyVisionTools } from '../capabilities/dolby-vision.ts';
 import { probeFfmpeg } from '../capabilities/ffmpeg.ts';
 import { probeVmaf } from '../capabilities/vmaf.ts';
 import { backupDirOf } from '../db/backup.ts';
@@ -91,7 +92,19 @@ export async function createDeps(
   const hardware = await usableHardware(listed);
   // The ffmpeg that only scores VMAF; without it VMAF is unavailable and nothing else changes.
   const vmaf = await probeVmaf(config.vmafFfmpegPath);
-  const capabilities = { ...hardware.capabilities, vmaf };
+  // The tools Convert Dolby Vision runs; without them that node is unavailable.
+  const dolbyVision = await probeDolbyVisionTools({
+    doviTool: config.doviToolPath,
+    mkvmerge: config.mkvmergePath,
+  });
+  const capabilities = { ...hardware.capabilities, vmaf, dolbyVision };
+  if (dolbyVision.available) {
+    log.info(
+      `Dolby Vision conversion with dovi_tool ${dolbyVision.doviTool.version} and mkvmerge ${dolbyVision.mkvmerge.version}`,
+    );
+  } else {
+    log.info(`Dolby Vision conversion unavailable (${dolbyVision.error})`);
+  }
   if (vmaf.available) {
     log.info(`VMAF scoring with ${vmaf.path} (${vmaf.version})`);
   } else {

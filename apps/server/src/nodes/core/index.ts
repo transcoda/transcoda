@@ -12,6 +12,7 @@ import { alreadyProcessed } from './already-processed.ts';
 import { approval } from './approval.ts';
 import { checkSource } from './check-source.ts';
 import { fileMatches, hasStream, videoIs } from './conditions.ts';
+import { dolbyVision } from './dolby-vision.ts';
 import { embedSidecarSubtitles } from './embed-subtitles.ts';
 import { extractSubtitles } from './extract-subtitles.ts';
 import { moveCopy, notifyWebhook, render, replaceOriginal, sizeGate } from './finish.ts';
@@ -41,6 +42,7 @@ export const coreNodes: AnyNodeDefinition[] = [
   encodeVideo,
   encodeAudio,
   removeDuplicateAudio,
+  dolbyVision,
   remux,
   embedSidecarSubtitles,
   extractSubtitles,
