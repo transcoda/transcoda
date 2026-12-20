@@ -62,8 +62,8 @@ RUN pnpm deploy --prod --filter @transcoda/server /deploy \
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS ffmpeg-vmaf
 ARG TARGETARCH
 ARG FFMPEG_VMAF_BRANCH=8.1
-ARG FFMPEG_VMAF_AMD64=autobuild-2026-10-31-12-59@sha256:41e9c565594c390622cf968d82fa4135d9e9a11d06c1515644288cbc844e3380
-ARG FFMPEG_VMAF_ARM64=autobuild-2026-10-31-12-59@sha256:a08c0ee6e1c4e02139344b303002dcc7c37cf125d639f1fbd15dabee40fcb525
+ARG FFMPEG_VMAF_AMD64=autobuild-2026-11-30-12-45@sha256:3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da
+ARG FFMPEG_VMAF_ARM64=autobuild-2026-11-30-12-45@sha256:ecc3b94e08441bbb1d1ed4e1d27c6000d8f8e7069a74661db639b8228fce6fdd
 COPY docker/ffmpeg-vmaf/install.sh /tmp/install-ffmpeg-vmaf.sh
 RUN set -eux; \
     apt-get update; \
