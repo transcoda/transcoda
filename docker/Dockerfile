@@ -1,8 +1,8 @@
-# syntax=docker/dockerfile:1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Build from the repo root: docker build -f docker/Dockerfile -t transcoda:dev .
 
 # Pinned by digest (multi-arch index) next to its tag; Renovate updates both together.
-ARG NODE_IMAGE=node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
+ARG NODE_IMAGE=node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
 
 # 1. Build the web UI and the server bundle on the build host's platform.
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS build
@@ -62,8 +62,8 @@ RUN pnpm deploy --prod --filter @transcoda/server /deploy \
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS ffmpeg-vmaf
 ARG TARGETARCH
 ARG FFMPEG_VMAF_BRANCH=8.1
-ARG FFMPEG_VMAF_AMD64=autobuild-2026-10-31-12-59@sha256:41e9c565594c390622cf968d82fa4135d9e9a11d06c1515644288cbc844e3380
-ARG FFMPEG_VMAF_ARM64=autobuild-2026-10-31-12-59@sha256:a08c0ee6e1c4e02139344b303002dcc7c37cf125d639f1fbd15dabee40fcb525
+ARG FFMPEG_VMAF_AMD64=autobuild-2026-11-30-12-45@sha256:3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da
+ARG FFMPEG_VMAF_ARM64=autobuild-2026-11-30-12-45@sha256:ecc3b94e08441bbb1d1ed4e1d27c6000d8f8e7069a74661db639b8228fce6fdd
 COPY docker/ffmpeg-vmaf/install.sh /tmp/install-ffmpeg-vmaf.sh
 RUN set -eux; \
     apt-get update; \
