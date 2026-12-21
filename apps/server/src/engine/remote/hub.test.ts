@@ -1,11 +1,12 @@
 // The hub through its routes, driven by hand as a worker would (docs/workers.md): every way a
 // lease ends, and the library untouched on each failure path.
 import { createHash } from 'node:crypto';
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { findLease } from '../../db/repos/worker-leases.ts';
+import { findWorker, type WorkerRow } from '../../db/repos/workers.ts';
 import { LEASE_TTL_MS, type Lease, SHA256_HEADER } from './protocol.ts';
 import { WORKER_ONLINE_MS } from './slots.ts';
 import {
@@ -232,6 +233,46 @@ describe('the worker hub', () => {
     expect((await s.library())['a.mkv']).toEqual(out);
   });
 
+  it("an upload that outlives its lease leaves the next attempt's output alone", async () => {
+    const { id, lease } = await leased();
+    await beat(lease, { exit: { code: 0, signal: null } });
+    const out = Buffer.alloc(1024 * 1024, 4);
+    const url = new URL(`${s.url}/api/workers/leases/${lease.leaseId}/output`);
+    let req: ReturnType<typeof request> | undefined;
+    const status = new Promise<number>((resolve) => {
+      req = request(
+        url,
+        {
+          method: 'PUT',
+          headers: {
+            authorization: `Bearer ${s.token}`,
+            'content-length': String(out.length),
+            [SHA256_HEADER]: createHash('sha256').update(out).digest('hex'),
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on('error', () => resolve(0));
+    });
+    const dir = join(s.transcodeDir, id);
+    await new Promise<void>((r) => req?.write(out.subarray(0, 1024), () => r()));
+    await until('receiving', async () => (await readdir(dir)).some((f) => f.endsWith('.part')));
+    // The lease is lost mid-upload; the job goes back to the worker as a new lease.
+    s.t.clock.advance(LEASE_TTL_MS + 1);
+    s.t.deps.workers.sweep();
+    await nextLease(lease);
+    const output = join(dir, 'out.mkv');
+    await writeFile(output, 'the next attempt');
+    req?.end(out.subarray(1024));
+    expect(await status).toBe(410);
+    expect(await readFile(output, 'utf8')).toBe('the next attempt');
+    expect((await readdir(dir)).filter((f) => f.endsWith('.part'))).toEqual([]);
+    expect((await s.library())['a.mkv']).toEqual(SOURCE);
+  });
+
   it('refuses an upload larger than twice the inputs (100 MB floor) before reading it', async () => {
     const { lease } = await leased();
     await beat(lease, { exit: { code: 0, signal: null } });
@@ -341,6 +382,17 @@ describe('the worker hub', () => {
     await until('encoding on the worker', () => s.job(id).encodedOn === 'Attic');
     expect(s.workerOf(id)).toBe(s.workerId);
     expect(s.local.calls).toHaveLength(1);
+  });
+
+  it('a worker disabled since its request came in is handed no lease', async () => {
+    expect((await hello()).accepted).toBe(true);
+    const enabled = findWorker(s.t.db, s.workerId) as WorkerRow;
+    const id = await s.queued();
+    await until('offered', () => s.t.deps.workers.liveLeases().length === 1);
+    s.t.db.prepare('UPDATE workers SET enabled = 0').run();
+    const signal = AbortSignal.timeout(100);
+    expect(await s.t.deps.workers.poll(enabled, 1, signal)).toBeNull();
+    expect(s.job(id).state).not.toBe('done');
   });
 
   it('a worker on another version, or disabled, gets no lease; a lease is only for its own worker', async () => {

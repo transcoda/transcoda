@@ -43,7 +43,8 @@ function baseSlots(caps: WorkerRow['capabilities'] & {}): EncodeSlot[] {
 /**
  * The slots one worker offers: as many as it runs at once (its own count, lowered by the admin's
  * limit), taken in turn from its GPUs' slots. Without CPU encodes, a worker with no GPU offers
- * none. Ids are `worker:<id>/<slot>`, then `#2`, `#3` for further rounds over the same GPUs.
+ * none. Ids are `worker:<id>/<slot>`, then `@2`, `@3` for further rounds over the same GPUs (not
+ * `#`: an Intel GPU's second engine already ends in `#2`).
  */
 export function workerSlots(w: WorkerRow): EncodeSlot[] {
   const caps = w.capabilities;
@@ -74,7 +75,7 @@ export function workerSlots(w: WorkerRow): EncodeSlot[] {
     const shown =
       gpuName === null ? w.name : `${w.name} · ${b.label === 'Encode' ? gpuName : b.label}`;
     return {
-      id: `worker:${w.id}/${b.id}${round > 0 ? `#${round + 1}` : ''}`,
+      id: `worker:${w.id}/${b.id}${round > 0 ? `@${round + 1}` : ''}`,
       label: count > base.length ? `${shown} (${i + 1})` : shown,
       device: b.device,
       gpuId: b.gpuId === null ? null : `${w.id}/${b.gpuId}`,

@@ -6,7 +6,7 @@
 // the encode spawned for that slot comes here as a lease.
 import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, constants, statSync } from 'node:fs';
-import { open, realpath, rm, statfs } from 'node:fs/promises';
+import { open, realpath, statfs } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { FfmpegCapabilitiesSchema } from '@transcoda/contract';
 import type { EncodeSlot } from '../../capabilities/devices.ts';
@@ -20,6 +20,7 @@ import {
   loseLiveLeases,
 } from '../../db/repos/worker-leases.ts';
 import {
+  findWorker,
   listWorkers,
   recordWorkerHello,
   touchWorker,
@@ -201,12 +202,17 @@ export class WorkerHub {
   ): Promise<Lease | null | 'hello'> {
     touchWorker(this.deps.db, worker.id, this.deps.now().toISOString());
     if (worker.appVersion !== this.deps.version) return 'hello';
-    const may = worker.enabled && freeSlots > 0;
     // A worker back online (or with a slot free again) may take a job that is waiting.
-    if (may) this.slotsChanged();
-    const take = () => (may ? this.take(worker.id) : null);
-    const now = take();
-    if (now || signal.aborted) return now;
+    if (worker.enabled && freeSlots > 0) this.slotsChanged();
+    // Its row as it is when a lease is handed over: one disabled (or updated away) since the
+    // request came in gets none, though a lease it already runs may finish.
+    const take = () => {
+      const now = findWorker(this.deps.db, worker.id);
+      const may = now?.enabled && now.appVersion === this.deps.version && freeSlots > 0;
+      return may ? this.take(worker.id) : null;
+    };
+    const first = take();
+    if (first || signal.aborted) return first;
     await new Promise<void>((resolve) => {
       const set = this.waiters.get(worker.id) ?? new Set();
       this.waiters.set(worker.id, set);
@@ -259,8 +265,9 @@ export class WorkerHub {
         ctl.enqueue(chunk);
         // The whole file is queued: a client that stops at Content-Length never pulls again.
         if (sent >= size) {
-          await fh.close();
+          // Before the close: the worker may have the last bytes and ask for the hash already.
           remote.inputSha[index] = hash.digest('hex');
+          await fh.close();
           ctl.close();
         }
       },
@@ -341,12 +348,15 @@ export class WorkerHub {
     if (free < req.length) return { status: 507, message: 'Not enough scratch space' };
     remote.uploading = true;
     try {
-      const got = await receiveFile(req.body, remote.files.output, req.length, req.sha256);
-      if (!got.ok) return { status: 400, message: `Upload refused: ${got.detail}` };
-      if (remote.proc.settled) {
-        await rm(remote.files.output, { force: true });
+      // The part file is the lease's own, and the output is replaced only while the lease is
+      // live: a late upload of a lost lease never touches the next attempt's files.
+      const got = await receiveFile(req.body, remote.files.output, req.length, req.sha256, {
+        part: `${remote.files.output}.${leaseId}.part`,
+        mayCommit: () => !remote.proc.settled,
+      });
+      if (!got.ok && got.reason === 'stale')
         return { status: 410, message: 'The lease is not live' };
-      }
+      if (!got.ok) return { status: 400, message: `Upload refused: ${got.detail}` };
       this.end(remote, 'uploaded', { code: 0, signal: null });
       return { status: 200, message: 'Accepted' };
     } catch (err) {

@@ -7,6 +7,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ProcessSpawner, RunnerProcess } from '../engine/encode/process.ts';
+import { ArgvRefused, workerArgv } from '../engine/remote/argv.ts';
 import {
   type EncodeEvent,
   type HeartbeatBody,
@@ -16,7 +17,6 @@ import {
   MAX_LINE,
 } from '../engine/remote/protocol.ts';
 import type { Logger } from '../platform/logger.ts';
-import { ArgvRefused, workerArgv } from './argv.ts';
 import { CallFailed, LeaseGone, type WorkerClient } from './client.ts';
 
 export interface LeaseContext {

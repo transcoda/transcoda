@@ -731,6 +731,35 @@ describe('pipeline', () => {
       });
     });
 
+    it('with every GPU failed, the worker encodes in software and "Encoded on" still names it', async () => {
+      const nvidia = (gpus: (typeof RTX)[]): Capabilities => ({
+        ...caps,
+        encoders: [...caps.encoders, 'hevc_nvenc', 'h264_nvenc'],
+        hwaccels: ['cuda'],
+        gpus,
+      });
+      const RTX1 = { ...RTX, id: 'nvidia:1', index: 1 };
+      await setup({ capabilities: nvidia([RTX, RTX1]) });
+      const w = worker(nvidia([RTX]));
+      const id = await queue(file(), hevcAuto());
+      // Both GPUs here have failed this job already: only the worker's GPU is left.
+      t.db
+        .prepare('UPDATE jobs SET failed_gpus = ? WHERE id = ?')
+        .run(JSON.stringify(['nvidia:0', 'nvidia:1']), id);
+      await t.deps.engine.start();
+      const first = await leaseFor(w);
+      expect(first.args).toContain('hevc_nvenc');
+      beat(w, first, { events: [{ line: NVENC_DOWN }], exit: { code: 1, signal: null } });
+      await until('a software lease', () =>
+        t.deps.workers.liveLeases().some((l) => l !== first.leaseId),
+      );
+      const soft = await t.deps.workers.poll(w, 1, new AbortController().signal);
+      if (soft === null || soft === 'hello') throw new Error('no lease');
+      expect(soft.args).toContain('libx265');
+      expect(row(id).encodedOn).toBe('Attic');
+      expect(spawner.calls).toEqual([]);
+    });
+
     it('a shader upscale goes only to a worker where libplacebo runs on that GPU', async () => {
       const vulkan = (available: boolean) =>
         available

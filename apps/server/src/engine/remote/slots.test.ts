@@ -26,6 +26,22 @@ const TWO_NVIDIA: Capabilities = {
     { id: 'nvidia:1', vendor: 'nvidia', index: 1, name: 'NVIDIA GeForce RTX 3060' },
   ],
 };
+const INTEL_TWO_ENGINES: Capabilities = {
+  ...CPU,
+  encoders: [...CPU.encoders, 'hevc_qsv', 'h264_qsv'],
+  hwaccels: ['qsv'],
+  gpus: [
+    {
+      id: 'intel:0000:07:00.0',
+      vendor: 'intel',
+      index: 0,
+      name: 'Intel Arc A310',
+      renderNode: '/dev/dri/renderD128',
+      pci: '0000:07:00.0',
+      videoEngines: 2,
+    },
+  ],
+};
 const row = (over: Partial<WorkerRow> = {}): WorkerRow => ({
   id: 'k1',
   name: 'Attic',
@@ -68,7 +84,7 @@ describe('workerSlots', () => {
   it('as many slots as it runs at once, lowered by the admin limit', () => {
     expect(brief(row({ encodeSlots: 2 })).map((s) => [s.id, s.label])).toEqual([
       ['worker:k1/encode', 'Attic (1)'],
-      ['worker:k1/encode#2', 'Attic (2)'],
+      ['worker:k1/encode@2', 'Attic (2)'],
     ]);
     expect(workerSlots(row({ encodeSlots: 3, maxSlots: 1 }))).toHaveLength(1);
     expect(workerSlots(row({ encodeSlots: 3, maxSlots: 0 }))).toEqual([]);
@@ -101,6 +117,17 @@ describe('workerSlots', () => {
         gpuId: 'k1/nvidia:1',
         device: { kind: 'cuda', index: 1 },
       },
+    ]);
+  });
+
+  it("more slots than an Intel GPU has engines: every id differs from its engines' ids", () => {
+    const ids = workerSlots(row({ capabilities: INTEL_TWO_ENGINES, encodeSlots: 3 })).map(
+      (s) => s.id,
+    );
+    expect(ids).toEqual([
+      'worker:k1/gpu:intel:0000:07:00.0',
+      'worker:k1/gpu:intel:0000:07:00.0#2',
+      'worker:k1/gpu:intel:0000:07:00.0@2',
     ]);
   });
 

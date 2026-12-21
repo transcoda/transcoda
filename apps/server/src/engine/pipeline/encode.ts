@@ -282,7 +282,9 @@ export async function encode(
           `the GPU encode failed (${cause ?? why}); encoded in software instead`,
         );
         core.deps.log.warn({ msg: 'GPU encode failed, retrying in software', job: job.id });
-        const row = job.encodedOn === null ? job : core.update(job, ctl, { encodedOn: null });
+        // On a worker the fallback runs on its CPU, so the job still names it; here, no GPU.
+        const on = p.remote && p.slot?.worker ? p.slot.worker.name : null;
+        const row = job.encodedOn === on ? job : core.update(job, ctl, { encodedOn: on });
         return encode(core, row, ctl, p);
       }
     }

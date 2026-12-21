@@ -48,15 +48,15 @@ For GPU encodes, give the worker its GPU as you would give it to the server: the
 
 ## How jobs reach a worker
 
-A worker that is **online**, enabled and on the server's version adds its encode slots to the queue, after the server's own. A job takes the server's slot when one is free, and a worker's only when the server is busy. Everything before and after the encode (the plan, covers, subtitle files, the loudness measure, verify, the quality gate, replacing the file) still runs on the server.
+A worker that is **online**, enabled and on the server's version adds its encode slots to the queue, after the server's own. A job takes a free slot on the server first, and a worker's when no server slot it can use is free (all busy, or a GPU there already failed on this job). Everything before and after the encode (the plan, covers, subtitle files, the loudness measure, verify, the quality gate, replacing the file) still runs on the server.
 
 - **Slots.** A worker runs as many encodes at once as it says (`TRANSCODA_WORKER_MAX_SLOTS`, default one), or fewer when you set a lower limit. Its slots go to its GPUs in turn: one GPU per slot on a worker with two GPUs, like the server's own slots.
 - **The encode is planned for the worker.** The ffmpeg arguments are made again for the worker's GPU and its ffmpeg, as for one of the server's own GPUs: an auto encoder moves between NVIDIA and Intel where it can, and the job names the worker's GPU.
-- **CPU encodes.** A worker with **Takes CPU encodes** on also runs software encodes (a named software encoder, or a server without a GPU). A job planned for a GPU never moves to a worker's CPU.
-- **Jobs that stay on the server.** A job whose plan the worker cannot run waits for the server: an encoder its ffmpeg lacks, a shader upscale where libplacebo does not run on its GPU, or Encode video's VMAF quality mode (its sample encodes run on the server). So does a job that only writes subtitle files.
+- **CPU encodes.** A worker with **Takes CPU encodes** on also runs software encodes (a named software encoder, or a server without a GPU). A job planned for a GPU never moves to a worker's CPU. One exception: when a GPU encode fails on the worker and no other GPU is left for the job, that same attempt finishes in software on the worker, as it would on the server, even with **Takes CPU encodes** off.
+- **Jobs that stay on the server.** A job whose plan the worker cannot run waits for the server: an encoder (video, audio or subtitle) or the loudnorm filter its ffmpeg lacks, an auto encoder that cannot move to the worker GPU's vendor, a shader upscale where libplacebo does not run on its GPU, or Encode video's VMAF quality mode (its sample encodes run on the server). So does a job that only writes subtitle files, and a Matroska output that keeps a cover image (ffmpeg attaches it from a file, which a worker never reads).
 - **Where it ran.** The job page's **Encoded on** names the worker, and its GPU when the video encoded on one ("Attic · GPU 0 · NVIDIA GeForce RTX 3060"). The queue status lists each worker's slots by the same names.
 - **When a GPU fails.** A GPU encode that fails on a worker's GPU goes back to the queue for another GPU, as on the server; the worker's GPU is told apart from the server's GPU of the same number.
-- **When a worker is lost.** A worker that stops answering, gives a lease up, is removed, or is cut off by a server restart has not failed the file: the job goes back to the queue with its attempt as it was, and runs on the next free slot. After three lost workers the job fails with the reason, so one that keeps dropping out cannot hold a job forever.
+- **When a worker is lost.** A worker that stops answering, gives a lease up, is removed, or is cut off by a server restart has not failed the file: the job goes back to the queue with its attempt as it was, and runs on the next free slot. After three lost workers the job fails with the reason, so one that keeps dropping out cannot hold a job forever. Removing a worker deletes its leases, so the losses on a removed worker do not count toward the three; a server restart ends the job's attempt like any other interrupted job.
 
 ## How a worker talks to the server
 
@@ -85,6 +85,7 @@ Text a worker sends (log lines, reasons) is outside text: the server cuts each l
 ## What is not there yet
 
 - A job planned in software on the server (no GPU there, or an auto encoder that picked software) stays a software encode on a worker with a GPU.
+- A Matroska output that keeps a cover image encodes on the server only: a worker cannot attach the cover yet.
 - Metrics for workers, and a page with each worker's jobs and history.
 - A download that breaks starts over from the beginning; it does not resume.
 - The stall guard (`TRANSCODA_ENCODE_STALL_MINUTES`) counts from the start of the download, so a very slow download or upload counts toward it.
