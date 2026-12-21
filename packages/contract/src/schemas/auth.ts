@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ThemeSchema } from './settings.ts';
 import { NewPasswordSchema, PermissionSchema, UsernameSchema, UserSchema } from './user.ts';
+import { UserLinkMethodSchema } from './users.ts';
 
 export const CredentialsSchema = z.object({
   username: UsernameSchema,
@@ -57,9 +58,13 @@ export const UserLinkCheckOutputSchema = z.object({
   username: z.string(),
   /** `invite`: the account's first password. `reset`: a new password for an existing account. */
   kind: z.enum(['invite', 'reset']),
+  /** `password`: the page asks for a password. `sso`: it signs in with single sign-on instead. */
+  method: UserLinkMethodSchema,
   expiresAt: z.iso.datetime(),
   /** Using the link also revokes the account's API tokens. */
   revokeTokens: z.boolean(),
+  /** The provider's name for an `sso` link; null when single sign-on is not set up. */
+  sso: z.object({ name: z.string() }).nullable(),
 });
 export type UserLinkCheckOutput = z.infer<typeof UserLinkCheckOutputSchema>;
 
@@ -68,6 +73,13 @@ export const UserLinkUseInputSchema = z.object({
   password: NewPasswordSchema,
 });
 export type UserLinkUseInput = z.infer<typeof UserLinkUseInputSchema>;
+
+/**
+ * Where the browser goes to take up an `sso` invite link: the provider's sign-in page. The link's
+ * secret travels in the request body and the server's pending sign-in, never in a URL.
+ */
+export const SsoInviteOutputSchema = z.object({ url: z.string() });
+export type SsoInviteOutput = z.infer<typeof SsoInviteOutputSchema>;
 
 /** The signed-in person's own single sign-on link (Settings → Account). */
 export const SsoLinkOutputSchema = z.object({

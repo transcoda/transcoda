@@ -1,6 +1,7 @@
 // Single sign-on through one OpenID Connect provider (#238), from the TRANSCODA_OIDC_* variables.
 // config.ts reads the variables and calls `parseOidcConfig`; auth/oidc/ runs the sign-in.
 import { isIP } from 'node:net';
+import { isRoleId, ROLE_IDS, type RoleId } from '@transcoda/shared';
 
 /** The provider and how Transcoda signs in there. The secret is never logged or returned. */
 export interface OidcConfig {
@@ -14,7 +15,16 @@ export interface OidcConfig {
   name: string;
   /** TRANSCODA_OIDC_SCOPES: the scopes asked for, `openid` always among them. */
   scopes: string[];
+  /** TRANSCODA_OIDC_GROUPS_CLAIM: the claim that lists a person's groups (default `groups`). */
+  groupsClaim: string;
+  /** TRANSCODA_OIDC_ROLE_MAP: the groups that give each role; null: roles are set by hand only. */
+  roleMap: RoleMap | null;
+  /** TRANSCODA_OIDC_AUTO_CREATE: make an account at a person's first sign-in (needs a role map). */
+  autoCreate: boolean;
 }
+
+/** The groups that give each role. A role left out is given by no group. */
+export type RoleMap = Partial<Record<RoleId, readonly string[]>>;
 
 /** The raw values, as config.ts reads them. */
 export interface OidcEnv {
@@ -24,10 +34,16 @@ export interface OidcEnv {
   clientSecretFile: string | undefined;
   name: string | undefined;
   scopes: string | undefined;
+  groupsClaim: string | undefined;
+  roleMap: string | undefined;
+  autoCreate: string | undefined;
 }
 
 export const OIDC_DEFAULT_NAME = 'single sign-on';
 export const OIDC_DEFAULT_SCOPES = ['openid', 'profile', 'email'];
+export const OIDC_DEFAULT_GROUPS_CLAIM = 'groups';
+const CLAIM_MAX = 200;
+const GROUP_MAX = 256;
 const NAME_MAX = 60;
 const SCOPE = /^[\x21\x23-\x5B\x5D-\x7E]+$/;
 
@@ -100,6 +116,60 @@ function parseScopes(value: string | undefined): string[] {
   return scopes;
 }
 
+function parseGroupsClaim(value: string | undefined): string {
+  if (blank(value)) return OIDC_DEFAULT_GROUPS_CLAIM;
+  const claim = (value as string).trim();
+  if (claim.length > CLAIM_MAX || hasControlChar(claim) || /\s/.test(claim)) {
+    throw new Error('TRANSCODA_OIDC_GROUPS_CLAIM must be one claim name');
+  }
+  return claim;
+}
+
+/**
+ * `TRANSCODA_OIDC_ROLE_MAP`: `role=group,group;role=group`, e.g.
+ * `admin=tc-admins;editor=tc-editors;viewer=everyone`. Each role once; a role left out is given by
+ * no group. Group names are compared exactly (case included), as the provider sends them.
+ */
+export function parseRoleMap(value: string): RoleMap {
+  const bad = (why: string) => new Error(`TRANSCODA_OIDC_ROLE_MAP ${why}`);
+  const map: RoleMap = {};
+  const entries = value
+    .split(';')
+    .map((e) => e.trim())
+    .filter((e) => e !== '');
+  if (entries.length === 0) throw bad('names no role');
+  for (const entry of entries) {
+    const eq = entry.indexOf('=');
+    if (eq <= 0) throw bad('must be role=group,group entries separated by ;');
+    const role = entry.slice(0, eq).trim().toLowerCase();
+    if (!isRoleId(role)) throw bad(`names an unknown role (roles: ${ROLE_IDS.join(', ')})`);
+    if (map[role] !== undefined) throw bad(`names ${role} twice`);
+    const groups = [
+      ...new Set(
+        entry
+          .slice(eq + 1)
+          .split(',')
+          .map((g) => g.trim())
+          .filter((g) => g !== ''),
+      ),
+    ];
+    if (groups.length === 0) throw bad(`gives ${role} no group`);
+    if (groups.some((g) => g.length > GROUP_MAX || hasControlChar(g))) {
+      throw bad(`has a group name that is too long or not on one line`);
+    }
+    map[role] = groups;
+  }
+  return map;
+}
+
+function parseAutoCreate(value: string | undefined): boolean {
+  if (blank(value)) return false;
+  const v = (value as string).trim().toLowerCase();
+  if (v === 'true' || v === '1') return true;
+  if (v === 'false' || v === '0') return false;
+  throw new Error('TRANSCODA_OIDC_AUTO_CREATE must be true or false');
+}
+
 function parseSecret(env: OidcEnv, readFile: (path: string) => string): string | null {
   const inline = !blank(env.clientSecret);
   const file = !blank(env.clientSecretFile);
@@ -142,6 +212,9 @@ export function parseOidcConfig(
         ['TRANSCODA_OIDC_CLIENT_SECRET_FILE', env.clientSecretFile],
         ['TRANSCODA_OIDC_NAME', env.name],
         ['TRANSCODA_OIDC_SCOPES', env.scopes],
+        ['TRANSCODA_OIDC_GROUPS_CLAIM', env.groupsClaim],
+        ['TRANSCODA_OIDC_ROLE_MAP', env.roleMap],
+        ['TRANSCODA_OIDC_AUTO_CREATE', env.autoCreate],
       ] as const
     ).find(([, v]) => !blank(v));
     if (stray) throw new Error(`${stray[0]} needs TRANSCODA_OIDC_ISSUER`);
@@ -149,11 +222,20 @@ export function parseOidcConfig(
   }
   const issuer = parseIssuer(env.issuer as string);
   if (blank(env.clientId)) throw new Error('TRANSCODA_OIDC_ISSUER needs TRANSCODA_OIDC_CLIENT_ID');
+  const roleMap = blank(env.roleMap) ? null : parseRoleMap(env.roleMap as string);
+  const autoCreate = parseAutoCreate(env.autoCreate);
+  // A new account needs a role, and only the map can give one.
+  if (autoCreate && roleMap === null) {
+    throw new Error('TRANSCODA_OIDC_AUTO_CREATE needs TRANSCODA_OIDC_ROLE_MAP');
+  }
   return {
     issuer,
     clientId: (env.clientId as string).trim(),
     clientSecret: parseSecret(env, readFile),
     name: parseName(env.name),
     scopes: parseScopes(env.scopes),
+    groupsClaim: parseGroupsClaim(env.groupsClaim),
+    roleMap,
+    autoCreate,
   };
 }

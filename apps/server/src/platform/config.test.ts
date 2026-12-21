@@ -333,6 +333,9 @@ describe('loadConfig', () => {
         clientSecret: null,
         name: 'single sign-on',
         scopes: ['openid', 'profile', 'email'],
+        groupsClaim: 'groups',
+        roleMap: null,
+        autoCreate: false,
       });
       const c = loadConfig({
         TRANSCODA_OIDC_ISSUER: ISSUER,
@@ -340,11 +343,17 @@ describe('loadConfig', () => {
         TRANSCODA_OIDC_CLIENT_SECRET: 's3cret',
         TRANSCODA_OIDC_NAME: 'Home SSO',
         TRANSCODA_OIDC_SCOPES: 'openid groups',
+        TRANSCODA_OIDC_GROUPS_CLAIM: 'roles',
+        TRANSCODA_OIDC_ROLE_MAP: 'admin=tc-admins;viewer=everyone',
+        TRANSCODA_OIDC_AUTO_CREATE: 'true',
       }).oidc;
       expect(c).toMatchObject({
         clientSecret: 's3cret',
         name: 'Home SSO',
         scopes: ['openid', 'groups'],
+        groupsClaim: 'roles',
+        roleMap: { admin: ['tc-admins'], viewer: ['everyone'] },
+        autoCreate: true,
       });
     });
 
@@ -352,6 +361,12 @@ describe('loadConfig', () => {
       const base = { TRANSCODA_OIDC_ISSUER: ISSUER, TRANSCODA_OIDC_CLIENT_ID: 'transcoda' };
       expect(() => loadConfig({ TRANSCODA_OIDC_CLIENT_ID: 'x' })).toThrow(
         new ConfigError('TRANSCODA_OIDC_CLIENT_ID needs TRANSCODA_OIDC_ISSUER'),
+      );
+      expect(() => loadConfig({ TRANSCODA_OIDC_ROLE_MAP: 'admin=a' })).toThrow(
+        new ConfigError('TRANSCODA_OIDC_ROLE_MAP needs TRANSCODA_OIDC_ISSUER'),
+      );
+      expect(() => loadConfig({ ...base, TRANSCODA_OIDC_AUTO_CREATE: 'true' })).toThrow(
+        new ConfigError('TRANSCODA_OIDC_AUTO_CREATE needs TRANSCODA_OIDC_ROLE_MAP'),
       );
       expect(() => loadConfig({ TRANSCODA_OIDC_ISSUER: ISSUER })).toThrow(
         new ConfigError('TRANSCODA_OIDC_ISSUER needs TRANSCODA_OIDC_CLIENT_ID'),

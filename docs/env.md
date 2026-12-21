@@ -72,7 +72,10 @@ Sign-in through one OpenID Connect provider (Authentik, Authelia, Keycloak, Pock
 | `TRANSCODA_OIDC_CLIENT_SECRET` | none | The client secret. Unset (and no `_FILE`): Transcoda signs in as a public client, with PKCE only. Never stored in the database or backups, never logged, and never in a Settings or API response. |
 | `TRANSCODA_OIDC_CLIENT_SECRET_FILE` | none | An absolute path to a file holding the client secret (a Docker or compose secret), read at start; surrounding whitespace is dropped. Set this or `TRANSCODA_OIDC_CLIENT_SECRET`, not both. |
 | `TRANSCODA_OIDC_NAME` | `single sign-on` | The provider's name on the sign-in page's button, "Sign in with <name>". Up to 60 characters. |
-| `TRANSCODA_OIDC_SCOPES` | `openid profile email` | The scopes Transcoda asks for, separated by spaces or commas. Must include `openid`. Transcoda only reads the ID token's issuer and subject today. |
+| `TRANSCODA_OIDC_SCOPES` | `openid profile email` | The scopes Transcoda asks for, separated by spaces or commas. Must include `openid`. Add the scope your provider needs to put groups in the ID token (often `groups`) when roles come from groups. |
+| `TRANSCODA_OIDC_GROUPS_CLAIM` | `groups` | The claim that lists a person's groups, read from the ID token (or, when the ID token has none, from the provider's userinfo). Matched by its exact name, so a namespaced claim such as `https://example.com/groups` works. Only used with `TRANSCODA_OIDC_ROLE_MAP`. |
+| `TRANSCODA_OIDC_ROLE_MAP` | none (roles set by hand) | The groups that give each role: `role=group,group` entries separated by `;`, for example `admin=tc-admins;editor=tc-editors;viewer=everyone`. Roles are `admin`, `editor`, `operator` and `viewer`; a role left out is given by no group. Group names are compared exactly. For an account whose role comes from the provider, each single sign-on sets the most powerful role its groups give, and a sign-in whose groups give none is refused. See [users.md](users.md#roles-from-groups). |
+| `TRANSCODA_OIDC_AUTO_CREATE` | `false` | `true` makes an account the first time someone signs in with single sign-on, with the role their groups give; someone whose groups give no role is refused. Needs `TRANSCODA_OIDC_ROLE_MAP`. `false`: only invited or linked accounts sign in. |
 
 ## Script nodes
 

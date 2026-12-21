@@ -13,6 +13,7 @@ export function managedUser(over: Partial<ManagedUser> = {}): ManagedUser {
     disabledAt: null,
     lastSignInAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
     signInMethods: ['local'],
+    roleSource: 'manual',
     link: null,
     ...over,
   };
@@ -32,6 +33,7 @@ export function usersFixture(): ManagedUser[] {
       signInMethods: [],
       link: {
         kind: 'invite',
+        method: 'password',
         createdAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 7 * DAY).toISOString(),
         revokeTokens: false,
@@ -52,12 +54,14 @@ export function issuedLink(
   user: ManagedUser,
   kind: 'invite' | 'reset',
   revokeTokens = false,
+  method: 'password' | 'sso' = 'password',
 ): UserLinkIssued {
   const token = `tcl_${'x'.repeat(43)}`;
   return {
     user,
     link: {
       kind,
+      method,
       createdAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 7 * DAY).toISOString(),
       revokeTokens,

@@ -6,9 +6,12 @@ import { issuedLink, managedUser, usersFixture } from './testing.ts';
 const mocks = vi.hoisted(() => ({
   users: {
     list: vi.fn(),
+    sso: vi.fn(),
     invite: vi.fn(),
     issueLink: vi.fn(),
     setRole: vi.fn(),
+    setRoleSource: vi.fn(),
+    unlinkSso: vi.fn(),
     disable: vi.fn(),
     enable: vi.fn(),
   },
@@ -24,6 +27,9 @@ import { AuthContext } from '../../auth/AuthProvider.tsx';
 import { authValue } from '../../testing/auth.ts';
 import { renderAt } from '../../testing/render.tsx';
 import { UsersSection } from './UsersSection.tsx';
+
+const NO_SSO = { provider: null, rolesFromGroups: false, autoCreate: false };
+const SSO = { provider: 'Home SSO', rolesFromGroups: true, autoCreate: false };
 
 const defined = (code: string, message = code) =>
   new ORPCError(code, { defined: true, status: 409, message });
@@ -49,7 +55,16 @@ function pick(name: string, item: string) {
 
 beforeEach(() => {
   mocks.users.list.mockReset().mockResolvedValue(usersFixture());
-  for (const f of ['invite', 'issueLink', 'setRole', 'disable', 'enable'] as const) {
+  mocks.users.sso.mockReset().mockResolvedValue(NO_SSO);
+  for (const f of [
+    'invite',
+    'issueLink',
+    'setRole',
+    'setRoleSource',
+    'unlinkSso',
+    'disable',
+    'enable',
+  ] as const) {
     mocks.users[f].mockReset();
   }
   mocks.settings.get.mockReset().mockResolvedValue(settingsFixture());
@@ -268,5 +283,165 @@ describe('UsersSection', () => {
     fireEvent.change(days, { target: { value: '3' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mocks.settings.update).toHaveBeenCalledWith({ userLinkDays: 3 }));
+  });
+
+  describe('with single sign-on', () => {
+    /** The fixture with sam linked to single sign-on (and a password), and lee from the provider. */
+    function ssoUsers() {
+      const list = usersFixture();
+      const sam = list.find((u) => u.username === 'sam');
+      if (sam) sam.signInMethods = ['local', 'oidc'];
+      list.push(
+        managedUser({
+          id: 'u5',
+          username: 'lee',
+          role: 'editor',
+          roleSource: 'idp',
+          signInMethods: ['oidc'],
+        }),
+      );
+      return list;
+    }
+
+    beforeEach(() => {
+      mocks.users.sso.mockResolvedValue(SSO);
+      mocks.users.list.mockResolvedValue(ssoUsers());
+    });
+
+    it('says how each account signs in, and which roles the provider sets', async () => {
+      show();
+      await screen.findByRole('region', { name: 'Accounts' });
+      expect(within(rowOf('sam')).getByText('Password, SSO')).toBeTruthy();
+      expect(within(rowOf('admin')).getByText('Password')).toBeTruthy();
+      expect(within(rowOf('kai')).getByText('None yet')).toBeTruthy();
+      const lee = within(rowOf('lee'));
+      expect(lee.getByText('SSO')).toBeTruthy();
+      expect(lee.getByText('Editor')).toBeTruthy();
+      expect(lee.getByText('From Home SSO')).toBeTruthy();
+      expect(within(rowOf('sam')).queryByText('From Home SSO')).toBeNull();
+    });
+
+    it('offers a single sign-on link, and Remove SSO link for a linked account', async () => {
+      show();
+      await screen.findByRole('region', { name: 'Accounts' });
+      fireEvent.click(screen.getByRole('button', { name: 'Actions for sam' }));
+      expect(
+        within(screen.getByRole('menu'))
+          .getAllByRole('menuitem')
+          .map((i) => i.textContent),
+      ).toEqual([
+        'Change role',
+        'Password reset link',
+        'Single sign-on link',
+        'Remove SSO link',
+        'Disable',
+      ]);
+    });
+
+    it('invites with single sign-on when chosen, and with a password link by default', async () => {
+      const ada = managedUser({ id: 'u9', username: 'ada', status: 'invited' });
+      mocks.users.invite.mockResolvedValue(issuedLink(ada, 'invite', false, 'sso'));
+      show();
+      await screen.findByRole('region', { name: 'Accounts' });
+      fireEvent.click(screen.getByRole('button', { name: 'Invite user' }));
+      const dialog = screen.getByRole('dialog', { name: 'Invite a user' });
+      expect(
+        (within(dialog).getByRole('radio', { name: /^Password link/ }) as HTMLInputElement).checked,
+      ).toBe(true);
+      fireEvent.change(within(dialog).getByLabelText(/^User name/), { target: { value: 'ada' } });
+      fireEvent.click(within(dialog).getByRole('radio', { name: /^Single sign-on/ }));
+      expect(within(dialog).getByText(/The link lets them sign in with Home SSO/)).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create invite link' }));
+      const reveal = await screen.findByRole('region', { name: 'Invite link for ada' });
+      expect(mocks.users.invite).toHaveBeenCalledWith({
+        username: 'ada',
+        role: 'viewer',
+        method: 'sso',
+      });
+      expect(within(reveal).getByText(/links their single sign-on, no password/)).toBeTruthy();
+    });
+
+    it('offers no choice of sign-in without single sign-on', async () => {
+      mocks.users.sso.mockResolvedValue(NO_SSO);
+      show();
+      await screen.findByRole('region', { name: 'Accounts' });
+      fireEvent.click(screen.getByRole('button', { name: 'Invite user' }));
+      const dialog = screen.getByRole('dialog', { name: 'Invite a user' });
+      expect(within(dialog).queryByRole('radio', { name: /^Single sign-on/ })).toBeNull();
+      expect(within(rowOf('sam')).queryByText('Password, SSO')).toBeTruthy();
+    });
+
+    it('makes a single sign-on link at once', async () => {
+      mocks.users.issueLink.mockResolvedValue(issuedLink(managedUser(), 'reset', false, 'sso'));
+      show();
+      await screen.findByRole('region', { name: 'Accounts' });
+      pick('sam', 'Single sign-on link');
+      expect(
+        await screen.findByRole('region', { name: 'Single sign-on link for sam' }),
+      ).toBeTruthy();
+      expect(mocks.users.issueLink).toHaveBeenCalledWith({ id: 'u2', method: 'sso' });
+    });
+
+    it('shows "Set by your identity provider" instead of the picker, and switches back', async () => {
+      mocks.users.setRoleSource.mockResolvedValue(managedUser({ id: 'u5', roleSource: 'manual' }));
+      show();
+      await screen.findByRole('region', { name: 'Accounts' });
+      pick('lee', 'Change role');
+      const dialog = screen.getByRole('dialog', { name: 'Change the role of lee' });
+      expect(within(dialog).getByText('Set by your identity provider')).toBeTruthy();
+      expect(within(dialog).queryByRole('radio', { name: /^Editor/ })).toBeNull();
+      fireEvent.click(within(dialog).getByRole('radio', { name: /^Set the role here/ }));
+      expect(within(dialog).getByRole('radio', { name: /^Editor/ })).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Change role' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(mocks.users.setRoleSource).toHaveBeenCalledWith({ id: 'u5', source: 'manual' });
+      expect(mocks.users.setRole).not.toHaveBeenCalled();
+    });
+
+    it('hands a role to the provider, or sets it by hand', async () => {
+      mocks.users.setRoleSource.mockResolvedValue(managedUser({ roleSource: 'idp' }));
+      show();
+      await screen.findByRole('region', { name: 'Accounts' });
+      pick('sam', 'Change role');
+      const dialog = screen.getByRole('dialog', { name: 'Change the role of sam' });
+      fireEvent.click(within(dialog).getByRole('radio', { name: /^Use groups from Home SSO/ }));
+      expect(within(dialog).getByText(/changes at their next single sign-on/)).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Change role' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(mocks.users.setRoleSource).toHaveBeenCalledWith({ id: 'u2', source: 'idp' });
+    });
+
+    it('offers no role source without a role map', async () => {
+      mocks.users.sso.mockResolvedValue({ ...SSO, rolesFromGroups: false });
+      show();
+      await screen.findByRole('region', { name: 'Accounts' });
+      pick('sam', 'Change role');
+      const dialog = screen.getByRole('dialog', { name: 'Change the role of sam' });
+      expect(within(dialog).queryByRole('radio', { name: /^Use groups/ })).toBeNull();
+    });
+
+    it('removes an SSO link after a danger confirmation', async () => {
+      mocks.users.unlinkSso.mockResolvedValue(managedUser({ id: 'u5', signInMethods: [] }));
+      show();
+      await screen.findByRole('region', { name: 'Accounts' });
+      pick('lee', 'Remove SSO link');
+      const dialog = screen.getByRole('dialog', { name: 'Remove the SSO link of lee?' });
+      expect(within(dialog).getByText(/They have no password/)).toBeTruthy();
+      expect(within(dialog).getByText(/Their role stays Editor/)).toBeTruthy();
+      expect(document.activeElement?.textContent).toBe('Cancel');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Remove link' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(mocks.users.unlinkSso).toHaveBeenCalledWith({ id: 'u5' });
+    });
+
+    it('says when accounts are made at first sign-in', async () => {
+      mocks.users.sso.mockResolvedValue({ ...SSO, autoCreate: true });
+      show();
+      expect(
+        await screen.findByText(
+          /Home SSO groups give a role gets an account at their first sign-in/,
+        ),
+      ).toBeTruthy();
+    });
   });
 });

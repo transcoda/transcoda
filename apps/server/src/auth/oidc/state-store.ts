@@ -12,6 +12,11 @@ export interface PendingSignIn {
   returnTo: string;
   /** `link`: the account that started it, which the callback's session must still be. */
   userId: string | null;
+  /**
+   * `invite`: the invite link's secret, used up at the callback. Kept only here, in memory, for
+   * the sign-in's few minutes: it never travels in a URL.
+   */
+  linkToken: string | null;
 }
 
 interface Entry {

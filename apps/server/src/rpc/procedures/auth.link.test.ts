@@ -60,8 +60,10 @@ describe('invite and password-reset links', () => {
     expect(await info.json()).toEqual({
       username: 'sam',
       kind: 'invite',
+      method: 'password',
       expiresAt: '2026-01-08T00:00:00.000Z',
       revokeTokens: false,
+      sso: null,
     });
 
     t.clock.advance(60_000);

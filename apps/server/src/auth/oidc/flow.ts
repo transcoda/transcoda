@@ -3,13 +3,16 @@ import type { User } from '@transcoda/contract';
 import type { SsoErrorCode, SsoIntent } from '@transcoda/shared';
 import * as client from 'openid-client';
 import type { Database } from '../../db/open.ts';
+import type { UserLinkKind } from '../../db/repos/user-links.ts';
+import { findAccount, touchOidcIdentity } from '../../db/repos/users.ts';
 import {
-  addIdentity,
-  findAccount,
-  findUserIdByOidcIdentity,
-  removeOidcIdentity,
-  touchOidcIdentity,
-} from '../../db/repos/users.ts';
+  createAtFirstSignIn,
+  linkIdentity,
+  type RoleSync,
+  resolveSignIn,
+  syncRole,
+  useSsoLink,
+} from './accounts.ts';
 import { OidcFlowError, type OidcIdentity, type OidcProvider } from './provider.ts';
 import { safeReturnTo } from './return-to.ts';
 import { OidcStateStore } from './state-store.ts';
@@ -18,6 +21,7 @@ import { OidcStateStore } from './state-store.ts';
 const DEFAULT_RETURN: Record<SsoIntent, string> = {
   signin: '/',
   link: '/settings/account',
+  invite: '/',
 };
 
 const sha256 = (value: string): string => crypto.createHash('sha256').update(value).digest('hex');
@@ -29,8 +33,26 @@ function sameHash(a: string, b: string): boolean {
 }
 
 export type FinishResult =
-  | { ok: true; intent: 'signin'; user: User; returnTo: string }
+  | {
+      ok: true;
+      intent: 'signin';
+      user: User;
+      returnTo: string;
+      /** The account was made at this first sign-in (`TRANSCODA_OIDC_AUTO_CREATE`). */
+      created: boolean;
+      sync: RoleSync;
+    }
   | { ok: true; intent: 'link'; user: User; returnTo: string; identity: OidcIdentity }
+  | {
+      ok: true;
+      intent: 'invite';
+      user: User;
+      returnTo: string;
+      kind: UserLinkKind;
+      revokeTokens: boolean;
+      tokensRevoked: number;
+      sync: RoleSync;
+    }
   | {
       ok: false;
       /** Unknown when the state matched nothing: the sign-in page shows it. */
@@ -40,48 +62,6 @@ export type FinishResult =
       /** The account the identity belongs to, when there is one (the audit entry names it). */
       user: User | null;
     };
-
-/**
- * The account an SSO identity signs in as: the one linked to exactly this `(issuer, subject)`.
- * Never by email or user name. A disabled account is refused; the provider can't enable it.
- */
-export function resolveSignIn(
-  db: Database,
-  identity: OidcIdentity,
-): { user: User } | { code: 'no_account' | 'disabled'; user: User | null } {
-  const id = findUserIdByOidcIdentity(db, identity.issuer, identity.subject);
-  const account = id === null ? null : findAccount(db, id);
-  if (account === null) return { code: 'no_account', user: null };
-  if (account.disabledAt !== null) return { code: 'disabled', user: account.user };
-  return { user: account.user };
-}
-
-/**
- * Links `identity` to the account `userId`, replacing the account's earlier SSO link (one per
- * account; a changed issuer needs a new link). Refused with `taken` when the identity belongs to
- * another account.
- */
-export function linkIdentity(
-  db: Database,
-  userId: string,
-  identity: OidcIdentity,
-  now: Date,
-): 'linked' | 'taken' {
-  try {
-    return db.transaction(() => {
-      const owner = findUserIdByOidcIdentity(db, identity.issuer, identity.subject);
-      if (owner === userId) return 'linked' as const;
-      if (owner !== null) return 'taken' as const;
-      removeOidcIdentity(db, userId);
-      addIdentity(db, userId, 'oidc', identity.subject, now, identity.issuer);
-      return 'linked' as const;
-    })();
-  } catch (err) {
-    // The same subject stored under an earlier issuer, by another account.
-    if (String((err as { code?: unknown }).code).startsWith('SQLITE_CONSTRAINT')) return 'taken';
-    throw err;
-  }
-}
 
 export interface OidcServiceDeps {
   db: Database;
@@ -109,15 +89,27 @@ export class OidcService {
     return this.deps.provider.name;
   }
 
+  /** Roles can come from the provider's groups (`TRANSCODA_OIDC_ROLE_MAP`). */
+  get rolesFromGroups(): boolean {
+    return this.deps.provider.config.roleMap !== null;
+  }
+
+  /** An account is made at a person's first sign-in (`TRANSCODA_OIDC_AUTO_CREATE`). */
+  get autoCreate(): boolean {
+    return this.deps.provider.config.autoCreate;
+  }
+
   /**
    * A new sign-in: the provider URL to send the browser to, and the binding value for its
-   * `tcd_oidc` cookie. `userId` is the signed-in account for `link`. Throws `OidcFlowError` when
+   * `tcd_oidc` cookie. `userId` is the signed-in account for `link`; `linkToken` the invite link's
+   * secret for `invite`, kept here until the callback uses the link up. Throws `OidcFlowError` when
    * the provider can't be reached.
    */
   async start(input: {
     intent: SsoIntent;
     returnTo: string | null;
     userId: string | null;
+    linkToken?: string | null;
   }): Promise<{ url: URL; binding: string }> {
     const state = client.randomState();
     const nonce = client.randomNonce();
@@ -131,6 +123,7 @@ export class OidcService {
       codeVerifier,
       returnTo: safeReturnTo(input.returnTo, DEFAULT_RETURN[input.intent]),
       userId: input.intent === 'link' ? input.userId : null,
+      linkToken: input.intent === 'invite' ? (input.linkToken ?? null) : null,
     });
     return { url, binding };
   }
@@ -166,9 +159,9 @@ export class OidcService {
     ) {
       return fail('expired');
     }
-    let identity: OidcIdentity;
+    let signIn: Awaited<ReturnType<OidcProvider['finish']>>;
     try {
-      identity = await this.deps.provider.finish(input.query, {
+      signIn = await this.deps.provider.finish(input.query, {
         state,
         nonce: pending.nonce,
         codeVerifier: pending.codeVerifier,
@@ -177,7 +170,9 @@ export class OidcService {
       if (err instanceof OidcFlowError) return fail(err.code);
       throw err;
     }
+    const identity: OidcIdentity = { issuer: signIn.issuer, subject: signIn.subject };
     const { db } = this.deps;
+    const { roleMap, autoCreate } = this.deps.provider.config;
     const now = this.deps.now();
     if (pending.intent === 'link') {
       const userId = pending.userId as string;
@@ -187,9 +182,57 @@ export class OidcService {
       touchOidcIdentity(db, userId, now);
       return { ok: true, intent: 'link', user: account.user, returnTo: pending.returnTo, identity };
     }
+    if (pending.intent === 'invite') {
+      if (pending.linkToken === null) return fail('link_invalid');
+      const used = useSsoLink(db, {
+        token: pending.linkToken,
+        identity,
+        groups: signIn.claims.groups,
+        roleMap,
+        now,
+      });
+      if (!used.ok) return fail(used.code);
+      touchOidcIdentity(db, used.user.id, now);
+      return {
+        ok: true,
+        intent: 'invite',
+        user: used.user,
+        returnTo: pending.returnTo,
+        kind: used.kind,
+        revokeTokens: used.revokeTokens,
+        tokensRevoked: used.tokensRevoked,
+        sync: used.sync,
+      };
+    }
     const resolved = resolveSignIn(db, identity);
-    if ('code' in resolved) return fail(resolved.code, resolved.user);
+    if ('code' in resolved) {
+      if (resolved.code !== 'no_account' || !autoCreate || roleMap === null) {
+        return fail(resolved.code, resolved.user);
+      }
+      const created = createAtFirstSignIn(db, { identity, claims: signIn.claims, roleMap, now });
+      if (!created.ok) return fail(created.code);
+      touchOidcIdentity(db, created.user.id, now);
+      const { role } = created.user;
+      return {
+        ok: true,
+        intent: 'signin',
+        user: created.user,
+        returnTo: pending.returnTo,
+        created: true,
+        sync: { kind: 'same', role },
+      };
+    }
+    const sync = syncRole(db, resolved.user.id, signIn.claims.groups, roleMap);
+    if (sync.kind === 'no_role') return fail('no_role', resolved.user);
     touchOidcIdentity(db, resolved.user.id, now);
-    return { ok: true, intent: 'signin', user: resolved.user, returnTo: pending.returnTo };
+    const user = findAccount(db, resolved.user.id)?.user ?? resolved.user;
+    return {
+      ok: true,
+      intent: 'signin',
+      user,
+      returnTo: pending.returnTo,
+      created: false,
+      sync,
+    };
   }
 }

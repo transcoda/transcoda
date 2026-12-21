@@ -19,39 +19,9 @@ import { hashSessionId, SSO_SESSION_TTL_MS } from '../auth/sessions.ts';
 import { findSession } from '../db/repos/sessions.ts';
 import { addIdentity, findOidcIdentity } from '../db/repos/users.ts';
 import { createLogger, type LogFields } from '../platform/logger.ts';
+import { Browser, location } from './testing.ts';
 
 const PUBLIC_URL = 'https://transcoda.example.net';
-
-/** A browser's cookie jar, enough for the sign-in: the session and the sign-in binding. */
-class Browser {
-  readonly cookies = new Map<string, string>();
-
-  constructor(session?: Session) {
-    if (session) this.cookies.set(SESSION_COOKIE, session.cookie);
-  }
-
-  header(): string {
-    return [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
-  }
-
-  async get(t: TestApp, path: string, headers: Record<string, string> = {}): Promise<Response> {
-    const res = await t.app.request(path, {
-      headers: { host: HOST, cookie: this.header(), 'sec-fetch-site': 'same-origin', ...headers },
-    });
-    for (const line of res.headers.getSetCookie()) {
-      const [pair, ...attrs] = line.split(';');
-      const eq = (pair ?? '').indexOf('=');
-      const name = (pair ?? '').slice(0, eq).trim();
-      const value = (pair ?? '').slice(eq + 1).trim();
-      const gone = attrs.some((a) => /max-age=0/i.test(a.trim()));
-      if (gone || value === '') this.cookies.delete(name);
-      else this.cookies.set(name, value);
-    }
-    return res;
-  }
-}
-
-const location = (res: Response) => res.headers.get('location') ?? '';
 
 describe('single sign-on', () => {
   let t: TestApp;

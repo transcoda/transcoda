@@ -6,6 +6,7 @@ import {
   USER_LINK_DAYS_DEFAULT,
   USER_LINK_DAYS_MAX,
   USER_LINK_DAYS_MIN,
+  type UserLinkMethod,
   userLinkPath,
 } from '@transcoda/shared';
 import { z } from 'zod';
@@ -29,9 +30,11 @@ import {
   countActiveAdmins,
   findAccount,
   listAccounts,
+  type RoleSource,
   setDisabledAt,
   setLastSignIn,
   setRole,
+  setRoleSource,
   updatePasswordHash,
 } from '../db/repos/users.ts';
 
@@ -70,6 +73,7 @@ export interface IssuedLink {
   token: string;
   path: string;
   kind: UserLinkKind;
+  method: UserLinkMethod;
   createdAt: string;
   expiresAt: string;
   revokeTokens: boolean;
@@ -79,15 +83,17 @@ export interface IssuedLink {
  * A new link for the account, replacing any it had: `invite` while it has no password (an invited
  * account, or one that signs in only elsewhere), else `reset`. `createdBy` is the admin; null from
  * the command line. `revokeTokens`: using the link also revokes the account's API tokens.
+ * `method: 'sso'`: the link binds a single sign-on identity instead of setting a password.
  */
 export function issueUserLink(
   db: Database,
   account: AccountRow,
   createdBy: string | null,
   now: Date,
-  options: { revokeTokens?: boolean } = {},
+  options: { revokeTokens?: boolean; method?: UserLinkMethod } = {},
 ): IssuedLink {
   const revokeTokens = options.revokeTokens ?? false;
+  const method = options.method ?? 'password';
   const token = `${LINK_PREFIX}${crypto.randomBytes(32).toString('base64url')}`;
   const kind: UserLinkKind = account.providers.includes('local') ? 'reset' : 'invite';
   const createdAt = now.toISOString();
@@ -96,12 +102,13 @@ export function issueUserLink(
     tokenHash: hashLinkToken(token),
     userId: account.user.id,
     kind,
+    method,
     createdAt,
     createdBy,
     expiresAt,
     revokeTokens,
   });
-  return { token, path: userLinkPath(token), kind, createdAt, expiresAt, revokeTokens };
+  return { token, path: userLinkPath(token), kind, method, createdAt, expiresAt, revokeTokens };
 }
 
 function statusOf(account: AccountRow): ManagedUser['status'] {
@@ -116,11 +123,13 @@ function toManaged(account: AccountRow, link: UserLinkRow | null): ManagedUser {
     disabledAt: account.disabledAt,
     lastSignInAt: account.lastSignInAt,
     signInMethods: account.providers,
+    roleSource: account.roleSource,
     link:
       link === null || account.disabledAt !== null
         ? null
         : {
             kind: link.kind,
+            method: link.method,
             createdAt: link.createdAt,
             expiresAt: link.expiresAt,
             revokeTokens: link.revokeTokens,
@@ -153,7 +162,7 @@ export class AccountRefused extends Error {
  * Refuses a change that leaves no enabled admin who can sign in. Runs inside the change's
  * transaction, after the change, so two admins demoting each other can't both pass.
  */
-function keepAnAdmin(db: Database): void {
+export function keepAnAdmin(db: Database): void {
   if (countActiveAdmins(db) === 0) throw new AccountRefused('last-admin');
 }
 
@@ -161,29 +170,32 @@ function keepAnAdmin(db: Database): void {
  * Ends the links an admin issued once they can no longer manage users: a link outlives the session
  * that made it, so an admin about to be removed could otherwise keep one for later.
  */
-function dropLinksIssuedBy(db: Database, account: AccountRow): void {
+export function dropLinksIssuedBy(db: Database, account: AccountRow): void {
   if (account.disabledAt !== null || !permissionsOf(account.user.role).includes('users:manage')) {
     deleteUserLinksIssuedBy(db, account.user.id);
   }
 }
 
-function refuseSelf(actorId: string | null, id: string): void {
+export function refuseSelf(actorId: string | null, id: string): void {
   if (actorId === id) throw new AccountRefused('self');
 }
 
 /**
  * Sets the account's role; returns the role it had. `actorId` (the admin, null from the command
- * line) can't change their own role. A role without `users:manage` ends the links they issued.
+ * line or a sync from the provider's groups) can't change their own role. A role without
+ * `users:manage` ends the links they issued. `source`, when given, is where the role comes from
+ * from now on (an admin's change makes it `manual`).
  */
 export function changeRole(
   db: Database,
-  input: { actorId: string | null; id: string; role: RoleId },
+  input: { actorId: string | null; id: string; role: RoleId; source?: RoleSource },
 ): RoleId {
   refuseSelf(input.actorId, input.id);
   return db.transaction(() => {
     const account = findAccount(db, input.id);
     if (!account) throw new AccountRefused('not-found');
     setRole(db, input.id, input.role);
+    if (input.source !== undefined) setRoleSource(db, input.id, input.source);
     keepAnAdmin(db);
     dropLinksIssuedBy(db, { ...account, user: { ...account.user, role: input.role } });
     return account.user.role;
@@ -241,7 +253,7 @@ export function openLinkFor(
 }
 
 /**
- * Uses a link: in one transaction it is marked used (only one request can), the password is set,
+ * Uses a password link: in one transaction it is marked used (only one request can), the password is set,
  * the account gets a `local` identity if it had none, its other links go, a reset ends every
  * session the account had, and a link issued with `revokeTokens` revokes its API tokens
  * (`tokensRevoked`: how many). Null when the link could not be used (as `openLinkFor`).
@@ -257,7 +269,8 @@ export function useUserLink(
 } | null {
   return db.transaction(() => {
     const found = openLinkFor(db, input.token, input.now);
-    if (!found) return null;
+    // A single sign-on link never sets a password: the admin chose an account without one.
+    if (found?.link.method !== 'password') return null;
     if (!consumeUserLink(db, hashLinkToken(input.token), input.now)) return null;
     const { account, link } = found;
     const id = account.user.id;

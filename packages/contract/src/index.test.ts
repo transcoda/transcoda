@@ -11,6 +11,7 @@ describe('contract', () => {
       'changePassword',
       'linkInfo',
       'acceptLink',
+      'ssoInvite',
       'ssoLink',
       'unlinkSso',
     ]);

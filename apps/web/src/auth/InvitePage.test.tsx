@@ -4,13 +4,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   linkInfo: vi.fn(),
   acceptLink: vi.fn(),
+  ssoInvite: vi.fn(),
   refresh: vi.fn(),
+  leaveTo: vi.fn(),
 }));
+vi.mock('../lib/leave.ts', () => ({ leaveTo: mocks.leaveTo }));
 vi.mock('../api/client.ts', async () => {
   const orpc = await import('@orpc/client');
   return {
     api: {
-      auth: { linkInfo: mocks.linkInfo, acceptLink: mocks.acceptLink },
+      auth: {
+        linkInfo: mocks.linkInfo,
+        acceptLink: mocks.acceptLink,
+        ssoInvite: mocks.ssoInvite,
+      },
       system: { health: vi.fn().mockResolvedValue({ status: 'ok', version: '0.0.0' }) },
     },
     isDefinedError: orpc.isDefinedError,
@@ -39,9 +46,12 @@ beforeEach(() => {
   mocks.linkInfo.mockReset().mockResolvedValue({
     username: 'robin',
     kind: 'invite',
+    method: 'password',
     expiresAt: IN_A_WEEK,
     revokeTokens: false,
+    sso: null,
   });
+  mocks.ssoInvite.mockReset();
   mocks.acceptLink.mockReset().mockResolvedValue({ user: {} });
   mocks.refresh.mockReset().mockResolvedValue(undefined);
 });
@@ -176,5 +186,69 @@ describe('InvitePage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Set password and sign in' }));
     expect(await screen.findByRole('button', { name: 'Set password · wait 5 s' })).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toBe('Too many attempts. Try again shortly.');
+  });
+
+  describe('a single sign-on link', () => {
+    beforeEach(() => {
+      mocks.linkInfo.mockResolvedValue({
+        username: 'robin',
+        kind: 'invite',
+        method: 'sso',
+        expiresAt: IN_A_WEEK,
+        revokeTokens: false,
+        sso: { name: 'Home SSO' },
+      });
+    });
+
+    it('asks for no password, and sends the person to the provider', async () => {
+      mocks.leaveTo.mockReset();
+      mocks.ssoInvite.mockResolvedValue({ url: 'https://sso.example.com/authorize?state=s' });
+      open();
+      expect(await screen.findByRole('heading', { name: 'Sign in to accept' })).toBeTruthy();
+      expect(screen.getByText(/Your account on this server is robin/)).toBeTruthy();
+      expect(screen.queryByLabelText('Password')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in with Home SSO' }));
+      await waitFor(() =>
+        expect(mocks.leaveTo).toHaveBeenCalledWith('https://sso.example.com/authorize?state=s'),
+      );
+      expect(mocks.ssoInvite).toHaveBeenCalledWith({ token: TOKEN });
+      expect(mocks.acceptLink).not.toHaveBeenCalled();
+    });
+
+    it('says the link is no longer valid when the server says so', async () => {
+      mocks.ssoInvite.mockRejectedValue(defined('LINK_INVALID'));
+      open();
+      fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Home SSO' }));
+      expect(await screen.findByText(LINK_INVALID_TEXT)).toBeTruthy();
+    });
+
+    it('says when the provider could not be reached', async () => {
+      mocks.ssoInvite.mockRejectedValue(
+        new ORPCError('SSO_UNAVAILABLE', {
+          defined: true,
+          status: 409,
+          message: "Couldn't reach Home SSO. Try again in a moment.",
+        }),
+      );
+      open();
+      fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Home SSO' }));
+      expect((await screen.findByRole('alert')).textContent).toBe(
+        "Couldn't reach Home SSO. Try again in a moment.",
+      );
+    });
+
+    it('says when single sign-on is no longer set up', async () => {
+      mocks.linkInfo.mockResolvedValue({
+        username: 'robin',
+        kind: 'invite',
+        method: 'sso',
+        expiresAt: IN_A_WEEK,
+        revokeTokens: false,
+        sso: null,
+      });
+      open();
+      expect(await screen.findByText(/single sign-on is not set up on this server/)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /Sign in with/ })).toBeNull();
+    });
   });
 });

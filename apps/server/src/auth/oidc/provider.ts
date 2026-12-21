@@ -1,11 +1,17 @@
 import * as client from 'openid-client';
 import type { Logger } from '../../platform/logger.ts';
 import { isLoopbackHost, type OidcConfig } from '../../platform/oidc-config.ts';
+import { readClaims, type SignInClaims } from './claims.ts';
 
 /** Who signed in at the provider: the ID token's validated `iss` and `sub`, nothing else is trusted for matching. */
 export interface OidcIdentity {
   issuer: string;
   subject: string;
+}
+
+/** A finished sign-in at the provider: the identity, and the claims a role or a new name comes from. */
+export interface OidcSignIn extends OidcIdentity {
+  claims: SignInClaims;
 }
 
 /** How the provider is reached (default: the global `fetch`). */
@@ -69,6 +75,10 @@ export class OidcProvider {
 
   get name(): string {
     return this.deps.config.name;
+  }
+
+  get config(): OidcConfig {
+    return this.deps.config;
   }
 
   private discover(): Promise<client.Configuration> {
@@ -136,9 +146,11 @@ export class OidcProvider {
    * Finishes a sign-in from the callback's query: checks the response (`state`, `iss`, an error
    * from the provider), exchanges the code over the back channel with the PKCE verifier, and
    * validates the ID token and its `nonce`. The redirect URI is the configured one; only the
-   * query comes from the request.
+   * query comes from the request. When roles come from groups and the ID token has no groups
+   * claim, the provider's userinfo is asked (its `sub` must be the token's); the access token is
+   * used for that one request and dropped.
    */
-  async finish(query: URLSearchParams, checks: CallbackChecks): Promise<OidcIdentity> {
+  async finish(query: URLSearchParams, checks: CallbackChecks): Promise<OidcSignIn> {
     let configuration: client.Configuration;
     try {
       configuration = await this.discover();
@@ -170,7 +182,26 @@ export class OidcProvider {
     ) {
       throw this.failure('the ID token has no subject', null);
     }
-    return { issuer: claims.iss, subject: claims.sub };
+    const { config } = this.deps;
+    let read = readClaims(claims, config.groupsClaim);
+    if (
+      read.groups === null &&
+      config.roleMap !== null &&
+      configuration.serverMetadata().userinfo_endpoint !== undefined
+    ) {
+      try {
+        const info = await client.fetchUserInfo(configuration, tokens.access_token, claims.sub);
+        const extra = readClaims(info, config.groupsClaim);
+        read = {
+          preferredUsername: read.preferredUsername ?? extra.preferredUsername,
+          email: read.email ?? extra.email,
+          groups: extra.groups,
+        };
+      } catch (err) {
+        throw this.failure('userinfo refused', err);
+      }
+    }
+    return { issuer: claims.iss, subject: claims.sub, claims: read };
   }
 
   /**

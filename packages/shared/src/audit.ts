@@ -28,9 +28,13 @@ export const AUDIT_ACTIONS = [
   'user.password_reset',
   'user.reset_via_cli',
   'user.tokens_revoked',
-  // Single sign-on identities linked to an account, or removed from it.
+  // Single sign-on: identities linked to an account or removed from it, an account made at its
+  // first sign-in, a role set from the provider's groups, and where an account's role comes from.
   'user.identity_linked',
   'user.identity_unlinked',
+  'user.created_via_sso',
+  'user.role_synced',
+  'user.role_source_changed',
   // Workflows. A save that adds, changes or removes Script node code also records
   // `workflow.script_changed`; an admin accepting an imported workflow's scripts records
   // `workflow.scripts_accepted`.

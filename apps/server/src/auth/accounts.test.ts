@@ -215,6 +215,7 @@ describe('accounts', () => {
           signInMethods: [],
           link: {
             kind: 'invite',
+            method: 'password',
             createdAt: link.createdAt,
             expiresAt: link.expiresAt,
             revokeTokens: false,

@@ -96,6 +96,42 @@ export function createInvitedUser(
 }
 
 /**
+ * An account made at a person's first single sign-on (`TRANSCODA_OIDC_AUTO_CREATE`): no password,
+ * its SSO identity, and its role from the provider's groups (`role_source = 'idp'`). Throws
+ * `SQLITE_CONSTRAINT_UNIQUE` when the name is taken, `SQLITE_CONSTRAINT_PRIMARYKEY` when the
+ * identity belongs to an account already.
+ */
+export function createSsoUser(
+  db: Database,
+  input: { username: string; role: RoleId; issuer: string; subject: string },
+  now: Date,
+): User {
+  const row: UserRow = {
+    id: crypto.randomUUID(),
+    username: input.username,
+    password_hash: '',
+    role: input.role,
+    disabled_at: null,
+    last_sign_in_at: null,
+    created_at: now.toISOString(),
+    role_source: 'idp',
+  };
+  db.transaction(() => {
+    db.prepare(
+      `INSERT INTO users (id, username, password_hash, role, created_at, role_source)
+       VALUES (@id, @username, @password_hash, @role, @created_at, @role_source)`,
+    ).run(row);
+    addIdentity(db, row.id, 'oidc', input.subject, now, input.issuer);
+  })();
+  return toUser(row);
+}
+
+/** Whether an account, disabled or not, has this name (case-insensitive). */
+export function usernameTaken(db: Database, username: string): boolean {
+  return db.prepare('SELECT 1 FROM users WHERE username = ?').get(username) !== undefined;
+}
+
+/**
  * Links an account to a sign-in method. `issuer` is the provider's `iss` for `oidc` and null for
  * `local`. Throws `SQLITE_CONSTRAINT_PRIMARYKEY` when the subject belongs to an account already,
  * and `SQLITE_CONSTRAINT_UNIQUE` when this account has an identity of that provider.
@@ -297,6 +333,10 @@ export function findAccountByUsername(db: Database, username: string): AccountRo
 
 export function setRole(db: Database, id: string, role: RoleId): void {
   db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, id);
+}
+
+export function setRoleSource(db: Database, id: string, source: RoleSource): void {
+  db.prepare('UPDATE users SET role_source = ? WHERE id = ?').run(source, id);
 }
 
 /** Disables the account (`at`), or enables it again (null). */

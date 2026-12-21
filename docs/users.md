@@ -108,14 +108,35 @@ Single sign-on signs in to an account that is linked to your identity at the pro
 
 To link your own account, sign in with your password, open **Settings → Account** and choose **Link your … account** under Single sign-on. Transcoda sends you to the provider and back; from then on the button on the sign-in page signs you in. An identity can be linked to one account only, and an account has one link. **Remove link** takes it away again; it is only offered while the account has a password, so you keep a way in, and it ends your other single sign-on sessions.
 
+### Inviting with single sign-on
+
+**Invite user** on the Users page offers two ways in once single sign-on is set up: **Password link**, which lets the person choose a password, or **Single sign-on**, which gives them no password at all. A single sign-on invite is a one-time link like any other; opening it shows **Sign in with Home SSO** instead of a password form. The person signs in at the provider, and that identity is linked to the invited account, which is then signed in. The link works once and expires as a password link does.
+
+**Single sign-on link** in an account's menu makes such a link for an existing account, for example to link it again after the provider changed. It replaces any link the account had, and leaves an existing password alone.
+
+### Accounts at first sign-in
+
+With `TRANSCODA_OIDC_AUTO_CREATE=true` (and a role map, below), anyone who can sign in at your provider and whose groups give a role gets an account here at their first sign-in, with no password. Its name comes from the provider's `preferred_username`, else the part of the email address before `@`, else the subject id, with `-2`, `-3`, ... added when another account has that name. The name is only a name: the account is always found again by the provider's identity, never by its name or email address. Without `TRANSCODA_OIDC_AUTO_CREATE`, a sign-in by someone with no linked account is refused.
+
+### Roles from groups
+
+With `TRANSCODA_OIDC_ROLE_MAP`, an account's role can come from its groups at the provider instead of the Users page, for example `admin=tc-admins;editor=tc-editors;viewer=everyone`. Groups are read from the claim `TRANSCODA_OIDC_GROUPS_CLAIM` names (`groups` by default).
+
+- Accounts made at first sign-in take their role from the provider. For any other account, choose **Change role** and then **Use groups from Home SSO**; the role changes at its next single sign-on. **Set the role here** switches back, and so does choosing a role by hand.
+- At each single sign-on, such an account gets the most powerful role its groups give. A lower role narrows its API tokens at once, as a change on the Users page does.
+- When none of its groups gives a role, the sign-in is refused ("None of your groups gives a role on this server") and nothing changes. To let everyone in as a viewer, map a group everyone is in to `viewer`.
+- The groups never demote the last enabled admin: the account stays admin, the server logs a warning, and the audit log records it.
+- The Users page shows "From Home SSO" under such an account's role, and its **Change role** dialog says "Set by your identity provider" in place of the role picker.
+
 ### How it behaves
 
 - A single sign-on session lasts 7 days and doesn't extend itself, so disabling someone at the provider takes effect within a week. Signing in again is one click. Password sessions are unchanged (30 days, extended while you use Transcoda).
 - Signing in ends whatever session the browser had before and starts a new one.
 - A disabled account can't sign in with single sign-on either; only an admin here can enable it.
-- When a sign-in doesn't work, the sign-in page says why without the provider's own wording: it took too long or was started in another browser, the provider refused, no account is linked, the account is disabled, the provider could not be reached, or there were too many attempts (failures are rate-limited per address, apart from password sign-in). The server log has the provider's details.
-- Transcoda keeps only the provider's issuer and your subject id with the account, and when it was last used. It keeps no tokens from the provider and calls none of its APIs.
-- The [audit log](audit-log.md) records each sign-in with how it happened ("With single sign-on" or "With a password"), each failed single sign-on with its reason, and each link made or removed.
+- The Users page's **Sign-in** column says how each account signs in: Password, SSO, or both. **Remove SSO link** in an account's menu takes its link away and ends its single sign-on sessions; a role that came from the provider stays as it is and is set by hand from then on.
+- When a sign-in doesn't work, the sign-in page says why without the provider's own wording: it took too long or was started in another browser, the provider refused, no account is linked, the account is disabled, none of the person's groups gives a role, an invite link was no longer valid, the provider could not be reached, or there were too many attempts (failures are rate-limited per address, apart from password sign-in). The server log has the provider's details.
+- Transcoda keeps only the provider's issuer and your subject id with the account, and when it was last used. It keeps no tokens from the provider. The only provider API it may call is userinfo, at sign-in, when roles come from groups and the ID token lists none.
+- The [audit log](audit-log.md) records each sign-in with how it happened ("With single sign-on" or "With a password"), each failed single sign-on with its reason, each link made or removed, each account made at first sign-in, and each role set from groups.
 - Passwords keep working for every account that has one, and the [reset command](#locked-out) is still the way back in when the provider is down.
 - If you change `TRANSCODA_OIDC_ISSUER` (a new provider), existing links stop matching; each person links their account again.
 

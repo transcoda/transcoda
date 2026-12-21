@@ -48,6 +48,7 @@ const ACRONYMS = new Set([
   'SDH',
   'SDK',
   'SHA',
+  'SSO',
   'TMDB',
   'URL',
 ]);

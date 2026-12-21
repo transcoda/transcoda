@@ -21,6 +21,7 @@ export function LinkReveal({ issued, onDone }: { issued: UserLinkIssued; onDone(
   const url = linkUrl(issued.link.path);
   const { username } = issued.user;
   const reset = issued.link.kind === 'reset';
+  const sso = issued.link.method === 'sso';
 
   async function onCopy() {
     const result = await copyText(url, ref.current);
@@ -42,7 +43,11 @@ export function LinkReveal({ issued, onDone }: { issued: UserLinkIssued; onDone(
       <div className="reveal-head">
         <Icon name="check" size={20} />
         <h3 id={`${id}-head`}>
-          {reset ? `Password reset link for ${username}` : `Invite link for ${username}`}
+          {sso && reset
+            ? `Single sign-on link for ${username}`
+            : reset
+              ? `Password reset link for ${username}`
+              : `Invite link for ${username}`}
         </h3>
         <span className="reveal-warn">Copy it now. It won't be shown again.</span>
       </div>
@@ -63,6 +68,7 @@ export function LinkReveal({ issued, onDone }: { issued: UserLinkIssued; onDone(
       </p>
       <div className="reveal-meta">
         {`works once · expires ${fmtWhen(issued.link.expiresAt)}`}
+        {sso ? ' · links their single sign-on, no password' : ''}
         {reset ? ' · signs them out everywhere else' : ''}
         {issued.link.revokeTokens ? ' · revokes their API tokens' : ''}
       </div>

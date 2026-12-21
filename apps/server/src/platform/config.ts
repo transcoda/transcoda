@@ -533,6 +533,9 @@ function parseOidc(env: NodeJS.ProcessEnv): OidcConfig | null {
         clientSecretFile: env.TRANSCODA_OIDC_CLIENT_SECRET_FILE,
         name: env.TRANSCODA_OIDC_NAME,
         scopes: env.TRANSCODA_OIDC_SCOPES,
+        groupsClaim: env.TRANSCODA_OIDC_GROUPS_CLAIM,
+        roleMap: env.TRANSCODA_OIDC_ROLE_MAP,
+        autoCreate: env.TRANSCODA_OIDC_AUTO_CREATE,
       },
       (path) => readFileSync(path, 'utf8'),
     );

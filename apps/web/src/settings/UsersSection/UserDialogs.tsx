@@ -1,5 +1,5 @@
 import type { ManagedUser, UserLinkIssued } from '@transcoda/contract';
-import type { RoleId } from '@transcoda/shared';
+import { ROLES, type RoleId, type UserLinkMethod } from '@transcoda/shared';
 import { type SubmitEvent, useId, useState } from 'react';
 import { api, safe } from '../../api/client.ts';
 import { describeError } from '../../api/errors.ts';
@@ -22,6 +22,44 @@ export function userErrorText(err: unknown): string {
   return message;
 }
 
+/** A choice of two or more, each with a line saying what it means (the role picker's look). */
+function Choices<T extends string>({
+  legend,
+  value,
+  options,
+  onChange,
+}: {
+  legend: string;
+  value: T;
+  options: readonly { value: T; label: string; hint: string }[];
+  onChange(value: T): void;
+}) {
+  const id = useId();
+  return (
+    <fieldset className="role-picker">
+      <legend className="field-label">{legend}</legend>
+      {options.map((o) => (
+        <label key={o.value} className="role-choice">
+          <input
+            type="radio"
+            name={id}
+            value={o.value}
+            checked={value === o.value}
+            aria-describedby={`${id}-${o.value}`}
+            onChange={() => onChange(o.value)}
+          />
+          <span>
+            <span className="role-choice-label">{o.label}</span>
+            <span id={`${id}-${o.value}`} className="role-choice-hint">
+              {o.hint}
+            </span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 function DialogError({ message }: { message: string | null }) {
   if (!message) return null;
   return (
@@ -32,19 +70,27 @@ function DialogError({ message }: { message: string | null }) {
   );
 }
 
-/** "Invite user": a user name and a role; the answer carries the link, shown once. */
+/**
+ * "Invite user": a user name, a role and, when single sign-on is set up, how they sign in (a
+ * password link, or single sign-on with no password); the answer carries the link, shown once.
+ */
 export function InviteDialog({
   open,
   onClose,
   onInvited,
+  provider = null,
 }: {
   open: boolean;
   onClose(): void;
   onInvited(issued: UserLinkIssued): void;
+  /** The single sign-on provider's name; null when single sign-on is not set up. */
+  provider?: string | null;
 }) {
   const id = useId();
   const [username, setUsername] = useState('');
   const [role, setRole] = useState<RoleId>('viewer');
+  const [method, setMethod] = useState<UserLinkMethod>('password');
+  const sso = provider !== null && method === 'sso';
   const [error, setError] = useState<string | null>(null);
   const [nameIssue, setNameIssue] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,6 +100,7 @@ export function InviteDialog({
     if (busy) return;
     setUsername('');
     setRole('viewer');
+    setMethod('password');
     setError(null);
     setNameIssue(null);
     onClose();
@@ -69,7 +116,9 @@ export function InviteDialog({
     setNameIssue(null);
     setError(null);
     setBusy(true);
-    const [err, out] = await safe(api.users.invite({ username: name, role }));
+    const [err, out] = await safe(
+      api.users.invite({ username: name, role, ...(sso ? { method: 'sso' as const } : {}) }),
+    );
     setBusy(false);
     if (err || !out) {
       setError(userErrorText(err));
@@ -77,6 +126,7 @@ export function InviteDialog({
     }
     setUsername('');
     setRole('viewer');
+    setMethod('password');
     onInvited(out);
   }
 
@@ -98,8 +148,9 @@ export function InviteDialog({
     >
       <form id={`${id}-form`} className="user-form" noValidate onSubmit={submit}>
         <p>
-          The link lets them choose their own password. It works once and expires; you can make a
-          new one any time.
+          {sso
+            ? `The link lets them sign in with ${provider}, which links their account there. They get no password. It works once and expires; you can make a new one any time.`
+            : 'The link lets them choose their own password. It works once and expires; you can make a new one any time.'}
         </p>
         <div className="field">
           <label htmlFor={`${id}-name`}>
@@ -124,6 +175,25 @@ export function InviteDialog({
             </p>
           ) : null}
         </div>
+        {provider !== null ? (
+          <Choices<UserLinkMethod>
+            legend="How they sign in"
+            value={method}
+            onChange={setMethod}
+            options={[
+              {
+                value: 'password',
+                label: 'Password link',
+                hint: 'They choose a password with the link',
+              },
+              {
+                value: 'sso',
+                label: 'Single sign-on',
+                hint: `They sign in with ${provider} and get no password`,
+              },
+            ]}
+          />
+        ) : null}
         <RolePicker value={role} onChange={setRole} />
         <DialogError message={error} />
       </form>
@@ -131,27 +201,44 @@ export function InviteDialog({
   );
 }
 
-/** "Change role": the account's role, checked against the last admin by the server. */
+/**
+ * "Change role": the account's role, checked against the last admin by the server. With roles from
+ * groups (`TRANSCODA_OIDC_ROLE_MAP`), or for an account whose role already comes from there, it
+ * also says where the role comes from: set here, or by the provider's groups at each sign-in, in
+ * which case the picker gives way to "Set by your identity provider".
+ */
 export function RoleDialog({
   user,
   onClose,
   onChanged,
   returnFocusTo,
+  provider = null,
+  rolesFromGroups = false,
 }: {
   user: ManagedUser | null;
   onClose(): void;
   onChanged(): void;
   returnFocusTo: HTMLElement | null;
+  /** The single sign-on provider's name; null when single sign-on is not set up. */
+  provider?: string | null;
+  /** The server has a role map, so roles can come from groups. */
+  rolesFromGroups?: boolean;
 }) {
   const id = useId();
   const [role, setRole] = useState<RoleId | null>(null);
+  const [source, setSource] = useState<'manual' | 'idp' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const chosen = role ?? user?.role ?? 'viewer';
+  const was = user?.roleSource ?? 'manual';
+  const from = source ?? was;
+  const offerSource = rolesFromGroups || was === 'idp';
+  const name = provider ?? 'your identity provider';
 
   function close() {
     if (busy) return;
     setRole(null);
+    setSource(null);
     setError(null);
     onClose();
   }
@@ -159,19 +246,29 @@ export function RoleDialog({
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     if (!user) return;
-    if (chosen === user.role) {
+    let call: Promise<unknown> | null = null;
+    if (from === 'idp') {
+      if (was !== 'idp') call = api.users.setRoleSource({ id: user.id, source: 'idp' });
+    } else if (chosen !== user.role) {
+      // A role chosen here is set by hand from now on.
+      call = api.users.setRole({ id: user.id, role: chosen });
+    } else if (was === 'idp') {
+      call = api.users.setRoleSource({ id: user.id, source: 'manual' });
+    }
+    if (call === null) {
       close();
       return;
     }
     setBusy(true);
     setError(null);
-    const [err] = await safe(api.users.setRole({ id: user.id, role: chosen }));
+    const [err] = await safe(call);
     setBusy(false);
     if (err) {
       setError(userErrorText(err));
       return;
     }
     setRole(null);
+    setSource(null);
     onChanged();
   }
 
@@ -197,7 +294,33 @@ export function RoleDialog({
           The new role applies from their next request, to their sessions and their API tokens
           alike.
         </p>
-        <RolePicker value={chosen} onChange={setRole} />
+        {offerSource ? (
+          <Choices<'manual' | 'idp'>
+            legend="Where the role comes from"
+            value={from}
+            onChange={setSource}
+            options={[
+              { value: 'manual', label: 'Set the role here', hint: 'You choose it below' },
+              {
+                value: 'idp',
+                label: `Use groups from ${name}`,
+                hint: 'Their groups set it at each single sign-on, the most powerful one first',
+              },
+            ]}
+          />
+        ) : null}
+        {from === 'idp' ? (
+          <div className="role-from-provider" role="note">
+            <span className="role-choice-label">Set by your identity provider</span>
+            <span className="role-choice-hint">
+              {was === 'idp'
+                ? `${ROLES[user?.role ?? 'viewer'].label} now, from their groups at their last sign-in. A sign-in whose groups give no role is refused.`
+                : `It changes at their next single sign-on. Until then it stays ${ROLES[user?.role ?? 'viewer'].label}. A sign-in whose groups give no role is refused.`}
+            </span>
+          </div>
+        ) : (
+          <RolePicker value={chosen} onChange={setRole} />
+        )}
         <DialogError message={error} />
       </form>
     </Dialog>
@@ -351,6 +474,84 @@ export function DisableDialog({
           ? `This signs ${user.username} out everywhere and stops their API tokens and any open link. Their name stays on what they did. You can enable the account again later.`
           : null}
       </p>
+      <DialogError message={error} />
+    </Dialog>
+  );
+}
+
+/** "Remove SSO link": the danger confirmation; the account's single sign-on sessions end. */
+export function UnlinkSsoDialog({
+  user,
+  onClose,
+  onRemoved,
+  returnFocusTo,
+  provider = null,
+}: {
+  user: ManagedUser | null;
+  onClose(): void;
+  onRemoved(): void;
+  returnFocusTo: HTMLElement | null;
+  provider?: string | null;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  function close() {
+    if (busy) return;
+    setError(null);
+    onClose();
+  }
+
+  async function confirm() {
+    if (!user) return;
+    setBusy(true);
+    setError(null);
+    const [err] = await safe(api.users.unlinkSso({ id: user.id }));
+    setBusy(false);
+    if (err) {
+      setError(userErrorText(err));
+      return;
+    }
+    onRemoved();
+  }
+
+  const name = provider ?? 'single sign-on';
+  const parts = user
+    ? [
+        `${user.username} can no longer sign in with ${name}, and their single sign-on sessions end now.`,
+        user.signInMethods.includes('local')
+          ? 'Their password keeps working.'
+          : "They have no password, so they can't sign in until you give them a new link.",
+        user.roleSource === 'idp'
+          ? `Their role stays ${ROLES[user.role].label} and is set here from now on.`
+          : null,
+      ]
+    : [];
+
+  return (
+    <Dialog
+      open={user !== null}
+      tone="danger"
+      title={user ? `Remove the SSO link of ${user.username}?` : 'Remove SSO link'}
+      onClose={close}
+      returnFocusTo={returnFocusTo}
+      footer={
+        <>
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={close}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            disabled={busy}
+            onClick={() => void confirm()}
+          >
+            Remove link
+          </button>
+        </>
+      }
+    >
+      <p>{parts.filter((p) => p !== null).join(' ')}</p>
       <DialogError message={error} />
     </Dialog>
   );
