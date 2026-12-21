@@ -148,6 +148,7 @@ With `TRANSCODA_OIDC_ROLE_MAP`, an account's role can come from its groups at th
 - At each single sign-on, such an account gets the most powerful role its groups give. A lower role narrows its API tokens at once, as a change on the Users page does.
 - When none of its groups gives a role, the sign-in is refused ("None of your groups gives a role on this server") and nothing changes. To let everyone in as a viewer, map a group everyone is in to `viewer`.
 - The groups never demote the last enabled admin: the account stays admin, the server logs a warning, and the audit log records it.
+- The group names show where your directory's groups are and which one makes someone an admin, so only people who manage users see them: Settings → Users lists them under "Set on the server", while anyone else reading the settings (another role, or any API token, an admin's included) sees which roles are mapped but not their groups.
 - The Users page shows "From Home SSO" under such an account's role, and its **Change role** dialog says "Set by your identity provider" in place of the role picker.
 
 ### How it behaves
