@@ -23,6 +23,11 @@ export const MeOutputSchema = z.object({
   csrfToken: z.string().nullable(),
   /** serverName is null for an anonymous caller. */
   appearance: AppearanceSchema,
+  /**
+   * Single sign-on, when the server has a provider: its name for the "Sign in with ..." button.
+   * Null when it is not set up.
+   */
+  sso: z.object({ name: z.string() }).nullable(),
 });
 export type MeOutput = z.infer<typeof MeOutputSchema>;
 
@@ -63,3 +68,16 @@ export const UserLinkUseInputSchema = z.object({
   password: NewPasswordSchema,
 });
 export type UserLinkUseInput = z.infer<typeof UserLinkUseInputSchema>;
+
+/** The signed-in person's own single sign-on link (Settings → Account). */
+export const SsoLinkOutputSchema = z.object({
+  /** The provider's name; null when single sign-on is not set up. */
+  provider: z.string().nullable(),
+  /** The link, or null when the account has none. */
+  linked: z
+    .object({ createdAt: z.iso.datetime(), lastUsedAt: z.iso.datetime().nullable() })
+    .nullable(),
+  /** The account has a password too, so removing the link leaves a way to sign in. */
+  hasPassword: z.boolean(),
+});
+export type SsoLinkOutput = z.infer<typeof SsoLinkOutputSchema>;

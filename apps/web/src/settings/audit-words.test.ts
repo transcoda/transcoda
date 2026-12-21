@@ -109,4 +109,21 @@ describe('audit words', () => {
       ),
     ).toBe('1 token, from the command line');
   });
+
+  it('says how someone signed in, and why a single sign-on failed', () => {
+    expect(detailText(entry({ action: 'auth.signed_in', details: { method: 'oidc' } }))).toBe(
+      'With single sign-on',
+    );
+    expect(detailText(entry({ action: 'auth.signed_in', details: { method: 'local' } }))).toBe(
+      'With a password',
+    );
+    // Entries from before the method was recorded say nothing.
+    expect(detailText(entry({ action: 'auth.signed_in' }))).toBeNull();
+    expect(detailText(entry({ action: 'auth.sso_failed', details: { code: 'no_account' } }))).toBe(
+      'No account is linked',
+    );
+    expect(detailText(entry({ action: 'auth.sso_failed', details: { code: 'new_code' } }))).toBe(
+      'new_code',
+    );
+  });
 });

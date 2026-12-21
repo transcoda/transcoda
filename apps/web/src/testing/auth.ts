@@ -27,6 +27,7 @@ export function authValue(
     status: 'authenticated',
     blockedHost: null,
     appearance: { theme: 'system', serverName: null },
+    sso: null,
     setAppearance: () => {},
     refresh: async () => {},
     logout: async () => {},

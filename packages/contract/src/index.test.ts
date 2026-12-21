@@ -11,6 +11,8 @@ describe('contract', () => {
       'changePassword',
       'linkInfo',
       'acceptLink',
+      'ssoLink',
+      'unlinkSso',
     ]);
     expect(Object.keys(contract.system)).toEqual([
       'health',

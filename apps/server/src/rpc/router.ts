@@ -53,6 +53,8 @@ export function createRouter(): Router {
       changePassword: auth.changePassword,
       linkInfo: auth.linkInfo,
       acceptLink: auth.acceptLink,
+      ssoLink: auth.ssoLink,
+      unlinkSso: auth.unlinkSso,
     },
     tokens: {
       create: tokens.create,

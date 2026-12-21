@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { findSession } from '../db/repos/sessions.ts';
 import { createUser } from '../db/repos/users.ts';
 import { createTestDb } from '../db/testing.ts';
-import { hashSessionId, SESSION_TTL_MS, SessionService } from './sessions.ts';
+import { hashSessionId, SESSION_TTL_MS, SessionService, SSO_SESSION_TTL_MS } from './sessions.ts';
 
 function setup() {
   const db = createTestDb();
@@ -69,6 +69,21 @@ describe('SessionService', () => {
     expect(within).not.toBeNull();
     expect(within).not.toHaveProperty('renewedExpiresAt');
     expect(findSession(db, h)?.expiresAt).toBe(e1);
+  });
+
+  it('an SSO session lasts 7 days and never slides', () => {
+    const { db, svc, user, clock } = setup();
+    const { id, expiresAt } = svc.create(user.id, 'oidc');
+    const h = hashSessionId(id);
+    expect(findSession(db, h)?.method).toBe('oidc');
+    expect(expiresAt.toISOString()).toBe(
+      new Date(Date.parse('2026-01-01T00:00:00.000Z') + SSO_SESSION_TTL_MS).toISOString(),
+    );
+    clock.advance(2 * 3600 * 1000);
+    expect(svc.verify(id)).toEqual({ userId: user.id, idHash: h });
+    expect(findSession(db, h)?.expiresAt).toBe(expiresAt.toISOString());
+    clock.advance(SSO_SESSION_TTL_MS);
+    expect(svc.verify(id)).toBeNull();
   });
 
   it('revoke makes verify return null', () => {

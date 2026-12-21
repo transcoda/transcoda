@@ -1,7 +1,7 @@
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { ORPCError } from '@orpc/server';
 import { errorDefs } from '@transcoda/contract';
-import { CLIENT_ERRORS_PATH } from '@transcoda/shared';
+import { CLIENT_ERRORS_PATH, SSO_CALLBACK_PATH, SSO_START_PATH } from '@transcoda/shared';
 import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
@@ -17,6 +17,7 @@ import {
 import { JOB_LOG_PATH, jobLogResponse } from '../http/job-log.ts';
 import { JOB_POSTER_PATH, jobPosterResponse } from '../http/job-poster.ts';
 import { METRICS_PATH, metricsResponse } from '../http/metrics.ts';
+import { oidcCallbackResponse, oidcStartResponse } from '../http/oidc.ts';
 import { mountStatic } from '../http/static.ts';
 import { TEST_OUTPUT_PATH, testOutputResponse } from '../http/test-output.ts';
 import { TRIGGER_PATH, triggerResponse } from '../http/trigger.ts';
@@ -212,6 +213,17 @@ export function createApp(opts: AppOptions): Hono {
   app.post(CLIENT_ERRORS_PATH, clientErrorsBodyLimit, async (c) => {
     const { ctx, resolved } = await buildCtx(c);
     return respond(c, await clientErrors(c, resolved), ctx, resolved);
+  });
+
+  // (3h) Single sign-on: the start sends the browser to the provider, which sends it back to the
+  // callback. Plain routes: they answer with redirects, not the contract's JSON.
+  app.get(SSO_START_PATH, async (c) => {
+    const { ctx, resolved } = await buildCtx(c);
+    return respond(c, await oidcStartResponse(c, deps, resolved, ctx.remoteAddr), ctx, resolved);
+  });
+  app.get(SSO_CALLBACK_PATH, async (c) => {
+    const { ctx, resolved } = await buildCtx(c);
+    return respond(c, await oidcCallbackResponse(c, deps, resolved, ctx.remoteAddr), ctx, resolved);
   });
 
   // (4) REST.

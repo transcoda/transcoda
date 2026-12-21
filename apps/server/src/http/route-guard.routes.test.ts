@@ -1,4 +1,4 @@
-import { CLIENT_ERRORS_PATH } from '@transcoda/shared';
+import { CLIENT_ERRORS_PATH, SSO_CALLBACK_PATH, SSO_START_PATH } from '@transcoda/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp, type TestApp } from '../app/testing/app.ts';
 import {
@@ -15,6 +15,7 @@ import { CLIENT_ERRORS_RULE } from './client-errors/client-errors.ts';
 import { JOB_LOG_PATH, JOB_LOG_RULE } from './job-log.ts';
 import { JOB_POSTER_PATH, JOB_POSTER_RULE } from './job-poster.ts';
 import { METRICS_PATH, METRICS_RULE } from './metrics.ts';
+import { SSO_CALLBACK_RULE, SSO_START_RULE } from './oidc.ts';
 import type { RouteRule } from './route-guard.ts';
 import { TEST_OUTPUT_PATH, TEST_OUTPUT_RULE } from './test-output.ts';
 import { TRIGGER_PATH, TRIGGER_RULE } from './trigger.ts';
@@ -32,7 +33,15 @@ const RULES: Record<string, RouteRule> = {
   [METRICS_PATH]: METRICS_RULE,
   [TRIGGER_PATH]: TRIGGER_RULE,
   [CLIENT_ERRORS_PATH]: CLIENT_ERRORS_RULE,
+  [SSO_START_PATH]: SSO_START_RULE,
+  [SSO_CALLBACK_PATH]: SSO_CALLBACK_RULE,
 };
+
+/**
+ * The only plain routes anyone may call without signing in: single sign-on, where a person gets
+ * their session. A new public route is a line here, in review.
+ */
+const PUBLIC = [SSO_START_PATH, SSO_CALLBACK_PATH];
 
 /** Mounted by the app itself: middleware, the contract's handlers, MCP and the spec. */
 const NOT_PLAIN = new Set(['/*', '/api/*', '/rpc/*', '/mcp', '/api/v1/*', '/api/openapi.json']);
@@ -52,6 +61,13 @@ describe('plain HTTP routes declare what they need', () => {
   it('has a rule for every plain route the app mounts', () => {
     const mounted = new Set(t.app.routes.map((r) => r.path).filter((p) => !NOT_PLAIN.has(p)));
     expect([...mounted].sort()).toEqual(Object.keys(RULES).sort());
+  });
+
+  it('only the listed routes are public', () => {
+    const open = Object.entries(RULES)
+      .filter(([, rule]) => rule.public)
+      .map(([path]) => path);
+    expect(open.sort()).toEqual([...PUBLIC].sort());
   });
 
   it('a session gets the route its role grants and a clear refusal for the rest', async () => {

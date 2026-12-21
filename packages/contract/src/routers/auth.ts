@@ -1,5 +1,5 @@
 import { oc } from '@orpc/contract';
-import { mutationErrors, pickErrors } from '../errors.ts';
+import { authedErrors, mutationErrors, pickErrors } from '../errors.ts';
 import { publicSpec } from '../openapi.ts';
 import {
   AuthUserOutputSchema,
@@ -7,6 +7,7 @@ import {
   CredentialsSchema,
   MeOutputSchema,
   OkOutputSchema,
+  SsoLinkOutputSchema,
   UserLinkCheckInputSchema,
   UserLinkCheckOutputSchema,
   UserLinkUseInputSchema,
@@ -84,4 +85,28 @@ export const auth = {
     .errors(pickErrors('LINK_INVALID', 'RATE_LIMITED', 'CSRF_FAILED'))
     .input(UserLinkUseInputSchema)
     .output(AuthUserOutputSchema),
+  /** The signed-in person's own single sign-on link, for Settings → Account. */
+  ssoLink: oc
+    .route({
+      method: 'GET',
+      path: '/auth/sso',
+      tags: ['auth'],
+      summary: 'Your single sign-on link',
+    })
+    .errors(authedErrors)
+    .output(SsoLinkOutputSchema),
+  /**
+   * Removes the signed-in person's own single sign-on link. A person's browser session only, and
+   * only while the account has a password, so it keeps a way to sign in. Ends the account's other
+   * single sign-on sessions.
+   */
+  unlinkSso: oc
+    .route({
+      method: 'POST',
+      path: '/auth/sso/unlink',
+      tags: ['auth'],
+      summary: 'Remove your single sign-on link',
+    })
+    .errors({ ...mutationErrors, ...pickErrors('NOT_FOUND', 'SSO_LAST_SIGN_IN') })
+    .output(OkOutputSchema),
 };

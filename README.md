@@ -56,7 +56,7 @@ Transcoda gives you a visual editor to build the fix once, shows you exactly wha
 | Plugins signed and sandboxed | ✅ | not documented | not documented | not documented |
 | Prometheus metrics | ✅ | ❌ | ❌ | not documented |
 | REST API · MCP server for AI assistants | ✅ · ✅ | ✅ · community | ✅ · ❌ | ✅ · ❌ |
-| Login | users with roles, invite links · SSO [planned](https://github.com/transcoda/transcoda/issues/238) | users, roles, SSO | none; use a proxy | 💲 paid |
+| Login | users with roles, invite links, single sign-on (OpenID Connect) | users, roles, SSO | none; use a proxy | 💲 paid |
 | Runs on | Docker | Docker, Windows, macOS, Linux | Docker, pip, Windows, macOS | Docker, Windows, macOS, Linux |
 | Licence · price | GPL-3.0 · free, everything included | closed · free, Pro from $49.99/yr | GPL-3.0 · free, supporter tier | closed · free, from $59.99/yr |
 

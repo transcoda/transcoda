@@ -77,3 +77,15 @@ export function deleteOtherSessions(db: Database, userId: string, keepIdHash: st
     .prepare('DELETE FROM sessions WHERE user_id = ? AND id_hash <> ?')
     .run(userId, keepIdHash).changes;
 }
+
+/** Ends the account's sessions that started with `method`, except `keepIdHash` (the caller's). */
+export function deleteOtherSessionsByMethod(
+  db: Database,
+  userId: string,
+  method: SessionMethod,
+  keepIdHash: string,
+): number {
+  return db
+    .prepare('DELETE FROM sessions WHERE user_id = ? AND method = ? AND id_hash <> ?')
+    .run(userId, method, keepIdHash).changes;
+}

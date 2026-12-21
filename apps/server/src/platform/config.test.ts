@@ -316,6 +316,67 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ PGID: '-1' })).toThrow(ConfigError);
   });
 
+  describe('single sign-on', () => {
+    const ISSUER = 'https://sso.example.com/realms/home';
+
+    it('is off without an issuer', () => {
+      expect(loadConfig({}).oidc).toBeNull();
+      expect(loadConfig({ TRANSCODA_OIDC_ISSUER: ' ' }).oidc).toBeNull();
+    });
+
+    it('reads the provider, with the default name and scopes', () => {
+      expect(
+        loadConfig({ TRANSCODA_OIDC_ISSUER: ISSUER, TRANSCODA_OIDC_CLIENT_ID: 'transcoda' }).oidc,
+      ).toEqual({
+        issuer: ISSUER,
+        clientId: 'transcoda',
+        clientSecret: null,
+        name: 'single sign-on',
+        scopes: ['openid', 'profile', 'email'],
+      });
+      const c = loadConfig({
+        TRANSCODA_OIDC_ISSUER: ISSUER,
+        TRANSCODA_OIDC_CLIENT_ID: 'transcoda',
+        TRANSCODA_OIDC_CLIENT_SECRET: 's3cret',
+        TRANSCODA_OIDC_NAME: 'Home SSO',
+        TRANSCODA_OIDC_SCOPES: 'openid groups',
+      }).oidc;
+      expect(c).toMatchObject({
+        clientSecret: 's3cret',
+        name: 'Home SSO',
+        scopes: ['openid', 'groups'],
+      });
+    });
+
+    it('stops at start on a bad value, never repeating the secret', () => {
+      const base = { TRANSCODA_OIDC_ISSUER: ISSUER, TRANSCODA_OIDC_CLIENT_ID: 'transcoda' };
+      expect(() => loadConfig({ TRANSCODA_OIDC_CLIENT_ID: 'x' })).toThrow(
+        new ConfigError('TRANSCODA_OIDC_CLIENT_ID needs TRANSCODA_OIDC_ISSUER'),
+      );
+      expect(() => loadConfig({ TRANSCODA_OIDC_ISSUER: ISSUER })).toThrow(
+        new ConfigError('TRANSCODA_OIDC_ISSUER needs TRANSCODA_OIDC_CLIENT_ID'),
+      );
+      expect(() =>
+        loadConfig({ ...base, TRANSCODA_OIDC_ISSUER: 'http://sso.example.com' }),
+      ).toThrow(/must use https/);
+      expect(() => loadConfig({ ...base, TRANSCODA_OIDC_SCOPES: 'profile email' })).toThrow(
+        /must include openid/,
+      );
+      let message = '';
+      try {
+        loadConfig({
+          ...base,
+          TRANSCODA_OIDC_CLIENT_SECRET: 'hunter2-secret',
+          TRANSCODA_OIDC_CLIENT_SECRET_FILE: '/run/secrets/oidc',
+        });
+      } catch (err) {
+        message = (err as Error).message;
+      }
+      expect(message).toMatch(/not both/);
+      expect(message).not.toContain('hunter2');
+    });
+  });
+
   describe('plugins', () => {
     it('defaults: the plugins dir under the config dir, the host beside the entry, the official catalog', () => {
       const c = loadConfig({ TRANSCODA_CONFIG_DIR: '/data/cfg' });

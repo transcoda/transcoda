@@ -80,6 +80,7 @@ describe('auth procedures', () => {
       permissions: [],
       csrfToken: null,
       appearance: { theme: 'system', serverName: null },
+      sso: null,
     });
   });
 

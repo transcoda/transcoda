@@ -2,7 +2,8 @@ import { type ReactNode, type SubmitEvent, useEffect, useId, useRef, useState } 
 import { Icon } from './Icon.tsx';
 
 export interface CredentialsFormProps {
-  title: string;
+  /** The form's heading; none when the page around it has one (sign-in beside single sign-on). */
+  title?: string;
   /** Small caps label above the title (e.g. "First run"; the class sets the capitals). */
   eyebrow?: string;
   intro?: ReactNode;
@@ -67,11 +68,13 @@ export function CredentialsForm(props: CredentialsFormProps) {
 
   return (
     <form className="credentials" onSubmit={handleSubmit}>
-      <div className="credentials-head">
-        {props.eyebrow ? <div className="eyebrow">{props.eyebrow}</div> : null}
-        <h1>{props.title}</h1>
-        {props.intro ? <p className="lead">{props.intro}</p> : null}
-      </div>
+      {props.title !== undefined ? (
+        <div className="credentials-head">
+          {props.eyebrow ? <div className="eyebrow">{props.eyebrow}</div> : null}
+          <h1>{props.title}</h1>
+          {props.intro ? <p className="lead">{props.intro}</p> : null}
+        </div>
+      ) : null}
       <div className="field">
         <label htmlFor={userId}>Username</label>
         <input

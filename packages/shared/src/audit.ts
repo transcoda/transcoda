@@ -5,10 +5,13 @@
  * page's words for it are a `Record` keyed by this list, so the type check asks for them.
  */
 export const AUDIT_ACTIONS = [
-  // Signing in and out, the first account and passwords.
+  // Signing in and out, the first account and passwords. `auth.signed_in` says how (`method`:
+  // `local` for a password, `oidc` for single sign-on); a single sign-on that did not work is
+  // `auth.sso_failed` with its code.
   'auth.setup',
   'auth.signed_in',
   'auth.sign_in_failed',
+  'auth.sso_failed',
   'auth.signed_out',
   'auth.password_changed',
   // API tokens.
@@ -25,6 +28,9 @@ export const AUDIT_ACTIONS = [
   'user.password_reset',
   'user.reset_via_cli',
   'user.tokens_revoked',
+  // Single sign-on identities linked to an account, or removed from it.
+  'user.identity_linked',
+  'user.identity_unlinked',
   // Workflows. A save that adds, changes or removes Script node code also records
   // `workflow.script_changed`; an admin accepting an imported workflow's scripts records
   // `workflow.scripts_accepted`.

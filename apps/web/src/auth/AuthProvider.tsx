@@ -23,6 +23,8 @@ export interface AuthValue {
   blockedHost: string | null;
   /** The server's theme and name (`auth.me`); the theme is applied to the page. */
   appearance: Appearance;
+  /** Single sign-on's provider (`auth.me`), for the sign-in page's button; null when not set up. */
+  sso: { name: string } | null;
   /** After a settings save: the new appearance, applied at once. */
   setAppearance(a: Appearance): void;
   refresh(): Promise<void>;
@@ -36,6 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [permissions, setPermissions] = useState<readonly Permission[]>([]);
   const [blockedHost, setBlockedHost] = useState<string | null>(null);
+  const [sso, setSso] = useState<{ name: string } | null>(null);
   // Until auth.me answers: the theme main.tsx applied from the cache, no name.
   const [appearance, setAppearanceState] = useState<Appearance>(() => ({
     theme: cachedTheme() ?? 'system',
@@ -56,6 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAppearance(me.appearance);
     setUser(me.user);
     setPermissions(me.permissions ?? []);
+    setSso(me.sso ?? null);
     setStatus(me.setupRequired ? 'setup' : me.user ? 'authenticated' : 'anonymous');
   }, [setAppearance]);
 
@@ -98,11 +102,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       can,
       blockedHost,
       appearance,
+      sso,
       setAppearance,
       refresh,
       logout,
     }),
-    [status, user, permissions, can, blockedHost, appearance, setAppearance, refresh, logout],
+    [status, user, permissions, can, blockedHost, appearance, sso, setAppearance, refresh, logout],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

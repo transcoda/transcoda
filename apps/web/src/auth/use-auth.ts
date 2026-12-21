@@ -29,3 +29,8 @@ export function useRole(): RoleId | null {
 export function useCurrentUser(): User | null {
   return useContext(AuthContext)?.user ?? null;
 }
+
+/** Single sign-on's provider; null outside an AuthProvider or when it is not set up. */
+export function useSso(): { name: string } | null {
+  return useContext(AuthContext)?.sso ?? null;
+}

@@ -17,6 +17,11 @@ export interface RouteRule {
   humanOnly: string | null;
   /** A session's request must be same-origin (`sameOriginOk`): the file routes. */
   sameOrigin: boolean;
+  /**
+   * Anyone may call it, signed in or not: the single sign-on routes, which a person reaches before
+   * they have a session. `route-guard.routes.test.ts` accepts it only from a short list.
+   */
+  public?: true;
 }
 
 /** The refusal of a token without the scope a route or procedure needs. */
@@ -37,6 +42,7 @@ export function guardRoute(
   rule: RouteRule,
   unauthorizedHeaders: Record<string, string> = {},
 ): Response | null {
+  if (rule.public) return null;
   const { auth } = resolved;
   if (auth.kind === 'none') {
     return c.json(

@@ -45,6 +45,8 @@ const EXPECTED: Record<string, string> = {
   'auth.changePassword': 'signed-in (human)',
   'auth.linkInfo': 'public',
   'auth.acceptLink': 'public',
+  'auth.ssoLink': 'signed-in',
+  'auth.unlinkSso': 'signed-in (human)',
   'tokens.create': 'signed-in',
   'tokens.list': 'signed-in',
   'tokens.revoke': 'signed-in',

@@ -1,4 +1,4 @@
-import { implement, ORPCError } from '@orpc/server';
+import { type Implementer, implement, ORPCError } from '@orpc/server';
 import { contract, errorDefs } from '@transcoda/contract';
 import { missingPermissionText, type Permission } from '@transcoda/shared';
 import { CSRF_HEADER, verifyCsrfToken } from '../auth/csrf.ts';
@@ -6,8 +6,12 @@ import { checkOrigin, hostnameOf } from '../auth/host-check.ts';
 import { requestHost } from '../auth/request-info.ts';
 import type { AuthContext, ServerContext } from './context.ts';
 
-/** The contract implementer every procedure is built from. */
-export const os = implement(contract).$context<ServerContext>();
+/**
+ * The contract implementer every procedure is built from. Named rather than inferred, as the
+ * router is (`rpc/router.ts`): the inferred type is past what the compiler will write out (TS7056).
+ */
+export const os: Implementer<typeof contract, ServerContext & Record<never, never>, ServerContext> =
+  implement(contract).$context<ServerContext>();
 
 type SessionAuth = Extract<AuthContext, { kind: 'session' }>;
 /** A signed-in caller: a session or an API token, both carrying `user`. */

@@ -35,6 +35,11 @@ export const errorDefs = {
   },
   /** A link can't be issued for a disabled account; enable it first. */
   USER_DISABLED: { status: 409, message: 'This account is disabled. Enable it first.' },
+  /** Removing the single sign-on link would leave the account no way to sign in. */
+  SSO_LAST_SIGN_IN: {
+    status: 409,
+    message: 'Single sign-on is the only way this account signs in. Set a password first.',
+  },
   /**
    * An invite or password-reset link that is unknown, used, expired, replaced by a newer link, or
    * for an account that is disabled: one answer for all, so a link reveals nothing else.
