@@ -36,6 +36,7 @@ import { moveCopy, recycleSidecarsAfterReplace, replace } from './output.ts';
 import { runPrepare } from './prepare.ts';
 import { decideQualityGate } from './quality-gate.ts';
 import { searchQuality } from './quality-search.ts';
+import { remotePlan } from './remote.ts';
 import {
   dropBeforeReplace,
   extractedBytes,
@@ -119,6 +120,29 @@ export class Pipeline implements JobExecutor {
     const p = this.core.prepared.get(job.id);
     if (!p) throw new Error(`job ${job.id} was not prepared`);
     p.slot = slot;
+    p.remote = undefined;
+    if (slot?.worker) {
+      // A remote worker's slot: the argv rendered for that worker (pipeline/remote.ts).
+      const plan = remotePlan(p, slot);
+      if ('why' in plan) {
+        // The worker changed since the slot was granted (a new hello): back to the queue, where
+        // the next grant asks again.
+        const reason = `${slot.worker.name} cannot run it now: ${plan.why}`;
+        return this.run(job, ctl, p, async () => ({ kind: 'requeue', reason }));
+      }
+      if (plan.model !== p.model) {
+        p.model = plan.model;
+        p.plan = p.replan(plan.model);
+      }
+      p.remote = plan.render;
+      setArgs(p, plan.rendered, this.core.deps.config.ffmpegPath);
+      // "Encoded on" names the worker, and the GPU when the video encodes on it.
+      const encodedOn = plan.onGpu
+        ? slotGpuLabel(slot, this.core.deps.capabilities())
+        : slot.worker.name;
+      if (job.encodedOn !== encodedOn) job = this.core.update(job, ctl, { encodedOn });
+      return this.run(job, ctl, p, () => this.runExecute(job, ctl, p));
+    }
     // A job that only writes subtitle files encodes nothing: there is no argv to move to a GPU.
     if (slot !== null && !p.sidecarsOnly) {
       // The slot's GPU is known only now: the argv rendered at Build names none (or the pinned one).
@@ -171,6 +195,12 @@ export class Pipeline implements JobExecutor {
       if (job.encodedOn !== encodedOn) job = this.core.update(job, ctl, { encodedOn });
     }
     return this.run(job, ctl, p, () => this.runExecute(job, ctl, p));
+  }
+
+  /** Whether a remote worker's slot can run the job's encode as prepared (pipeline/remote.ts). */
+  runsOn(job: JobRow, slot: EncodeSlot): boolean {
+    const p = this.core.prepared.get(job.id);
+    return p !== undefined && !('why' in remotePlan(p, slot));
   }
 
   /**

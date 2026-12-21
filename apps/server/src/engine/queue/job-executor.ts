@@ -29,6 +29,12 @@ export interface JobExecutor {
     slot: EncodeSlot | null,
   ): Promise<ExecuteOutcome | null>;
   /**
+   * Whether a remote worker's slot (`slot.worker`) can run the job's encode, as it was prepared:
+   * the worker's ffmpeg has what the plan needs, and it takes that kind of encode. Asked only for
+   * remote slots; absent: every slot runs every job.
+   */
+  runsOn?(job: JobRow, slot: EncodeSlot): boolean;
+  /**
    * Picks up a job whose result an Approval step parked before a restart: it waits again, and
    * finishes as `execute` does once answered. Absent: such a job fails as an internal error.
    */

@@ -94,14 +94,15 @@ engine/
   media/         reading a file: probe, media info, NFO, posters, content hash
   encode/        the ffmpeg child: process, progress, stall guard, log condensing
   remote/        remote workers, the server's side: protocol (the bodies both ends share),
-                 hub (leases behind the spawner seam), remote-process, upload; testing.ts
+                 hub (leases behind the spawner seam), remote-process, upload, slots (the
+                 workers' encode slots and states); testing.ts
   verify/        verify.ts (entry), media (ffprobe runs, stream durations), durations, stream
                  checks, decode checks, types; testing.ts
   walk/          walk.ts (entry), check-source, already-processed, load-workflow, plugin context,
                  model diff (what a plugin build hook changed), types (the walk's results)
   queue/         queue service, scheduler, catch-up, media pass, run hours
-  pipeline/      pipeline.ts (entry), core, prepare, plan, encode, output, steps, branches, trace,
-                 types; testing.ts (the harness)
+  pipeline/      pipeline.ts (entry), core, prepare, plan, encode, remote (the plan for a
+                 worker's slot), output, steps, branches, trace, types; testing.ts (the harness)
   savings/       savings.ts (entry, SavingsService): likely savings, a workflow walked in the
                  background on stored probes, sized by measured results (ratios, signature,
                  file-outcome); testing.ts

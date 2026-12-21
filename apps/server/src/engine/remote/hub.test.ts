@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { findLease } from '../../db/repos/worker-leases.ts';
 import { LEASE_TTL_MS, type Lease, SHA256_HEADER } from './protocol.ts';
+import { WORKER_ONLINE_MS } from './slots.ts';
 import {
   type RemoteSetup,
   remoteSetup,
@@ -57,11 +58,10 @@ async function hello(version = SERVER_VERSION) {
   return (await res.json()) as { accepted: boolean; reason: string | null };
 }
 
-/** Hello, a queued job assigned to the worker, the engine started, and its lease taken. */
+/** Hello, a queued job waiting while this server's slot is busy, and the worker's lease for it. */
 async function leased(): Promise<{ id: string; lease: Lease }> {
   expect((await hello()).accepted).toBe(true);
   const id = await s.queued();
-  await s.t.deps.engine.start();
   let lease: Lease | null = null;
   await until('a lease', async () => {
     const res = await post('/api/workers/lease', { freeSlots: 1 });
@@ -108,12 +108,23 @@ function put(lease: Lease, bytes: Buffer, send = bytes.length): Promise<number> 
 
 const leaseState = (id: string) => findLease(s.t.db, id)?.state;
 
+/** The worker's next lease, after `last`. */
+async function nextLease(last: Lease): Promise<Lease> {
+  let lease: Lease | null = null;
+  await until('the next lease', async () => {
+    const res = await post('/api/workers/lease', { freeSlots: 1 });
+    lease = ((await res.json()) as { lease: Lease | null }).lease;
+    return lease !== null && lease.leaseId !== last.leaseId;
+  });
+  return lease as unknown as Lease;
+}
+
 describe('the worker hub', () => {
   it('serves the inputs with their sha-256, takes the lines and the output, and the job finishes', async () => {
     const { id, lease } = await leased();
     expect(lease.args.at(-1)).toBe('{output}');
     expect(lease.inputs).toEqual([{ index: 0, size: SOURCE.length, ext: 'mkv' }]);
-    expect(s.local.calls).toEqual([]);
+    expect(s.local.calls).toHaveLength(1); // only the job keeping the local slot busy
 
     const input = await call(`/api/workers/leases/${lease.leaseId}/inputs/0`);
     expect(Buffer.from(await input.arrayBuffer())).toEqual(SOURCE);
@@ -145,20 +156,55 @@ describe('the worker hub', () => {
     expect(log).toContain('Stream mapping: ok\nbad bell\n');
   });
 
-  it('loses a lease whose heartbeats stop; the attempt fails and the library is untouched', async () => {
+  it('loses a lease whose heartbeats stop: the job is queued again with its attempt, and the library is untouched', async () => {
     const { id, lease } = await leased();
     await beat(lease);
     s.t.clock.advance(LEASE_TTL_MS + 1);
     s.t.deps.workers.sweep();
     expect(leaseState(lease.leaseId)).toBe('lost');
-    // The attempt failed as retryable and the next one runs here (the assignment was for one).
-    await until('the next attempt', () => s.local.calls.length === 1);
-    expect(s.job(id)).toMatchObject({ attempt: 2, reason: 'the worker stopped answering' });
-    expect(s.workerOf(id)).toBeNull();
+    // Not the file's fault: back to the queue, the attempt and failed GPUs as they were, and the
+    // worker takes it again (this server's slot is still busy).
+    const next = await nextLease(lease);
+    expect(next.jobId).toBe(id);
+    expect(s.job(id)).toMatchObject({ attempt: 1, failedGpus: [] });
+    expect(s.local.calls).toHaveLength(1);
     expect((await s.library())['a.mkv']).toEqual(SOURCE);
-    // A late heartbeat or upload hears 410: stop and clean up.
+    // A late heartbeat or upload of the lost lease hears 410: stop and clean up.
     expect((await beat(lease)).status).toBe(410);
     expect(await put(lease, Buffer.alloc(10))).toBe(410);
+    expect((await s.library())['a.mkv']).toEqual(SOURCE);
+  });
+
+  it('a job whose worker is lost three times fails with encode, and the library is untouched', async () => {
+    const { id, lease } = await leased();
+    let current = lease;
+    for (let n = 1; n <= 3; n++) {
+      s.t.clock.advance(LEASE_TTL_MS + 1);
+      s.t.deps.workers.sweep();
+      expect(leaseState(current.leaseId)).toBe('lost');
+      if (n < 3) current = await nextLease(current);
+    }
+    await until('failed', () => s.job(id).state === 'failed');
+    expect(s.job(id)).toMatchObject({
+      attempt: 1,
+      failureCode: 'encode',
+      reason:
+        'the remote worker was lost 3 times (last: the worker stopped answering); not tried again',
+    });
+    expect(s.workerOf(id)).toBeNull();
+    expect((await s.library())['a.mkv']).toEqual(SOURCE);
+  });
+
+  it('a worker that gives up loses its lease the same way', async () => {
+    const { id, lease } = await leased();
+    await beat(lease, { failed: 'the input did not match twice' });
+    expect(leaseState(lease.leaseId)).toBe('lost');
+    const next = await nextLease(lease);
+    expect(next.jobId).toBe(id);
+    expect(s.job(id)).toMatchObject({
+      attempt: 1,
+      reason: 'the worker gave up: the input did not match twice; trying again',
+    });
     expect((await s.library())['a.mkv']).toEqual(SOURCE);
   });
 
@@ -220,7 +266,9 @@ describe('the worker hub', () => {
       exit: { code: 1, signal: null },
     });
     expect(leaseState(lease.leaseId)).toBe('released');
-    await until('the next attempt', () => s.local.calls.length === 1);
+    // Retried once, as any failed encode: the worker takes the second attempt too.
+    const next = await nextLease(lease);
+    expect(next.attempt).toBe(2);
     expect(s.job(id)).toMatchObject({
       attempt: 2,
       reason: 'ffmpeg exited 1: Error while opening encoder',
@@ -255,6 +303,44 @@ describe('the worker hub', () => {
     expect(await (await beat(lease)).json()).toMatchObject({ command: 'cancel' });
     expect(await put(lease, Buffer.alloc(10))).toBe(410);
     expect((await s.library())['a.mkv']).toEqual(SOURCE);
+  });
+
+  it('a waiting job goes to no worker that is on another version, disabled or offline; an online one takes it', async () => {
+    const at = (ms: number) => new Date(s.t.clock.now().getTime() - ms).toISOString();
+    const set = (sql: string, ...args: unknown[]) =>
+      s.t.db.prepare(`UPDATE workers SET ${sql}`).run(...args);
+    set(
+      'app_version = ?, capabilities = ?, encode_slots = 1, last_seen_at = ?',
+      '0.0.1',
+      JSON.stringify(TEST_CAPS),
+      at(0),
+    );
+    const id = await s.queued();
+    await until('ready for a slot', () => s.job(id).lane === 'encode');
+    const nothing = async () => {
+      s.t.deps.engine.scheduler.tick();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(s.t.deps.workers.liveLeases()).toEqual([]);
+      expect(s.job(id).state).not.toBe('encoding');
+      expect(s.t.deps.engine.scheduler.status().encodeSlots).toHaveLength(1);
+    };
+    await nothing(); // needs update
+    set('app_version = ?, enabled = 0', SERVER_VERSION);
+    await nothing(); // disabled
+    set('enabled = 1, last_seen_at = ?', at(WORKER_ONLINE_MS + 1));
+    await nothing(); // offline
+    expect(s.local.calls).toHaveLength(1);
+    // Its hello brings it online: its slot is listed and the job goes to it.
+    expect((await hello()).accepted).toBe(true);
+    expect(s.t.deps.engine.scheduler.status().encodeSlots.map((x) => x.label)).toEqual([
+      'Encode',
+      'Attic',
+    ]);
+    const lease = await nextLease({ leaseId: '' } as Lease);
+    expect(lease.jobId).toBe(id);
+    await until('encoding on the worker', () => s.job(id).encodedOn === 'Attic');
+    expect(s.workerOf(id)).toBe(s.workerId);
+    expect(s.local.calls).toHaveLength(1);
   });
 
   it('a worker on another version, or disabled, gets no lease; a lease is only for its own worker', async () => {

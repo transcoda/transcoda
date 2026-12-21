@@ -107,3 +107,12 @@ export function loseLiveLeases(db: Database, at: string): number {
       .run(at).changes;
   })();
 }
+
+/** How many of a job's leases were lost (their worker stopped answering, or gave up). */
+export function countLostLeases(db: Database, jobId: string): number {
+  return (
+    db
+      .prepare(`SELECT COUNT(*) AS n FROM worker_leases WHERE job_id = ? AND state = 'lost'`)
+      .get(jobId) as { n: number }
+  ).n;
+}

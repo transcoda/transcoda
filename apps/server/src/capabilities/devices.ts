@@ -419,8 +419,26 @@ export interface EncodeSlot {
   label: string;
   /** The GPU the job decodes and encodes on; null: ffmpeg's default (or the CPU). */
   device: RenderDevice | null;
-  /** The `Gpu.id` it runs on; null for the plain `encode` slot without a device. */
+  /**
+   * The `Gpu.id` it runs on; null for the plain `encode` slot without a device. A remote worker's
+   * GPU carries the worker's id (`<worker>/nvidia:0`), so a GPU a job failed on is told apart from
+   * this server's GPU of the same id.
+   */
   gpuId: string | null;
+  /** Set on a remote worker's slot (docs/workers.md): the encode runs on that worker. */
+  worker?: SlotWorker;
+}
+
+/** The worker a remote slot belongs to, and what its encode is rendered for. */
+export interface SlotWorker {
+  id: string;
+  name: string;
+  /** What it probed at its last hello: the argv is rendered for this ffmpeg and these GPUs. */
+  capabilities: Capabilities;
+  /** Whether it takes encodes that run on its CPU (Settings → Workers). */
+  cpuEncodes: boolean;
+  /** The label of the slot's GPU on that worker; null for a slot without one. */
+  gpu: string | null;
 }
 
 /** A GPU's name with what tells identical cards apart, as the encode slots label them. */
@@ -432,9 +450,13 @@ export function gpuLabel(g: Gpu): string {
 /**
  * The name of the GPU a slot encodes on, for the job's "Encoded on": the GPU's label, without the
  * "(1)" or "(2)" that tells two slots on one GPU apart, and for the one plain slot (whose label is
- * only "Encode") the pinned GPU's name.
+ * only "Encode") the pinned GPU's name. A remote worker's slot: the worker's name and its GPU's.
  */
 export function slotGpuLabel(slot: EncodeSlot, caps: Capabilities): string {
+  if (slot.worker) {
+    const { name, gpu } = slot.worker;
+    return gpu === null ? name : `${name} · ${gpu}`;
+  }
   if (slot.gpuId === null) return slot.label;
   const gpu = (caps.available ? (caps.gpus ?? []) : []).find((g) => g.id === slot.gpuId);
   if (gpu) return gpuLabel(gpu);

@@ -11,7 +11,12 @@ import {
   type WorkflowGraph,
 } from '@transcoda/shared';
 import { z } from 'zod';
-import { encodeSlots, readEncodeDevice, readGpuOrder } from '../capabilities/devices.ts';
+import {
+  type EncodeSlot,
+  encodeSlots,
+  readEncodeDevice,
+  readGpuOrder,
+} from '../capabilities/devices.ts';
 import type { Exec } from '../capabilities/ffmpeg.ts';
 import type { Database } from '../db/open.ts';
 import { actorFor } from '../db/repos/actors.ts';
@@ -118,6 +123,8 @@ export interface EngineDeps {
   timeZone?: string;
   /** Runs Script node code (script-host/script-host.ts; absent: Script nodes take their error output). */
   scripts?: ScriptRunner;
+  /** The online remote workers' encode slots, after this server's (absent: none; docs/workers.md). */
+  remoteSlots?: () => EncodeSlot[];
 }
 
 export type { Answerer };
@@ -194,9 +201,12 @@ export class EngineService {
       now: deps.now,
       ...(deps.heartbeatMs !== undefined ? { heartbeatMs: deps.heartbeatMs } : {}),
     });
-    // The encode slots now, from the GPUs, the "Encoding device" and the GPU order settings.
-    const slots = () =>
-      encodeSlots(deps.capabilities(), readEncodeDevice(deps.db), readGpuOrder(deps.db));
+    // The encode slots now, from the GPUs, the "Encoding device" and the GPU order settings, then
+    // the online remote workers' slots.
+    const slots = (): EncodeSlot[] => [
+      ...encodeSlots(deps.capabilities(), readEncodeDevice(deps.db), readGpuOrder(deps.db)),
+      ...(deps.remoteSlots?.() ?? []),
+    ];
     this.pipeline = new Pipeline({
       db: deps.db,
       config: deps.config,
@@ -218,8 +228,8 @@ export class EngineService {
       testOutputs: this.testOutputs,
       approvals: this.approvals,
       approvalRoom: this.approvalRoom,
-      otherGpuFor: (fit, failed) => {
-        const all = slots();
+      otherGpuFor: (fit, failed, runs = () => true) => {
+        const all = slots().filter(runs);
         return pickSlot(all, all, fit, failed) !== undefined;
       },
     });

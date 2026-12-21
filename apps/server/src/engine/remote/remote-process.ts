@@ -11,12 +11,14 @@ export class RemoteProcess implements RunnerProcess {
   /** What the pipeline wants: ffmpeg stopped (SIGSTOP) on the worker. */
   wantPaused = false;
   private settleDone: (r: ProcessResult) => void = () => {};
+  private failDone: (err: Error) => void = () => {};
   private ended = false;
 
   /** `onKill` ends the lease (the worker hears "cancel"); it runs once. */
   constructor(private readonly onKill: () => void) {
-    this.done = new Promise((resolve) => {
+    this.done = new Promise((resolve, reject) => {
       this.settleDone = resolve;
+      this.failDone = reject;
     });
   }
 
@@ -37,6 +39,13 @@ export class RemoteProcess implements RunnerProcess {
     if (this.ended) return;
     this.onKill();
     this.settle({ code: null, signal: 'SIGKILL' });
+  }
+
+  /** Rejects `done`, as a spawn that could not start (once; later calls are ignored). */
+  fail(err: Error): void {
+    if (this.ended) return;
+    this.ended = true;
+    this.failDone(err);
   }
 
   /** Settles `done` (once; later calls are ignored). */

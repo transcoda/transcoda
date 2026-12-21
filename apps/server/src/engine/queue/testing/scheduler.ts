@@ -71,6 +71,7 @@ interface Exec {
   job: JobRow;
   lane: Lane;
   device: RenderDevice | null;
+  slot: EncodeSlot | null;
   ctl: JobControl;
   proc: FakeProcess;
   d: Deferred<ExecuteOutcome | null>;
@@ -89,7 +90,13 @@ export class FakeExecutor implements JobExecutor {
   readonly discarded: string[] = [];
   /** When false, `execute` attaches no process (the test attaches one later). */
   attachOnExecute = true;
+  /** `<job>@<slot id>`: remote slots a job cannot run on (every other one it can). */
+  readonly refuses = new Set<string>();
   constructor(private readonly db: Database) {}
+
+  runsOn(job: JobRow, slot: EncodeSlot): boolean {
+    return !this.refuses.has(`${job.id}@${slot.id}`);
+  }
 
   prepare(job: JobRow, ctl: JobControl): Promise<PrepOutcome> {
     const d = deferred<PrepOutcome>();
@@ -110,7 +117,7 @@ export class FakeExecutor implements JobExecutor {
     const d = deferred<ExecuteOutcome | null>();
     const proc = new FakeProcess();
     this.executeOrder.push(job.id);
-    this.execs.set(job.id, { job, lane, device: slot?.device ?? null, ctl, proc, d });
+    this.execs.set(job.id, { job, lane, device: slot?.device ?? null, slot, ctl, proc, d });
     updateJob(this.db, job.id, { state: 'encoding' }, now());
     if (this.attachOnExecute) ctl.attach(proc);
     ctl.signal.addEventListener('abort', () => {
@@ -213,6 +220,33 @@ export const INTEL_SLOT: EncodeSlot = {
   label: 'Intel Arc A310 · 07:00.0',
   device: qsv('/dev/dri/renderD128'),
   gpuId: 'intel:0000:07:00.0',
+};
+/** A remote worker's NVIDIA GPU (engine/remote/slots.ts). */
+export const REMOTE_SLOT: EncodeSlot = {
+  id: 'worker:k1/encode',
+  label: 'Attic · GPU 0',
+  device: cuda(0),
+  gpuId: 'k1/nvidia:0',
+  worker: {
+    id: 'k1',
+    name: 'Attic',
+    capabilities: { available: false, path: 'ffmpeg', error: 'not probed in these tests' },
+    cpuEncodes: true,
+    gpu: 'GPU 0',
+  },
+};
+/** A remote worker's CPU slot. */
+export const REMOTE_CPU_SLOT: EncodeSlot = {
+  id: 'worker:k2/encode',
+  label: 'Shed',
+  device: null,
+  gpuId: null,
+  worker: {
+    ...(REMOTE_SLOT.worker as NonNullable<EncodeSlot['worker']>),
+    id: 'k2',
+    name: 'Shed',
+    gpu: null,
+  },
 };
 /** The second slot on the same Intel GPU (one with two video engines). */
 export const INTEL_SLOT_2: EncodeSlot = {

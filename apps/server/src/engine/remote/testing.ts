@@ -29,8 +29,10 @@ export const TEST_CAPS: Capabilities = {
 /** The test app's version (createTestApp). */
 export const SERVER_VERSION = '9.9.9';
 
-/** The bytes of the library's one file. */
+/** The bytes of the library's files. */
 export const SOURCE = Buffer.alloc(1000, 7);
+/** The file whose job keeps this server's one encode slot busy. */
+export const BUSY = 'busy.mkv';
 
 export interface RemoteSetup {
   t: TestApp;
@@ -45,8 +47,13 @@ export interface RemoteSetup {
   url: string;
   workerId: string;
   token: string;
-  /** A job queued for `a.mkv` in the library, assigned to the worker. */
+  /**
+   * The engine started (once) with this server's one encode slot busy on `busy.mkv` (its local
+   * ffmpeg never ends), then a job queued for `a.mkv`: it waits for a worker's slot.
+   */
   queued(): Promise<string>;
+  /** Queues a job for `name` in the library; its id. */
+  queue(name: string): Promise<string>;
   job(id: string): JobRow;
   /** The files at the library's top and their bytes (the recycle folder left out). */
   library(): Promise<Record<string, Buffer>>;
@@ -94,6 +101,7 @@ export async function remoteSetup(): Promise<RemoteSetup> {
   await mkdir(root, { recursive: true });
   await mkdir(scratch, { recursive: true });
   await writeFile(join(root, 'a.mkv'), SOURCE);
+  await writeFile(join(root, BUSY), SOURCE);
 
   // ffprobe: a 60 s hevc+aac mkv (h264 once encoded into the temp dir); other runs are quiet.
   const exec: Exec = async (_file, args) => {
@@ -171,6 +179,7 @@ export async function remoteSetup(): Promise<RemoteSetup> {
   const lib = await t.deps.engine.queue.createLibrary({ name: 'L', path: root });
   if ('kind' in lib) throw new Error('library');
 
+  let blocked = false;
   const setup: RemoteSetup = {
     get t() {
       return t;
@@ -186,8 +195,17 @@ export async function remoteSetup(): Promise<RemoteSetup> {
     workerId,
     token: issued.token,
     async queued() {
+      if (!blocked) {
+        blocked = true;
+        await setup.queue(BUSY);
+        await t.deps.engine.start();
+        await until('the local slot busy', () => local.calls.length === 1);
+      }
+      return setup.queue('a.mkv');
+    },
+    async queue(name) {
       const r = await t.deps.engine.queue.queue({
-        path: join(root, 'a.mkv'),
+        path: join(root, name),
         workflowId: wf,
         dryRun: false,
         force: false,
@@ -195,9 +213,7 @@ export async function remoteSetup(): Promise<RemoteSetup> {
         createdBy: admin.id,
       });
       if (r.kind !== 'queued') throw new Error('queue');
-      const id = (r.jobs[0] as JobRow).id;
-      t.deps.workers.assign(id, workerId);
-      return id;
+      return (r.jobs[0] as JobRow).id;
     },
     job: (id) => findJob(t.db, id) as JobRow,
     workerOf: (id) =>

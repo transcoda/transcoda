@@ -1,8 +1,13 @@
+import { createHash } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Capabilities } from '@transcoda/contract';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { findJob, findJobResult, updateJob } from '../../db/repos/jobs/jobs.ts';
 import { setSetting } from '../../db/repos/settings.ts';
+import { findWorker, recordWorkerHello, type WorkerRow } from '../../db/repos/workers.ts';
 import { node } from '../../workflows/testing.ts';
+import type { HeartbeatBody, Lease } from '../remote/protocol.ts';
 import { probeOf } from '../testing/builders.ts';
 import {
   caps,
@@ -10,6 +15,7 @@ import {
   file,
   line,
   queue,
+  root,
   row,
   serverLog,
   setProfile,
@@ -571,6 +577,243 @@ describe('pipeline', () => {
         'the NVIDIA GPU encode failed (Parsed_scale_cuda_1: Unsupported input format: nv16); retried with the picture changes on the CPU',
       );
       expect(warnings[1]).toMatch(/encoded in software instead$/);
+    });
+  });
+
+  describe("a remote worker's slot", () => {
+    const RTX = { id: 'nvidia:0', vendor: 'nvidia' as const, index: 0, name: 'RTX 3060' };
+    const ARC = {
+      id: 'intel:0000:07:00.0',
+      vendor: 'intel' as const,
+      index: 0,
+      name: 'Intel Arc A310',
+      renderNode: '/dev/dri/renderD128',
+      pci: '0000:07:00.0',
+    };
+    /** This server: an NVIDIA and an Intel GPU, so an auto HEVC job fits either vendor. */
+    const HERE: Capabilities = {
+      ...caps,
+      encoders: [...caps.encoders, 'hevc_nvenc', 'hevc_qsv', 'h264_qsv'],
+      hwaccels: ['cuda', 'qsv'],
+      gpus: [RTX, ARC],
+    };
+    /** A worker with one Intel GPU (and no NVENC). */
+    const INTEL_THERE: Capabilities = {
+      ...caps,
+      encoders: [...caps.encoders.filter((e) => !e.endsWith('_nvenc')), 'hevc_qsv', 'h264_qsv'],
+      hwaccels: ['qsv'],
+      gpus: [ARC],
+    };
+    const ARC_THERE = 'Attic · Intel Arc A310 · 07:00.0';
+    const hevcAuto = () =>
+      workflow(
+        line(
+          node('in', 'core:input-manual'),
+          node('ev', 'core:encode-video', { codec: 'hevc', encoder: 'auto', skipIf: 'never' }),
+          node('ro', 'core:replace-original'),
+        ),
+      );
+    /** The worker `Attic`, online on this server's version with `c` as its probe. */
+    const worker = (c: Capabilities, cpuEncodes = true): WorkerRow => {
+      t.db
+        .prepare(
+          `INSERT INTO workers (id, name, cpu_encodes, created_at) VALUES ('k1', 'Attic', ?, ?)`,
+        )
+        .run(cpuEncodes ? 1 : 0, t.clock.now().toISOString());
+      recordWorkerHello(t.db, 'k1', {
+        appVersion: t.deps.version,
+        ffmpegVersion: '9.0.2',
+        capabilities: c,
+        encodeSlots: 1,
+        at: t.clock.now().toISOString(),
+      });
+      return findWorker(t.db, 'k1') as WorkerRow;
+    };
+    /** Jobs for `names` that keep this server's encode slots busy (their ffmpeg never ends). */
+    const busyHere = async (wf: string, names: string[]) => {
+      for (const [i, name] of names.entries()) {
+        const path = join(root, 'Show', name);
+        await writeFile(path, Buffer.alloc(1000, 7));
+        await queue(path, wf);
+        if (i === 0) await t.deps.engine.start();
+        await until(`${name} encoding here`, () => spawner.calls.length === i + 1);
+      }
+    };
+    /** The lease the worker takes once the hub offers one. */
+    const leaseFor = async (w: WorkerRow): Promise<Lease> => {
+      await until('a lease', () => t.deps.workers.liveLeases().length === 1);
+      const lease = await t.deps.workers.poll(w, 1, new AbortController().signal);
+      if (lease === null || lease === 'hello') throw new Error('no lease');
+      return lease;
+    };
+    const beat = (w: WorkerRow, lease: Lease, extra: Partial<HeartbeatBody> = {}) =>
+      t.deps.workers.heartbeat(w, lease.leaseId, {
+        phase: 'encode',
+        paused: false,
+        events: [],
+        outputBytes: null,
+        ...extra,
+      });
+
+    beforeEach(() => {
+      fake.outputProbe = probeOf(
+        [
+          { type: 'video', codec: 'hevc', default: true },
+          { type: 'audio', codec: 'aac', language: 'eng', default: true },
+        ],
+        { sizeBytes: 600 },
+      );
+    });
+
+    it("waits for a busy server, then encodes on the worker's GPU with the argv rendered for it", async () => {
+      await setup({ capabilities: HERE });
+      const w = worker(INTEL_THERE);
+      const wf = hevcAuto();
+      await busyHere(wf, ['b.mkv', 'c.mkv']);
+      // Both GPUs here run NVENC and QSV; the worker's only GPU is Intel.
+      expect(spawner.calls[0]?.args).toContain('hevc_nvenc');
+      const id = await queue(file(), wf);
+      const lease = await leaseFor(w);
+      expect(lease.jobId).toBe(id);
+      const args = lease.args.join(' ');
+      expect(args).toContain('-c:0 hevc_qsv');
+      expect(args).toContain('child_device=/dev/dri/renderD128');
+      expect(args).not.toContain('_nvenc');
+      expect(args).not.toContain(root);
+      expect(lease.args.at(-1)).toBe('{output}');
+      await until('encoding there', () => row(id).encodedOn === ARC_THERE);
+      expect(t.deps.engine.scheduler.status().encodeSlots.map((x) => [x.label, x.jobId])).toEqual([
+        ['GPU 0 · RTX 3060', expect.any(String)],
+        ['Intel Arc A310 · 07:00.0', expect.any(String)],
+        [ARC_THERE, id],
+      ]);
+      beat(w, lease, { exit: { code: 0, signal: null } });
+      const out = Buffer.alloc(600, 1);
+      const sent = await t.deps.workers.upload(w, lease.leaseId, {
+        length: out.length,
+        sha256: createHash('sha256').update(out).digest('hex'),
+        body: new Blob([out]).stream(),
+      });
+      expect(sent.status).toBe(200);
+      const job = await settled(id);
+      expect(job).toMatchObject({ state: 'done', encodedOn: ARC_THERE });
+      expect(findJobResult(t.db, id)?.command).toContain('hevc_qsv');
+      expect(await readFile(file())).toEqual(out);
+      expect(spawner.calls).toHaveLength(2);
+    });
+
+    it("a GPU failure on the worker skips the worker's GPU, not this server's GPU of the same id", async () => {
+      await setup({ capabilities: HERE });
+      const w = worker(INTEL_THERE);
+      const wf = hevcAuto();
+      await busyHere(wf, ['b.mkv', 'c.mkv']);
+      const id = await queue(file(), wf);
+      const lease = await leaseFor(w);
+      beat(w, lease, {
+        events: [{ line: '[hevc_qsv @ 0x55] [error] Error initializing an MFX session: -9.' }],
+        exit: { code: 1, signal: null },
+      });
+      await until('queued again', () => row(id).failedGpus.length === 1);
+      expect(row(id)).toMatchObject({ attempt: 1, failedGpus: ['k1/intel:0000:07:00.0'] });
+      expect(row(id).reason).toMatch(
+        /^Attic · Intel Arc A310 · 07:00.0 failed .*; trying another GPU$/,
+      );
+      // The worker gets it no more; the Intel GPU here, once free, takes it.
+      await until('ready again', () => row(id).lane === 'encode');
+      expect(t.deps.workers.liveLeases()).toEqual([]);
+      await spawner.complete({ bytes: 600 });
+      await until('encoding here', () => spawner.calls.length === 3);
+      expect(spawner.calls[2]?.args).toContain('hevc_qsv');
+      await spawner.complete({ bytes: 600 });
+      expect(await settled(id)).toMatchObject({
+        state: 'done',
+        encodedOn: 'Intel Arc A310 · 07:00.0',
+      });
+    });
+
+    it('a shader upscale goes only to a worker where libplacebo runs on that GPU', async () => {
+      const vulkan = (available: boolean) =>
+        available
+          ? [{ gpuId: 'nvidia:0', available: true as const, device: 'RTX 3060' }]
+          : [{ gpuId: 'nvidia:0', available: false as const, error: 'no Vulkan driver' }];
+      const nvidia = (v: boolean): Capabilities => ({
+        ...caps,
+        encoders: [...caps.encoders, 'hevc_nvenc', 'h264_nvenc'],
+        hwaccels: ['cuda'],
+        filters: [...caps.filters, 'scale', 'setsar', 'hwupload', 'hwdownload', 'libplacebo'],
+        gpus: [RTX],
+        vulkan: vulkan(v),
+      });
+      await setup({ capabilities: nvidia(true) });
+      const w = worker(nvidia(false));
+      fake.sourceProbe = probeOf(
+        [
+          { type: 'video', codec: 'hevc', default: true, width: 640, height: 360 },
+          { type: 'audio', codec: 'aac', language: 'eng', default: true },
+        ],
+        { sizeBytes: 1000 },
+      );
+      const wf = workflow(
+        line(
+          node('in', 'core:input-manual'),
+          node('ev', 'core:encode-video', {
+            codec: 'h264',
+            encoder: 'libx264',
+            skipIf: 'never',
+            upscaleTo: '720p',
+            upscaleMethod: 'fsrcnnx',
+          }),
+          node('ro', 'core:replace-original'),
+        ),
+      );
+      await busyHere(wf, ['b.mkv']);
+      const id = await queue(file(), wf);
+      await until('ready for a slot', () => row(id).lane === 'encode');
+      t.deps.engine.scheduler.tick();
+      await new Promise((r) => setTimeout(r, 50));
+      // No Vulkan there: it waits for this server.
+      expect(t.deps.workers.liveLeases()).toEqual([]);
+      recordWorkerHello(t.db, w.id, {
+        appVersion: t.deps.version,
+        ffmpegVersion: '9.0.2',
+        capabilities: nvidia(true),
+        encodeSlots: 1,
+        at: t.clock.now().toISOString(),
+      });
+      t.deps.engine.scheduler.tick();
+      const lease = await leaseFor(w);
+      expect(lease.jobId).toBe(id);
+      // The worker's own shaders folder, on its GPU's Vulkan device.
+      expect(lease.args.join(' ')).toContain(
+        'custom_shader_path=/usr/share/transcoda/shaders/FSRCNNX_x2_8-0-4-1.glsl',
+      );
+      await until('encoding there', () => row(id).encodedOn === 'Attic');
+    });
+
+    it('a worker that takes no CPU encodes gets no software job; once it does, "Encoded on" names it', async () => {
+      await setup();
+      const w = worker(
+        { ...caps, encoders: [...caps.encoders, 'hevc_nvenc'], hwaccels: ['cuda'], gpus: [RTX] },
+        false,
+      );
+      const wf = workflow(
+        line(
+          node('in', 'core:input-manual'),
+          node('ev', 'core:encode-video', { codec: 'hevc', encoder: 'libx265', skipIf: 'never' }),
+          node('ro', 'core:replace-original'),
+        ),
+      );
+      await busyHere(wf, ['b.mkv']);
+      const id = await queue(file(), wf);
+      await until('ready for a slot', () => row(id).lane === 'encode');
+      t.deps.engine.scheduler.tick();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(t.deps.workers.liveLeases()).toEqual([]);
+      t.db.prepare('UPDATE workers SET cpu_encodes = 1').run();
+      t.deps.engine.scheduler.tick();
+      const lease = await leaseFor(w);
+      expect(lease.args).toContain('libx265');
+      await until('encoding there', () => row(id).encodedOn === 'Attic');
     });
   });
 });
