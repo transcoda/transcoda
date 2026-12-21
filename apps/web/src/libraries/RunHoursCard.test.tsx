@@ -70,12 +70,13 @@ describe('RunHoursCard', () => {
     fireEvent.pointerMove(grid, { pointerId: 1 });
     expect(last?.every).toEqual([0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 22, 23]);
 
-    // Starting on a painted hour erases.
+    // Starting on a painted hour erases. A mouse is always pointer 1, and jsdom (like a browser)
+    // refuses pointer capture for a pointer that isn't active.
     target.current = cell('Every day 22:00');
-    fireEvent.pointerDown(grid, { button: 0, pointerId: 2 });
+    fireEvent.pointerDown(grid, { button: 0, pointerId: 1 });
     target.current = cell('Every day 23:00');
-    fireEvent.pointerMove(grid, { pointerId: 2 });
-    fireEvent.pointerUp(grid, { pointerId: 2 });
+    fireEvent.pointerMove(grid, { pointerId: 1 });
+    fireEvent.pointerUp(grid, { pointerId: 1 });
     expect(last?.every).toEqual([0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13]);
   });
 
