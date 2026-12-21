@@ -217,10 +217,12 @@
   border: 1.5px solid var(--line-control);
 }
 
+/* Each option takes an equal share; the narrow padding only shows when the labels crowd it (five
+   short options, such as Encode video's Upscale to, in the inspector's width). */
 .tc-segmented button {
   flex: 1;
   min-height: 44px;
-  padding: 0 var(--sp-3);
+  padding: 0 var(--sp-1);
   border: 0;
   border-radius: var(--r-md);
   background: transparent;

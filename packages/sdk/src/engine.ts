@@ -245,18 +245,35 @@ export interface DolbyVisionConversion {
 
 /**
  * Picture changes a video encode applies before the encoder, in this order: deinterlace, crop,
- * scale (since 1.6.0). Sizes are whole pixels in the picture as it is shown (after ffmpeg turns a
- * rotated source upright), and even: 4:2:0 video has one color sample per 2×2 pixels. The render
- * refuses anything else.
+ * denoise, scale (since 1.6.0; denoise and upscaler since 1.14.0). Sizes are whole pixels in the
+ * picture as it is shown (after ffmpeg turns a rotated source upright), and even: 4:2:0 video has
+ * one color sample per 2×2 pixels. The render refuses anything else.
  */
 export interface VideoFilters {
   /** Deinterlace every frame (bwdif on the CPU, the GPU's own deinterlacer on Intel QSV). */
   deinterlace?: boolean | undefined;
   /** The part of the picture kept: its size and its top-left corner. */
   crop?: { width: number; height: number; x: number; y: number } | undefined;
+  /**
+   * Denoise after the crop and before the scale (since 1.14.0): ffmpeg's `hqdn3d` at a light or
+   * medium strength. It runs on the CPU, whatever the encoder.
+   */
+  denoise?: VideoDenoise | undefined;
   /** The output size, after the crop. */
   scale?: { width: number; height: number } | undefined;
+  /**
+   * How `scale` enlarges the picture (since 1.14.0): `lanczos` on the CPU. Needs `scale`. The
+   * output has square pixels, so `scale` is the shape a player shows (an anamorphic DVD's 720x480
+   * at 4:3 upscales to 1440x1080). Absent: ffmpeg's default scaler, keeping the pixel shape.
+   */
+  upscaler?: VideoUpscaler | undefined;
 }
+
+/** {@link VideoFilters.denoise}'s strengths (since 1.14.0). */
+export type VideoDenoise = 'light' | 'medium';
+
+/** {@link VideoFilters.upscaler}'s methods (since 1.14.0). */
+export type VideoUpscaler = 'lanczos';
 
 /**
  * Loudness normalization targets (since 1.6.0): integrated loudness (LUFS), true peak (dBTP),

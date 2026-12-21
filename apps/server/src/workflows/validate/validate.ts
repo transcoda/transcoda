@@ -63,6 +63,15 @@ function filtersNeeded(s: Record<string, JsonValue>): [string, string, string][]
   }
   if (s.crop === 'auto') needed.push(['crop', 'cropdetect', 'find black bars']);
   if (s.crop !== undefined && s.crop !== 'off') needed.push(['crop', 'crop', 'crop']);
+  if (s.upscaleTo !== undefined && s.upscaleTo !== 'off') {
+    needed.push(
+      ['upscaleTo', 'scale', 'upscale the video'],
+      ['upscaleTo', 'setsar', 'upscale the video'],
+    );
+    if (s.denoise !== undefined && s.denoise !== 'off') {
+      needed.push(['denoise', 'hqdn3d', 'denoise']);
+    }
+  }
   return needed;
 }
 

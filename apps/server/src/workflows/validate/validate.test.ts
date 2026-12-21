@@ -575,6 +575,18 @@ describe('validateWorkflow', () => {
       ],
       ['INVALID_SETTINGS', 'crop', 'Encode video: this ffmpeg has no crop filter, needed to crop'],
     ]);
+    const up = mainWith(node('ev', 'core:encode-video', { upscaleTo: '1080p', denoise: 'light' }));
+    expect(
+      validateWorkflow(
+        up,
+        ctx({ capabilities: { ...caps, filters: ['scale', 'setsar', 'hqdn3d'] } }),
+      ),
+    ).toEqual([]);
+    expect(
+      validateWorkflow(up, ctx({ capabilities: { ...caps, filters: ['scale', 'setsar'] } })).map(
+        (i) => [i.settingPath, i.message],
+      ),
+    ).toEqual([['denoise', 'Encode video: this ffmpeg has no hqdn3d filter, needed to denoise']]);
     // Settings left off need nothing.
     expect(
       validateWorkflow(mainWith(node('ev', 'core:encode-video')), ctx({ capabilities: none })),
