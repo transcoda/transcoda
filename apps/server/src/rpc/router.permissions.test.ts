@@ -61,6 +61,7 @@ const EXPECTED: Record<string, string> = {
   'users.unlinkSso': 'users:manage (human)',
   'users.disable': 'users:manage (human)',
   'users.enable': 'users:manage (human)',
+  'workers.list': 'settings:write (human)',
   'nodes.list': 'read',
   'workflows.list': 'read',
   'workflows.get': 'read',

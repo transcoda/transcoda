@@ -17,6 +17,7 @@ import * as settings from './procedures/settings.ts';
 import * as system from './procedures/system.ts';
 import * as tokens from './procedures/tokens.ts';
 import * as users from './procedures/users.ts';
+import * as workers from './procedures/workers.ts';
 import * as workflows from './procedures/workflows.ts';
 
 /**
@@ -75,6 +76,9 @@ export function createRouter(): Router {
       unlinkSso: users.unlinkSso,
       disable: users.disable,
       enable: users.enable,
+    },
+    workers: {
+      list: workers.list,
     },
     nodes: {
       list: nodes.list,

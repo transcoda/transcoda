@@ -11,6 +11,7 @@ import { QueueSection } from './QueueSection.tsx';
 import { RecycleSection } from './RecycleSection.tsx';
 import { TokensSection } from './TokensSection.tsx';
 import { UsersSection } from './UsersSection/UsersSection.tsx';
+import { WorkersSection } from './WorkersSection.tsx';
 
 /** A page inside a section (`/settings/<section>/<id>`): the sub-nav keeps its section current. */
 export interface SettingsSubPage {
@@ -31,7 +32,7 @@ export interface SettingsSection {
 }
 
 /**
- * The sections, in the design's order: General, Queue and engine, Recycle, Plugins, Users, Account,
+ * The sections, in the design's order: General, Queue and engine, Workers, Recycle, Plugins, Users, Account,
  * API tokens, Audit log, About. `/settings` opens the first one.
  */
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
@@ -47,6 +48,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     title: 'Queue and engine',
     icon: 'jobs',
     Component: QueueSection,
+    permission: 'settings:write',
+  },
+  {
+    id: 'workers',
+    title: 'Workers',
+    icon: 'server',
+    Component: WorkersSection,
     permission: 'settings:write',
   },
   {

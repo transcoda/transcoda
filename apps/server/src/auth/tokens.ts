@@ -6,7 +6,13 @@ import type {
   TokenCreateOutput,
   User,
 } from '@transcoda/contract';
-import { isTokenScope, type TokenScope, tokenScopesOf } from '@transcoda/shared';
+import {
+  isTokenScope,
+  permissionsOf,
+  type TokenScope,
+  tokenScopesOf,
+  WORKER_SCOPE,
+} from '@transcoda/shared';
 import type { Database } from '../db/open.ts';
 import {
   findTokenByHash,
@@ -20,6 +26,7 @@ import {
   touchTokenLastUsed,
 } from '../db/repos/tokens.ts';
 import { findUserById } from '../db/repos/users.ts';
+import { findWorkerByTokenId, type WorkerRow } from '../db/repos/workers.ts';
 import { type AuditService, tokenActor } from './audit.ts';
 
 export const TOKEN_PREFIX = 'tcd_';
@@ -43,6 +50,14 @@ export function looksLikeToken(value: string): boolean {
 
 export function hasScope(scopes: TokenScope[], required: TokenScope): boolean {
   return scopes.includes(required);
+}
+
+/**
+ * A worker's token (scope `worker`, docs/workers.md): accepted by the worker routes only, so
+ * everywhere else it is no token at all.
+ */
+function isWorkerToken(row: TokenRow): boolean {
+  return (row.scopes as readonly string[]).includes(WORKER_SCOPE);
 }
 
 /** Defence in depth: drop scopes that are not (or no longer) known. */
@@ -133,7 +148,7 @@ export class TokenService {
   ): { user: User; tokenId: string; tokenName: string; scopes: TokenScope[] } | null {
     if (!looksLikeToken(bearer)) return null;
     const found = findTokenByHash(this.db, hashToken(bearer));
-    if (!found) return null;
+    if (!found || isWorkerToken(found)) return null;
     const row = clean(found);
     const now = this.now();
     const live = this.live(row);
@@ -163,7 +178,49 @@ export class TokenService {
    */
   recheck(id: string): { user: User; scopes: TokenScope[] } | null {
     const found = findTokenById(this.db, id);
-    return found ? this.live(clean(found)) : null;
+    return found && !isWorkerToken(found) ? this.live(clean(found)) : null;
+  }
+
+  /**
+   * A new token for a worker the caller (`userId`) is adding: scope `worker` alone. The caller
+   * binds it to the worker's row (`workers.token_id`) in the same transaction. Shown once.
+   */
+  createForWorker(userId: string, workerName: string): { id: string; token: string } {
+    const { token, tokenHash } = generateToken();
+    const id = crypto.randomUUID();
+    insertToken(this.db, {
+      id,
+      userId,
+      name: `Worker: ${workerName}`,
+      tokenHash,
+      // Stored as the database keeps every scope list; `worker` is no TokenScope (see isWorkerToken).
+      scopes: [WORKER_SCOPE] as unknown as TokenScope[],
+      createdAt: this.now().toISOString(),
+      expiresAt: null,
+      lastUsedAt: null,
+      revokedAt: null,
+    });
+    return { id, token };
+  }
+
+  /**
+   * The worker a bearer belongs to, for the worker routes; null for any other token. The token
+   * holds the `worker` scope alone, is not revoked or expired, is bound to a worker, and the admin
+   * who added the worker may still manage workers (`settings:write`): a worker's token never does
+   * more than its owner's role, as any token. A disabled worker is still found; the routes decide
+   * what it may do.
+   */
+  authenticateWorker(bearer: string): { worker: WorkerRow; tokenId: string } | null {
+    if (!looksLikeToken(bearer)) return null;
+    const row = findTokenByHash(this.db, hashToken(bearer));
+    if (!row) return null;
+    if (row.scopes.length !== 1 || !isWorkerToken(row)) return null;
+    if (row.revokedAt !== null) return null;
+    if (row.expiresAt !== null && row.expiresAt <= this.now().toISOString()) return null;
+    const owner = findUserById(this.db, row.userId);
+    if (!owner || !permissionsOf(owner.role).includes('settings:write')) return null;
+    const worker = findWorkerByTokenId(this.db, row.id);
+    return worker ? { worker, tokenId: row.id } : null;
   }
 
   /** The owner and effective scopes of a token that may be used now; null when it may not. */
