@@ -413,7 +413,7 @@ export function imageEntries(dockerfile: string, texts: HandTexts): Entry[] {
         [
           `The image is based on Debian ${debian} (${nodeImage}) and adds Debian packages`,
           '(ca-certificates, tini, procps, the libraries jellyfin-ffmpeg and mkvtoolnix need, and',
-          "libglvnd, EGL, GLX and X11 client libraries for NVIDIA's Vulkan driver).",
+          "libglvnd, EGL and X11 client libraries for NVIDIA's Vulkan driver).",
           'Each package carries its own license; its copyright file is in the image at',
           '/usr/share/doc/<package>/copyright.',
         ].join('\n'),

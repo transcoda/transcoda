@@ -125,10 +125,12 @@ RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends "jellyfin-ffmpeg8=${JELLYFIN_FFMPEG_VERSION}" \
       "mkvtoolnix=${MKVTOOLNIX_VERSION}"; \
-    # The libraries NVIDIA's Vulkan driver loads through (libglvnd, EGL, GLX and X11 client
-    # libraries). The container toolkit mounts the driver itself only with "graphics" in
-    # NVIDIA_DRIVER_CAPABILITIES; Intel and AMD need none of this (jellyfin-ffmpeg brings Mesa).
-    apt-get install -y --no-install-recommends libglvnd0 libegl1 libglx0 libx11-6 libxext6; \
+    # The libraries NVIDIA's Vulkan driver (libGLX_nvidia.so.0) and EGL driver load: libglvnd's
+    # dispatch and EGL libraries and the X11 client libraries. The container toolkit mounts the
+    # drivers themselves only with "graphics" in NVIDIA_DRIVER_CAPABILITIES; Intel and AMD need
+    # none of this (jellyfin-ffmpeg brings Mesa). Not libglx0: it depends on Mesa's GL drivers and
+    # LLVM (about 160 MB), and the Vulkan driver does not load it.
+    apt-get install -y --no-install-recommends libglvnd0 libegl1 libx11-6 libxext6; \
     apt-get purge -y --auto-remove curl gnupg; \
     rm -rf /var/lib/apt/lists/*; \
     command -v setpriv; \

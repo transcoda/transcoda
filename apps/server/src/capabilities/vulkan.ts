@@ -15,7 +15,6 @@ export const SHADER_FILES = {
   fsrcnnx: 'FSRCNNX_x2_8-0-4-1.glsl',
   anime4k: 'Anime4K_x2_M.glsl',
 } as const;
-export type ShaderMethod = keyof typeof SHADER_FILES;
 
 /**
  * The `-init_hw_device` arguments that open `gpu`'s Vulkan device, by deriving it from the device
