@@ -21,7 +21,17 @@ export interface OidcConfig {
   roleMap: RoleMap | null;
   /** TRANSCODA_OIDC_AUTO_CREATE: make an account at a person's first sign-in (needs a role map). */
   autoCreate: boolean;
+  /**
+   * TRANSCODA_OIDC_LOGOUT: what signing out of a single sign-on session ends. `local` (default):
+   * the Transcoda session only. `idp`: the provider's session too, through its
+   * `end_session_endpoint`.
+   */
+  logout: OidcLogout;
+  /** TRANSCODA_OIDC_SESSION_DAYS: how long a single sign-on session lasts; fixed, never sliding. */
+  sessionDays: number;
 }
+
+export type OidcLogout = 'local' | 'idp';
 
 /** The groups that give each role. A role left out is given by no group. */
 export type RoleMap = Partial<Record<RoleId, readonly string[]>>;
@@ -37,11 +47,20 @@ export interface OidcEnv {
   groupsClaim: string | undefined;
   roleMap: string | undefined;
   autoCreate: string | undefined;
+  logout: string | undefined;
+  sessionDays: string | undefined;
 }
 
 export const OIDC_DEFAULT_NAME = 'single sign-on';
 export const OIDC_DEFAULT_SCOPES = ['openid', 'profile', 'email'];
 export const OIDC_DEFAULT_GROUPS_CLAIM = 'groups';
+/**
+ * A single sign-on session's default lifetime: disabling someone at the provider takes effect
+ * within a week, and signing in again is one click (docs/users.md, "Single sign-on").
+ */
+export const OIDC_DEFAULT_SESSION_DAYS = 7;
+/** At most as long as a password session (30 days), which at least slides only while in use. */
+export const OIDC_SESSION_DAYS_MAX = 30;
 const CLAIM_MAX = 200;
 const GROUP_MAX = 256;
 const NAME_MAX = 60;
@@ -170,6 +189,25 @@ function parseAutoCreate(value: string | undefined): boolean {
   throw new Error('TRANSCODA_OIDC_AUTO_CREATE must be true or false');
 }
 
+function parseLogout(value: string | undefined): OidcLogout {
+  if (blank(value)) return 'local';
+  const v = (value as string).trim().toLowerCase();
+  if (v === 'local' || v === 'idp') return v;
+  throw new Error('TRANSCODA_OIDC_LOGOUT must be local or idp');
+}
+
+function parseSessionDays(value: string | undefined): number {
+  if (blank(value)) return OIDC_DEFAULT_SESSION_DAYS;
+  const v = (value as string).trim();
+  const days = /^\d{1,3}$/.test(v) ? Number(v) : Number.NaN;
+  if (!(days >= 1 && days <= OIDC_SESSION_DAYS_MAX)) {
+    throw new Error(
+      `TRANSCODA_OIDC_SESSION_DAYS must be a whole number of days from 1 to ${OIDC_SESSION_DAYS_MAX}`,
+    );
+  }
+  return days;
+}
+
 function parseSecret(env: OidcEnv, readFile: (path: string) => string): string | null {
   const inline = !blank(env.clientSecret);
   const file = !blank(env.clientSecretFile);
@@ -215,6 +253,8 @@ export function parseOidcConfig(
         ['TRANSCODA_OIDC_GROUPS_CLAIM', env.groupsClaim],
         ['TRANSCODA_OIDC_ROLE_MAP', env.roleMap],
         ['TRANSCODA_OIDC_AUTO_CREATE', env.autoCreate],
+        ['TRANSCODA_OIDC_LOGOUT', env.logout],
+        ['TRANSCODA_OIDC_SESSION_DAYS', env.sessionDays],
       ] as const
     ).find(([, v]) => !blank(v));
     if (stray) throw new Error(`${stray[0]} needs TRANSCODA_OIDC_ISSUER`);
@@ -237,5 +277,7 @@ export function parseOidcConfig(
     groupsClaim: parseGroupsClaim(env.groupsClaim),
     roleMap,
     autoCreate,
+    logout: parseLogout(env.logout),
+    sessionDays: parseSessionDays(env.sessionDays),
   };
 }

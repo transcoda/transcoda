@@ -100,6 +100,16 @@ export class OidcService {
   }
 
   /**
+   * Where signing out of a single sign-on session sends the browser: the provider's end-session
+   * URL with `TRANSCODA_OIDC_LOGOUT=idp`, else (or when the provider has none) null, and the
+   * Transcoda session alone ends.
+   */
+  async signOutUrl(): Promise<URL | null> {
+    if (this.deps.provider.config.logout !== 'idp') return null;
+    return this.deps.provider.endSessionUrl();
+  }
+
+  /**
    * A new sign-in: the provider URL to send the browser to, and the binding value for its
    * `tcd_oidc` cookie. `userId` is the signed-in account for `link`; `linkToken` the invite link's
    * secret for `invite`, kept here until the callback uses the link up. Throws `OidcFlowError` when

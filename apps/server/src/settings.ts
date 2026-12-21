@@ -5,6 +5,7 @@ import {
   type SettingSource,
   type Settings,
   type SettingsUpdateInput,
+  type SsoSettings,
   TEST_ENCODE_KEEP_HOURS_MAX,
   type Theme,
   ThemeSchema,
@@ -13,6 +14,7 @@ import {
   AUDIT_RETENTION_DAYS_MAX,
   AUDIT_RETENTION_DAYS_MIN,
   DEFAULT_LIMITS,
+  ROLE_IDS,
   USER_LINK_DAYS_MAX,
   USER_LINK_DAYS_MIN,
 } from '@transcoda/shared';
@@ -38,6 +40,12 @@ import {
 import { listCurrentVersions } from './db/repos/workflows.ts';
 import type { Config } from './platform/config.ts';
 import type { Logger } from './platform/logger.ts';
+import {
+  OIDC_DEFAULT_GROUPS_CLAIM,
+  OIDC_DEFAULT_NAME,
+  OIDC_DEFAULT_SCOPES,
+  OIDC_DEFAULT_SESSION_DAYS,
+} from './platform/oidc-config.ts';
 import { LIMIT_BOUNDS } from './plugins/runtime/limits.ts';
 
 /**
@@ -255,6 +263,48 @@ function encodeLaneLabel(caps: Capabilities, stored: string, order: string[]): s
   return `Encode ×${n} (one per GPU, two on an Intel GPU with two video engines)`;
 }
 
+/**
+ * Single sign-on as TRANSCODA_OIDC_* set it, read-only (docs/env.md). The client secret is never
+ * read here: only whether one of its two variables is set.
+ */
+function ssoSettings(deps: SettingsDeps): SsoSettings {
+  const { config } = deps;
+  const oidc = config.oidc;
+  const secretVariable = deps.envSet.has('TRANSCODA_OIDC_CLIENT_SECRET_FILE')
+    ? 'TRANSCODA_OIDC_CLIENT_SECRET_FILE'
+    : 'TRANSCODA_OIDC_CLIENT_SECRET';
+  return {
+    status: oidc === null ? 'off' : config.publicUrl === null ? 'no-public-url' : 'on',
+    issuer: fromEnv(deps, 'TRANSCODA_OIDC_ISSUER', oidc?.issuer ?? null),
+    clientId: fromEnv(deps, 'TRANSCODA_OIDC_CLIENT_ID', oidc?.clientId ?? null),
+    clientSecret: fromEnv(deps, secretVariable, (oidc?.clientSecret ?? null) !== null),
+    name: fromEnv(deps, 'TRANSCODA_OIDC_NAME', oidc?.name ?? OIDC_DEFAULT_NAME),
+    scopes: fromEnv(deps, 'TRANSCODA_OIDC_SCOPES', oidc?.scopes ?? [...OIDC_DEFAULT_SCOPES]),
+    groupsClaim: fromEnv(
+      deps,
+      'TRANSCODA_OIDC_GROUPS_CLAIM',
+      oidc?.groupsClaim ?? OIDC_DEFAULT_GROUPS_CLAIM,
+    ),
+    roleMap: fromEnv(
+      deps,
+      'TRANSCODA_OIDC_ROLE_MAP',
+      oidc?.roleMap
+        ? ROLE_IDS.flatMap((role) => {
+            const groups = oidc.roleMap?.[role];
+            return groups ? [{ role, groups: [...groups] }] : [];
+          })
+        : null,
+    ),
+    autoCreate: fromEnv(deps, 'TRANSCODA_OIDC_AUTO_CREATE', oidc?.autoCreate ?? false),
+    logout: fromEnv(deps, 'TRANSCODA_OIDC_LOGOUT', oidc?.logout ?? 'local'),
+    sessionDays: fromEnv(
+      deps,
+      'TRANSCODA_OIDC_SESSION_DAYS',
+      oidc?.sessionDays ?? OIDC_DEFAULT_SESSION_DAYS,
+    ),
+  };
+}
+
 function isolationMode(config: Config): Settings['plugins']['isolation']['mode'] {
   if (config.pluginIsolation !== null) return 'separate-user';
   if (config.pluginIsolationOff) return 'same-user';
@@ -312,7 +362,7 @@ export function readSettings(deps: SettingsDeps): Settings {
       devDir: fromEnv(deps, 'TRANSCODA_PLUGIN_DEV_DIR', config.pluginDevDir),
     },
     audit: { retentionDays: editable(deps, 'auditRetentionDays') },
-    users: { linkDays: editable(deps, 'userLinkDays') },
+    users: { linkDays: editable(deps, 'userLinkDays'), sso: ssoSettings(deps) },
     about: { version: deps.version, node: process.versions.node },
   };
 }

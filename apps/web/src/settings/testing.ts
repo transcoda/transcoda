@@ -1,4 +1,43 @@
-import type { Settings } from '@transcoda/contract';
+import type { Settings, SsoSettings } from '@transcoda/contract';
+
+const env = <T>(variable: string, value: T, set = false) => ({ value, variable, set });
+
+/** Single sign-on not set up: no TRANSCODA_OIDC_* variable, the defaults. */
+export const SSO_OFF: SsoSettings = {
+  status: 'off',
+  issuer: env('TRANSCODA_OIDC_ISSUER', null),
+  clientId: env('TRANSCODA_OIDC_CLIENT_ID', null),
+  clientSecret: env('TRANSCODA_OIDC_CLIENT_SECRET', false),
+  name: env('TRANSCODA_OIDC_NAME', 'single sign-on'),
+  scopes: env('TRANSCODA_OIDC_SCOPES', ['openid', 'profile', 'email']),
+  groupsClaim: env('TRANSCODA_OIDC_GROUPS_CLAIM', 'groups'),
+  roleMap: env('TRANSCODA_OIDC_ROLE_MAP', null),
+  autoCreate: env('TRANSCODA_OIDC_AUTO_CREATE', false),
+  logout: env('TRANSCODA_OIDC_LOGOUT', 'local'),
+  sessionDays: env('TRANSCODA_OIDC_SESSION_DAYS', 7),
+};
+
+/** Single sign-on set up through Example SSO, signing out there too, roles from groups. */
+export const SSO_ON: SsoSettings = {
+  status: 'on',
+  issuer: env('TRANSCODA_OIDC_ISSUER', 'https://sso.example.com/realms/home', true),
+  clientId: env('TRANSCODA_OIDC_CLIENT_ID', 'transcoda', true),
+  clientSecret: env('TRANSCODA_OIDC_CLIENT_SECRET_FILE', true, true),
+  name: env('TRANSCODA_OIDC_NAME', 'Example SSO', true),
+  scopes: env('TRANSCODA_OIDC_SCOPES', ['openid', 'profile', 'email', 'groups'], true),
+  groupsClaim: env('TRANSCODA_OIDC_GROUPS_CLAIM', 'groups'),
+  roleMap: env(
+    'TRANSCODA_OIDC_ROLE_MAP',
+    [
+      { role: 'admin', groups: ['tc-admins'] },
+      { role: 'viewer', groups: ['everyone', 'family'] },
+    ],
+    true,
+  ),
+  autoCreate: env('TRANSCODA_OIDC_AUTO_CREATE', true, true),
+  logout: env('TRANSCODA_OIDC_LOGOUT', 'idp', true),
+  sessionDays: env('TRANSCODA_OIDC_SESSION_DAYS', 7),
+};
 
 /** A `settings.get` answer for the section tests: defaults everywhere, nothing set by env. */
 export function settingsFixture(): Settings {
@@ -45,7 +84,10 @@ export function settingsFixture(): Settings {
       devDir: { value: null, variable: 'TRANSCODA_PLUGIN_DEV_DIR', set: false },
     },
     audit: { retentionDays: { value: 180, default: 180, source: { kind: 'default' } } },
-    users: { linkDays: { value: 7, default: 7, source: { kind: 'default' } } },
+    users: {
+      linkDays: { value: 7, default: 7, source: { kind: 'default' } },
+      sso: SSO_OFF,
+    },
     about: { version: '1.4.0', node: '26.13.1' },
   };
 }

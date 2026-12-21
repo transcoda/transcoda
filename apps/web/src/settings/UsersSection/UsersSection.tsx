@@ -19,6 +19,7 @@ import {
 } from '../SectionForm.tsx';
 import { SettingRow, shownSource } from '../SettingRow.tsx';
 import { LinkReveal } from './LinkReveal.tsx';
+import { SsoServerValues } from './SsoServerValues.tsx';
 import {
   DisableDialog,
   InviteDialog,
@@ -40,7 +41,10 @@ function checkLinkDays(d: LinkDaysDraft): Issues<LinkDaysDraft> {
   return issue ? { linkDays: issue } : {};
 }
 
-/** "Links stay valid for": how long a new invite or reset link can be used. */
+/**
+ * "Links stay valid for": how long a new invite or reset link can be used; then, read-only, single
+ * sign-on as the server's environment sets it.
+ */
 function LinkDaysForm() {
   const id = useId();
   const form = useSettingsForm<LinkDaysDraft>({
@@ -52,33 +56,36 @@ function LinkDaysForm() {
   const { settings, draft } = form;
   if (!settings || !draft) return <SectionStatus loaded={false} error={form.loadError} />;
   return (
-    <form
-      className="settings-form users-link-days"
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault();
-        void form.save();
-      }}
-    >
-      <SettingRow
-        label="Links stay valid for"
-        hint="For invite and password-reset links made from now on"
-        source={shownSource(settings.users.linkDays)}
-        htmlFor={`${id}-days`}
+    <>
+      <form
+        className="settings-form users-link-days"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void form.save();
+        }}
       >
-        <NumberField
-          id={`${id}-days`}
-          value={draft.linkDays}
-          {...LINK_DAYS}
-          unit="days"
-          hinted
-          issue={form.issues.linkDays}
-          onChange={(v) => form.setField('linkDays', v)}
-        />
-      </SettingRow>
-      <FormError message={form.formError} />
-      <SaveRow reason={null} disabled={!form.dirty} busy={form.busy} />
-    </form>
+        <SettingRow
+          label="Links stay valid for"
+          hint="For invite and password-reset links made from now on"
+          source={shownSource(settings.users.linkDays)}
+          htmlFor={`${id}-days`}
+        >
+          <NumberField
+            id={`${id}-days`}
+            value={draft.linkDays}
+            {...LINK_DAYS}
+            unit="days"
+            hinted
+            issue={form.issues.linkDays}
+            onChange={(v) => form.setField('linkDays', v)}
+          />
+        </SettingRow>
+        <FormError message={form.formError} />
+        <SaveRow reason={null} disabled={!form.dirty} busy={form.busy} />
+      </form>
+      <SsoServerValues sso={settings.users.sso} />
+    </>
   );
 }
 

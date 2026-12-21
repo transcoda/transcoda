@@ -536,6 +536,8 @@ function parseOidc(env: NodeJS.ProcessEnv): OidcConfig | null {
         groupsClaim: env.TRANSCODA_OIDC_GROUPS_CLAIM,
         roleMap: env.TRANSCODA_OIDC_ROLE_MAP,
         autoCreate: env.TRANSCODA_OIDC_AUTO_CREATE,
+        logout: env.TRANSCODA_OIDC_LOGOUT,
+        sessionDays: env.TRANSCODA_OIDC_SESSION_DAYS,
       },
       (path) => readFileSync(path, 'utf8'),
     );

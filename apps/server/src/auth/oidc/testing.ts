@@ -16,6 +16,8 @@ export const OIDC_CONFIG: OidcConfig = {
   groupsClaim: 'groups',
   roleMap: null,
   autoCreate: false,
+  logout: 'local',
+  sessionDays: 7,
 };
 
 interface IssuedCode {
@@ -50,6 +52,8 @@ export class FakeIssuer {
   readonly requests: string[] = [];
   /** Set false to make discovery fail, as a provider that is down. */
   up = true;
+  /** Set false for a provider without RP-initiated logout (no `end_session_endpoint`). */
+  endSession = true;
 
   private constructor(
     private readonly key: CryptoKey,
@@ -118,7 +122,7 @@ export class FakeIssuer {
       token_endpoint: `${base}/token`,
       jwks_uri: `${base}/jwks`,
       userinfo_endpoint: `${base}/userinfo`,
-      end_session_endpoint: `${base}/logout`,
+      ...(this.endSession ? { end_session_endpoint: `${base}/logout` } : {}),
       response_types_supported: ['code'],
       subject_types_supported: ['public'],
       id_token_signing_alg_values_supported: ['RS256'],

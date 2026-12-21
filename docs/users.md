@@ -96,11 +96,33 @@ Transcoda can sign people in through one OpenID Connect provider you run, such a
 
 ### Setting it up
 
-1. At your provider, make an OpenID Connect client (often called an application) for Transcoda with the authorization code flow. Register the redirect URI `<TRANSCODA_PUBLIC_URL>/api/auth/oidc/callback`, for example `https://transcoda.example.net/api/auth/oidc/callback`.
-2. Set `TRANSCODA_PUBLIC_URL`, `TRANSCODA_OIDC_ISSUER`, `TRANSCODA_OIDC_CLIENT_ID` and, for a confidential client, `TRANSCODA_OIDC_CLIENT_SECRET` (or `TRANSCODA_OIDC_CLIENT_SECRET_FILE`). `TRANSCODA_OIDC_NAME` names the button, for example `Home SSO`.
-3. Restart Transcoda. The sign-in page now shows **Sign in with Home SSO**, with the password form folded away under **Sign in with a password**.
+Any provider that speaks OpenID Connect works the same way. The example below uses an invented provider at `https://sso.example.com/realms/home` and Transcoda at `https://transcoda.example.net`; put in your own addresses.
 
-The issuer must use `https`, unless the provider runs on the same machine (`localhost`). Transcoda checks that the provider reports exactly the configured issuer.
+1. **Make a client at the provider.** Create an OpenID Connect client (often called an application) for Transcoda:
+   - Flow: the authorization code flow. Transcoda always uses PKCE (S256), so turn it on or require it if the provider asks.
+   - Client type: confidential, with a client secret, is the usual choice. A public client (no secret) also works; Transcoda then relies on PKCE alone.
+   - Redirect URI (sometimes "callback URL"): `https://transcoda.example.net/api/auth/oidc/callback`, exactly.
+   - Post-logout redirect URI, only if you want signing out to end the provider's session too (see [Signing out](#signing-out)): `https://transcoda.example.net/login`.
+   - Scopes: `openid`, `profile` and `email`. For [roles from groups](#roles-from-groups), also whatever puts the groups in the ID token (often a `groups` scope or a groups mapper).
+2. **Set the variables** ([env.md](env.md#single-sign-on)), for example in your compose file:
+
+   ```yaml
+   environment:
+     TRANSCODA_PUBLIC_URL: https://transcoda.example.net
+     TRANSCODA_OIDC_ISSUER: https://sso.example.com/realms/home
+     TRANSCODA_OIDC_CLIENT_ID: transcoda
+     TRANSCODA_OIDC_CLIENT_SECRET_FILE: /run/secrets/transcoda_oidc
+     TRANSCODA_OIDC_NAME: Home SSO
+     # Optional:
+     # TRANSCODA_OIDC_LOGOUT: idp          # sign out at the provider too
+     # TRANSCODA_OIDC_SESSION_DAYS: "7"    # how long a single sign-on session lasts
+   ```
+
+   The issuer is the provider's issuer URL, the address its `/.well-known/openid-configuration` lives under. Copy it from that document's `issuer` field: Transcoda checks that the provider reports exactly this value, and a trailing slash counts.
+3. **Restart Transcoda.** The sign-in page now shows **Sign in with Home SSO**, with the password form folded away under **Sign in with a password**. **Settings → Users** shows the values in use under **Set on the server**.
+4. **Give people a way in.** Single sign-on only signs in to an account linked to an identity at the provider: [link your own](#linking-an-account), [invite people with single sign-on](#inviting-with-single-sign-on), or let the provider's groups [make accounts at first sign-in](#accounts-at-first-sign-in).
+
+The issuer must use `https`, unless the provider runs on the same machine (`localhost`). If the sign-in page says the provider could not be reached, the server log has the provider's own error.
 
 ### Linking an account
 
@@ -130,7 +152,7 @@ With `TRANSCODA_OIDC_ROLE_MAP`, an account's role can come from its groups at th
 
 ### How it behaves
 
-- A single sign-on session lasts 7 days and doesn't extend itself, so disabling someone at the provider takes effect within a week. Signing in again is one click. Password sessions are unchanged (30 days, extended while you use Transcoda).
+- A single sign-on session lasts 7 days (`TRANSCODA_OIDC_SESSION_DAYS`, 1 to 30) and doesn't extend itself, so disabling someone at the provider, or changing their groups, takes effect here within that time. Signing in again is one click. Password sessions are unchanged (30 days, extended while you use Transcoda).
 - Signing in ends whatever session the browser had before and starts a new one.
 - A disabled account can't sign in with single sign-on either; only an admin here can enable it.
 - The Users page's **Sign-in** column says how each account signs in: Password, SSO, or both. **Remove SSO link** in an account's menu takes its link away and ends its single sign-on sessions; a role that came from the provider stays as it is and is set by hand from then on.
@@ -139,6 +161,15 @@ With `TRANSCODA_OIDC_ROLE_MAP`, an account's role can come from its groups at th
 - The [audit log](audit-log.md) records each sign-in with how it happened ("With single sign-on" or "With a password"), each failed single sign-on with its reason, each link made or removed, each account made at first sign-in, and each role set from groups.
 - Passwords keep working for every account that has one, and the [reset command](#locked-out) is still the way back in when the provider is down.
 - If you change `TRANSCODA_OIDC_ISSUER` (a new provider), existing links stop matching; each person links their account again.
+
+### Signing out
+
+**Sign out** always ends your session in Transcoda. What happens at the provider depends on `TRANSCODA_OIDC_LOGOUT`:
+
+- `local` (the default): you stay signed in at the provider. The next **Sign in with Home SSO** may sign you straight back in without asking for anything, which is what most people at home want.
+- `idp`: Transcoda also sends your browser to the provider to sign out there, and the provider sends it back to the sign-in page. Register `<TRANSCODA_PUBLIC_URL>/login` at the provider as a post-logout redirect URI, or it will refuse to send you back. Transcoda keeps no ID token, so the provider may ask you to confirm that you want to sign out.
+
+Only a session that started with single sign-on goes to the provider; signing out of a password session never does. A provider that offers no sign-out endpoint, or can't be reached at that moment, leaves you signed out of Transcoda only, and the server logs why. Signing out at the provider ends your other Transcoda sessions only when they expire; Transcoda does not hear about sign-outs elsewhere.
 
 ## API tokens
 

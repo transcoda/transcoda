@@ -6,6 +6,7 @@ import {
   USER_LINK_DAYS_MIN,
 } from '@transcoda/shared';
 import { z } from 'zod';
+import { RoleSchema } from './user.ts';
 
 export const ThemeSchema = z.enum(['system', 'dark', 'light']);
 export type Theme = z.infer<typeof ThemeSchema>;
@@ -40,6 +41,37 @@ const editable = <T extends z.ZodType>(v: T) =>
 /** An env-only value: effective value (the default when unset), the variable, whether it is set. */
 const fromEnv = <T extends z.ZodType>(v: T) =>
   z.object({ value: v, variable: z.string(), set: z.boolean() });
+
+/**
+ * Single sign-on as the TRANSCODA_OIDC_* variables set it (docs/env.md), read-only. Each value is
+ * the one in use (the default when unset); with no issuer, the defaults. Never the client secret:
+ * only whether one is set.
+ */
+export const SsoSettingsSchema = z.object({
+  /** `on`; `off` without TRANSCODA_OIDC_ISSUER; `no-public-url` with one but no TRANSCODA_PUBLIC_URL. */
+  status: z.enum(['on', 'off', 'no-public-url']),
+  /** TRANSCODA_OIDC_ISSUER; null when unset. */
+  issuer: fromEnv(z.string().nullable()),
+  /** TRANSCODA_OIDC_CLIENT_ID; null when unset. */
+  clientId: fromEnv(z.string().nullable()),
+  /** Whether TRANSCODA_OIDC_CLIENT_SECRET (or `variable`, its `_FILE`) is set. Never the value. */
+  clientSecret: fromEnv(z.boolean()),
+  /** TRANSCODA_OIDC_NAME */
+  name: fromEnv(z.string()),
+  /** TRANSCODA_OIDC_SCOPES */
+  scopes: fromEnv(z.array(z.string())),
+  /** TRANSCODA_OIDC_GROUPS_CLAIM */
+  groupsClaim: fromEnv(z.string()),
+  /** TRANSCODA_OIDC_ROLE_MAP, most powerful role first; null: roles are set by hand only. */
+  roleMap: fromEnv(z.array(z.object({ role: RoleSchema, groups: z.array(z.string()) })).nullable()),
+  /** TRANSCODA_OIDC_AUTO_CREATE */
+  autoCreate: fromEnv(z.boolean()),
+  /** TRANSCODA_OIDC_LOGOUT */
+  logout: fromEnv(z.enum(['local', 'idp'])),
+  /** TRANSCODA_OIDC_SESSION_DAYS */
+  sessionDays: fromEnv(z.number().int()),
+});
+export type SsoSettings = z.infer<typeof SsoSettingsSchema>;
 
 export const SettingsSchema = z.object({
   general: z.object({
@@ -113,6 +145,7 @@ export const SettingsSchema = z.object({
   users: z.object({
     /** "Links stay valid for": days a new invite or password-reset link can be used. */
     linkDays: editable(z.number()),
+    sso: SsoSettingsSchema,
   }),
   about: z.object({ version: z.string(), node: z.string() }),
 });

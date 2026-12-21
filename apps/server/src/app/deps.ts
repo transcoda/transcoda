@@ -105,6 +105,7 @@ function createOidc(input: AppDepsInput, now: () => Date): OidcService | null {
   const provider = new OidcProvider({
     config: config.oidc,
     redirectUri: `${config.publicUrl}${SSO_CALLBACK_PATH}`,
+    postLogoutRedirectUri: `${config.publicUrl}/login`,
     log,
     ...(input.oidcFetch ? { fetch: input.oidcFetch } : {}),
   });
@@ -244,7 +245,7 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
     installDir: usableInstallDir(installDir, input.log),
     // In the install folder: `pnpm notices` writes it there, the image copies it to `/app/`.
     thirdPartyFile: input.thirdPartyFile ?? resolve(installDir, 'third-party.json'),
-    sessions: new SessionService(db, now),
+    sessions: new SessionService(db, now, config.oidc?.sessionDays),
     tokens: new TokenService(db, now, audit),
     audit,
     limiter: new LoginRateLimiter({ now: () => now().getTime() }),
