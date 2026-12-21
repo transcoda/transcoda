@@ -227,10 +227,18 @@ function pinnedRelease(dockerfile: string, names: [string, string], what: string
   return tags[0] as string;
 }
 
+/** The release tag of a single pin (`<tag>@sha256:<hex>`), the same on every architecture. */
+function pinnedTag(dockerfile: string, name: string): string {
+  const pin = dockerArg(dockerfile, name);
+  const match = pin.match(/^([\w.-]+)@sha256:[0-9a-f]{64}$/);
+  if (!match?.[1]) throw new Error(`docker/Dockerfile: ${name} ${pin} is not <tag>@sha256:<hex>`);
+  return match[1];
+}
+
 /**
  * The image's entries, versions read from docker/Dockerfile ARGs (NODE_IMAGE,
- * JELLYFIN_FFMPEG_VERSION, FFMPEG_VMAF_BRANCH, the FFMPEG_VMAF_* and DOVI_TOOL_* pins and
- * MKVTOOLNIX_VERSION).
+ * JELLYFIN_FFMPEG_VERSION, FFMPEG_VMAF_BRANCH, the FFMPEG_VMAF_*, DOVI_TOOL_*, FSRCNNX and
+ * ANIME4K pins and MKVTOOLNIX_VERSION).
  */
 export function imageEntries(dockerfile: string, texts: HandTexts): Entry[] {
   const nodeImage = dockerArg(dockerfile, 'NODE_IMAGE');
@@ -257,6 +265,8 @@ export function imageEntries(dockerfile: string, texts: HandTexts): Entry[] {
     /\d+\.\d+\.\d+/,
   );
   const mkvtoolnix = dockerArg(dockerfile, 'MKVTOOLNIX_VERSION');
+  const fsrcnnx = pinnedTag(dockerfile, 'FSRCNNX');
+  const anime4k = pinnedTag(dockerfile, 'ANIME4K');
   const vmafBuilds = `https://github.com/BtbN/FFmpeg-Builds/releases/tag/${vmafRelease}`;
   return [
     {
@@ -319,6 +329,45 @@ export function imageEntries(dockerfile: string, texts: HandTexts): Entry[] {
       ),
     },
     {
+      name: 'FSRCNNX shader',
+      version: fsrcnnx,
+      licence: 'LGPL-3.0-or-later',
+      homepage: 'https://github.com/igv/FSRCNN-TensorFlow',
+      origin: 'image',
+      usedBy: ['image'],
+      text: normalise(
+        [
+          'The FSRCNNX upscaling shader is in the image unchanged, as',
+          '/usr/share/transcoda/shaders/FSRCNNX_x2_8-0-4-1.glsl (its source code: the file is GLSL',
+          'text), from release',
+          `${fsrcnnx} of https://github.com/igv/FSRCNN-TensorFlow. ffmpeg (libplacebo) loads it to`,
+          'upscale video. Copyright (C) 2017-2021 igv. It is licensed under the GNU Lesser General',
+          'Public License, version 3 or later, which adds permissions to the GNU General Public',
+          'License, version 3 (the text of the GPL is in this file, under jellyfin-ffmpeg).',
+          '',
+          texts('LGPL-3.0.txt'),
+        ].join('\n'),
+      ),
+    },
+    {
+      name: 'Anime4K',
+      version: anime4k,
+      licence: 'MIT',
+      homepage: 'https://github.com/bloc97/Anime4K',
+      origin: 'image',
+      usedBy: ['image'],
+      text: normalise(
+        [
+          'Anime4K upscaling shaders: /usr/share/transcoda/shaders/Anime4K_x2_M.glsl is',
+          'Anime4K_Clamp_Highlights.glsl, Anime4K_Restore_CNN_M.glsl and',
+          `Anime4K_Upscale_CNN_x2_M.glsl of release ${anime4k} of https://github.com/bloc97/Anime4K,`,
+          'joined into one file. ffmpeg (libplacebo) loads it to upscale video.',
+          '',
+          texts('Anime4K-MIT.txt'),
+        ].join('\n'),
+      ),
+    },
+    {
       name: 'MKVToolNix',
       version: mkvtoolnix,
       licence: 'GPL-2.0-or-later',
@@ -363,7 +412,8 @@ export function imageEntries(dockerfile: string, texts: HandTexts): Entry[] {
       text: normalise(
         [
           `The image is based on Debian ${debian} (${nodeImage}) and adds Debian packages`,
-          '(ca-certificates, tini, procps and the libraries jellyfin-ffmpeg and mkvtoolnix need).',
+          '(ca-certificates, tini, procps, the libraries jellyfin-ffmpeg and mkvtoolnix need, and',
+          'libglvnd, EGL, GLX and X11 client libraries for NVIDIA\'s Vulkan driver).',
           'Each package carries its own license; its copyright file is in the image at',
           '/usr/share/doc/<package>/copyright.',
         ].join('\n'),

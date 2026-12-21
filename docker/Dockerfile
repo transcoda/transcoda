@@ -85,7 +85,20 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends ca-certificates curl; \
     sh /tmp/install-dovi-tool.sh /out "$TARGETARCH" "$DOVI_TOOL_AMD64" "$DOVI_TOOL_ARM64"
 
-# 5. Runtime image.
+# 5. The upscaling shaders Encode video runs with libplacebo on a Vulkan GPU:
+#    docker/shaders/install.sh, downloaded on the build host (GLSL text, the same for every
+#    architecture). Each pin is a release tag and the SHA-256 of the file it downloads: FSRCNNX's
+#    shader file (LGPL-3.0-or-later) and Anime4K's release zip (MIT).
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS shaders
+ARG FSRCNNX=1.1@sha256:e800dbc5c1c95185cc82216c597724533ff5f2880179f256eef600f03e8dc2ae
+ARG ANIME4K=v4.0.1@sha256:139cd282086457c5adc79caf7b75b8b825091d71c9b54958c18745fea62d7ed7
+COPY docker/shaders/install.sh /tmp/install-shaders.sh
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl unzip; \
+    sh /tmp/install-shaders.sh /out "$FSRCNNX" "$ANIME4K"
+
+# 6. Runtime image.
 FROM ${NODE_IMAGE} AS runtime
 ARG JELLYFIN_FFMPEG_VERSION=8.1.3-2-bookworm
 # mkvmerge (MKVToolNix, GPL-2.0), which Convert Dolby Vision runs to put a converted stream back
@@ -112,6 +125,10 @@ RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends "jellyfin-ffmpeg8=${JELLYFIN_FFMPEG_VERSION}" \
       "mkvtoolnix=${MKVTOOLNIX_VERSION}"; \
+    # The libraries NVIDIA's Vulkan driver loads through (libglvnd, EGL, GLX and X11 client
+    # libraries). The container toolkit mounts the driver itself only with "graphics" in
+    # NVIDIA_DRIVER_CAPABILITIES; Intel and AMD need none of this (jellyfin-ffmpeg brings Mesa).
+    apt-get install -y --no-install-recommends libglvnd0 libegl1 libglx0 libx11-6 libxext6; \
     apt-get purge -y --auto-remove curl gnupg; \
     rm -rf /var/lib/apt/lists/*; \
     command -v setpriv; \
@@ -138,6 +155,11 @@ COPY --from=ffmpeg-vmaf /out /usr/lib/transcoda/ffmpeg-vmaf
 # but an image that ships without it is a broken build.
 RUN /usr/lib/transcoda/ffmpeg-vmaf/ffmpeg -hide_banner -filters | grep -q ' libvmaf '
 COPY --from=dovi-tool /out/dovi_tool /usr/local/bin/dovi_tool
+COPY --from=shaders /out /usr/share/transcoda/shaders
+# Where the Vulkan loader and libglvnd look for NVIDIA's driver; the files name its libraries,
+# which the container toolkit mounts (docs/hardware.md, "Shader upscaling").
+COPY docker/nvidia/nvidia_icd.json /etc/vulkan/icd.d/nvidia_icd.json
+COPY docker/nvidia/10_nvidia.json /usr/share/glvnd/egl_vendor.d/10_nvidia.json
 # Convert Dolby Vision needs both; the server reports it unavailable otherwise, but an image that
 # ships without them is a broken build.
 RUN dovi_tool --version && mkvmerge --version
