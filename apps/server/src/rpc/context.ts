@@ -3,6 +3,7 @@ import type { Capabilities, User } from '@transcoda/contract';
 import type { Permission, TokenScope } from '@transcoda/shared';
 import type { Database } from 'better-sqlite3';
 import type { AuditService } from '../auth/audit.ts';
+import type { OidcService } from '../auth/oidc/flow.ts';
 import type { LoginRateLimiter } from '../auth/rate-limit.ts';
 import type { SessionService } from '../auth/sessions.ts';
 import type { TokenService } from '../auth/tokens.ts';
@@ -55,6 +56,11 @@ export interface AppDeps {
   /** The audit log: who changed what (record through `rpc/audit.ts` in procedures). */
   audit: AuditService;
   limiter: LoginRateLimiter;
+  /**
+   * Single sign-on (docs/users.md, "Single sign-on"); null when TRANSCODA_OIDC_ISSUER is unset, or
+   * TRANSCODA_PUBLIC_URL is (the redirect URI is made from it).
+   */
+  oidc: OidcService | null;
   setupRequired: () => boolean;
   /** Cached ffmpeg probe result (probed once at startup). */
   capabilities: () => Capabilities;

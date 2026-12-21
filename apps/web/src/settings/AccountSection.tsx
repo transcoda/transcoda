@@ -1,10 +1,14 @@
 import { ORPCError } from '@orpc/client';
-import { ROLES } from '@transcoda/shared';
-import { useId, useState } from 'react';
+import { isSsoErrorCode, ROLES, ssoStartPath } from '@transcoda/shared';
+import { useEffect, useId, useState } from 'react';
+import { useLocation, useSearch } from 'wouter';
 import { api } from '../api/client.ts';
 import { describeError } from '../api/errors.ts';
-import { useRole } from '../auth/use-auth.ts';
+import { ssoErrorText } from '../auth/sso-words.ts';
+import { useRole, useSso } from '../auth/use-auth.ts';
 import { useToast } from '../components/Toast.tsx';
+import { useAsync } from '../hooks/use-async.ts';
+import { fmtDate } from '../lib/time.ts';
 import { FieldIssue, FormError, SaveRow } from './SectionForm.tsx';
 import { SettingRow } from './SettingRow.tsx';
 
@@ -81,12 +85,88 @@ function PasswordField({
 }
 
 /**
+ * The person's own single sign-on link: Link sends the browser to the provider and back (a
+ * navigation, not a fetch); Remove link is offered while the account has a password to fall back
+ * on. The sign-in's outcome comes back as `?sso=linked` or an error code, said once and then
+ * dropped from the address.
+ */
+function SsoLinkRow({ provider }: { provider: string }) {
+  const toast = useToast();
+  const search = useSearch();
+  const [, navigate] = useLocation();
+  const link = useAsync(() => api.auth.ssoLink(), []);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Said once: dropping it from the address leaves nothing to say on the next run.
+  useEffect(() => {
+    const code = new URLSearchParams(search).get('sso');
+    if (code === null) return;
+    if (code === 'linked') toast.success(`Linked to ${provider}.`);
+    else if (isSsoErrorCode(code)) setError(ssoErrorText(code, provider));
+    navigate('/settings/account', { replace: true });
+  }, [search, provider, toast, navigate]);
+
+  async function unlink() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.auth.unlinkSso();
+      toast.success(`Removed the ${provider} link.`);
+      link.reload();
+    } catch (err) {
+      setError(describeError(err).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const data = link.data;
+  const linked = data?.linked ?? null;
+  let hint: string;
+  if (data === undefined) hint = link.error ? "Couldn't load the single sign-on link." : '';
+  else if (linked === null) hint = `Sign in with ${provider} instead of your password.`;
+  else if (!data.hasPassword)
+    hint = `Linked since ${fmtDate(linked.createdAt)}. Single sign-on is how this account signs in, so the link stays.`;
+  else
+    hint = `Linked since ${fmtDate(linked.createdAt)}. You can still sign in with your password.`;
+
+  return (
+    <div className="account-sso">
+      <SettingRow label="Single sign-on" hint={hint || undefined}>
+        {data === undefined ? null : linked === null ? (
+          <a className="btn btn-secondary btn-sm account-sso-action" href={ssoStartPath('link')}>
+            {`Link your ${provider} account`}
+          </a>
+        ) : (
+          <div className="account-sso-linked">
+            <span>Linked to {provider}</span>
+            {data.hasPassword ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={busy}
+                onClick={() => void unlink()}
+              >
+                Remove link
+              </button>
+            ) : null}
+          </div>
+        )}
+      </SettingRow>
+      <FormError message={error} />
+    </div>
+  );
+}
+
+/**
  * Account: the signed-in person's role (read-only; an admin changes it), and their password; a
  * change signs their other browser sessions out.
  */
 export function AccountSection() {
   const id = useId();
   const role = useRole();
+  const sso = useSso();
   const toast = useToast();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -131,6 +211,7 @@ export function AccountSection() {
           {ROLES[role].label}
         </SettingRow>
       ) : null}
+      {sso ? <SsoLinkRow provider={sso.name} /> : null}
       <PasswordField
         id={`${id}-current`}
         label="Current password"

@@ -6,10 +6,16 @@ import {
   deleteSessionsForUser,
   findSession,
   insertSession,
+  type SessionMethod,
   touchSession,
 } from '../db/repos/sessions.ts';
 
 export const SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
+/**
+ * A single sign-on session lasts this long and never slides, so disabling someone at the provider
+ * takes effect within a week (docs/users.md, "Single sign-on"); signing in again is one click.
+ */
+export const SSO_SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
 export const SESSION_TOUCH_INTERVAL_MS = 3600 * 1000;
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -24,15 +30,21 @@ export class SessionService {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  create(userId: string): { id: string; expiresAt: Date } {
+  /**
+   * A new session: 30 days and sliding after a password, an invite or a reset (`local`); a fixed
+   * `SSO_SESSION_TTL_MS` after single sign-on (`oidc`).
+   */
+  create(userId: string, method: SessionMethod = 'local'): { id: string; expiresAt: Date } {
     const id = crypto.randomBytes(32).toString('base64url');
     const now = this.now();
-    const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+    const ttl = method === 'oidc' ? SSO_SESSION_TTL_MS : SESSION_TTL_MS;
+    const expiresAt = new Date(now.getTime() + ttl);
     insertSession(this.db, {
       idHash: hashSessionId(id),
       userId,
       now,
       expiresAt: expiresAt.toISOString(),
+      method,
     });
     return { id, expiresAt };
   }
@@ -48,7 +60,11 @@ export class SessionService {
     if (!row) return null;
     const now = this.now();
     if (row.expiresAt <= now.toISOString()) return null;
-    if (now.getTime() - Date.parse(row.lastSeenAt) > SESSION_TOUCH_INTERVAL_MS) {
+    // An SSO session ends at its fixed time: it never slides.
+    if (
+      row.method === 'local' &&
+      now.getTime() - Date.parse(row.lastSeenAt) > SESSION_TOUCH_INTERVAL_MS
+    ) {
       const renewedExpiresAt = new Date(now.getTime() + SESSION_TTL_MS);
       touchSession(this.db, idHash, {
         lastSeenAt: now.toISOString(),

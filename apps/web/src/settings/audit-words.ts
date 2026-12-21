@@ -10,6 +10,7 @@ export const AUDIT_ACTION_WORDS: Record<AuditAction, string> = {
   'auth.setup': 'Created the first account',
   'auth.signed_in': 'Signed in',
   'auth.sign_in_failed': 'Sign-in failed',
+  'auth.sso_failed': 'Single sign-on failed',
   'auth.signed_out': 'Signed out',
   'auth.password_changed': 'Changed the password',
   'token.created': 'Created an API token',
@@ -24,6 +25,8 @@ export const AUDIT_ACTION_WORDS: Record<AuditAction, string> = {
   'user.password_reset': 'Reset the password with a link',
   'user.reset_via_cli': 'Reset from the command line',
   'user.tokens_revoked': "Revoked an account's API tokens",
+  'user.identity_linked': 'Linked single sign-on',
+  'user.identity_unlinked': 'Removed the single sign-on link',
   'workflow.created': 'Created a workflow',
   'workflow.saved': 'Saved a workflow',
   'workflow.duplicated': 'Duplicated a workflow',
@@ -118,6 +121,17 @@ const num = (v: AuditDetailValue | undefined): number | null => (typeof v === 'n
 const roleWord = (v: AuditDetailValue | undefined): string | null =>
   typeof v !== 'string' ? null : isRoleId(v) ? ROLES[v].label : v;
 
+/** Why a single sign-on did not work (`SSO_ERROR_CODES`), as the details line says it. */
+const SSO_FAILURE_WORDS: Record<string, string> = {
+  expired: 'Expired or started in another browser',
+  denied: 'Refused at the provider',
+  no_account: 'No account is linked',
+  disabled: 'The account is disabled',
+  provider: 'The provider failed',
+  rate_limited: 'Too many attempts',
+  taken: 'Linked to another account',
+};
+
 /** The details line under the action: "v4", "Scopes: read, plan", "Fields: apiKey". */
 export function detailText(entry: AuditEntry): string | null {
   const d = entry.details;
@@ -134,6 +148,14 @@ export function detailText(entry: AuditEntry): string | null {
     case 'token.created':
     case 'token.first_used':
       return Array.isArray(d.scopes) ? `Scopes: ${list(d.scopes)}` : null;
+    case 'auth.signed_in':
+      return d.method === 'oidc'
+        ? 'With single sign-on'
+        : d.method === 'local'
+          ? 'With a password'
+          : null;
+    case 'auth.sso_failed':
+      return typeof d.code === 'string' ? (SSO_FAILURE_WORDS[d.code] ?? d.code) : null;
     case 'user.invited': {
       const role = roleWord(d.role);
       return role === null ? null : `Role: ${role}`;

@@ -34,7 +34,7 @@ describe('auth router', () => {
   });
 
   it('auth.me carries the appearance', () => {
-    const base = { setupRequired: false, user: null, permissions: [], csrfToken: null };
+    const base = { setupRequired: false, user: null, permissions: [], csrfToken: null, sso: null };
     expect(MeOutputSchema.safeParse(base).success).toBe(false);
     expect(
       MeOutputSchema.safeParse({ ...base, appearance: { theme: 'system', serverName: null } })
@@ -49,8 +49,17 @@ describe('auth router', () => {
   it('a user carries a known role, and auth.me known permissions', () => {
     const user = { id: 'u1', username: 'ada', role: 'viewer', createdAt: '2026-01-01T00:00:00Z' };
     const appearance = { theme: 'system', serverName: null };
-    const me = { setupRequired: false, user, permissions: ['read'], csrfToken: 'c', appearance };
+    const me = {
+      setupRequired: false,
+      user,
+      permissions: ['read'],
+      csrfToken: 'c',
+      appearance,
+      sso: null,
+    };
     expect(MeOutputSchema.safeParse(me).success).toBe(true);
+    expect(MeOutputSchema.safeParse({ ...me, sso: { name: 'Home SSO' } }).success).toBe(true);
+    expect(MeOutputSchema.safeParse({ ...me, sso: undefined }).success).toBe(false);
     expect(MeOutputSchema.safeParse({ ...me, user: { ...user, role: 'owner' } }).success).toBe(
       false,
     );
@@ -97,5 +106,20 @@ describe('auth router', () => {
     for (const p of [contract.auth.linkInfo, contract.auth.acceptLink]) {
       expect(errorsOf(p).sort()).toEqual(['CSRF_FAILED', 'LINK_INVALID', 'RATE_LIMITED']);
     }
+  });
+
+  it('the single sign-on link is read and removed on your own account', () => {
+    expect(route(contract.auth.ssoLink)).toMatchObject({ method: 'GET', path: '/auth/sso' });
+    expect(route(contract.auth.unlinkSso)).toMatchObject({
+      method: 'POST',
+      path: '/auth/sso/unlink',
+    });
+    expect(errorsOf(contract.auth.unlinkSso).sort()).toEqual([
+      'CSRF_FAILED',
+      'FORBIDDEN',
+      'NOT_FOUND',
+      'SSO_LAST_SIGN_IN',
+      'UNAUTHORIZED',
+    ]);
   });
 });

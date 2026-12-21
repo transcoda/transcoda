@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  sso: null as null | { name: string },
   refresh: vi.fn(),
   login: vi.fn(),
   error: null as null | { code: string; data?: unknown },
@@ -20,9 +21,12 @@ vi.mock('../api/client.ts', () => ({
     }
   },
 }));
-vi.mock('./use-auth.ts', () => ({ useAuth: () => ({ refresh: mocks.refresh }) }));
+vi.mock('./use-auth.ts', () => ({
+  useAuth: () => ({ refresh: mocks.refresh, sso: mocks.sso }),
+}));
 
 import { stylesCss } from '../styles/testing/css-source.ts';
+import { renderAt } from '../testing/render.tsx';
 import { LoginPage } from './LoginPage.tsx';
 
 function submit() {
@@ -35,6 +39,7 @@ beforeEach(() => {
   mocks.refresh.mockReset();
   mocks.login.mockReset().mockResolvedValue({ ok: true });
   mocks.error = null;
+  mocks.sso = null;
 });
 afterEach(() => {
   cleanup();
@@ -101,5 +106,45 @@ describe('LoginPage', () => {
     );
     expect(screen.queryByRole('alert')).toBeNull();
     expect(document.activeElement).toBe(screen.getByLabelText('Password'));
+  });
+});
+
+describe('LoginPage with single sign-on', () => {
+  beforeEach(() => {
+    mocks.sso = { name: 'Home SSO' };
+  });
+
+  it('offers the provider first and folds the password form away', () => {
+    renderAt('/login', <LoginPage />);
+    const button = screen.getByRole('link', { name: 'Sign in with Home SSO' });
+    expect(button.getAttribute('href')).toBe('/api/auth/oidc/start?intent=signin');
+    expect(screen.getAllByRole('heading', { name: 'Sign in' })).toHaveLength(1);
+    expect(screen.queryByLabelText('Password')).toBeNull();
+    const toggle = screen.getByRole('button', { name: 'Sign in with a password' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    submit();
+    expect(mocks.login).toHaveBeenCalledWith({ username: 'a', password: 'b' });
+    // Still one heading: the folded form has none of its own.
+    expect(screen.getAllByRole('heading')).toHaveLength(1);
+  });
+
+  it('says why single sign-on did not work, in its own words', () => {
+    renderAt('/login?sso=no_account', <LoginPage />);
+    expect(screen.getByRole('alert').textContent).toBe(
+      'No account here is linked to your Home SSO identity. Sign in with your password and link it under Settings → Account, or ask an admin.',
+    );
+  });
+
+  it('shows nothing for a code it does not know', () => {
+    renderAt('/login?sso=<script>', <LoginPage />);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows a rate limit as a warning to wait', () => {
+    renderAt('/login?sso=rate_limited', <LoginPage />);
+    const alert = screen.getByRole('alert');
+    expect(alert.className).toContain('alert-warning');
+    expect(alert.textContent).toBe('Too many sign-in attempts. Try again in a minute.');
   });
 });

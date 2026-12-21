@@ -9,14 +9,20 @@ import { ALWAYS_ALLOWED_HOSTS, hostnameOf } from '../../auth/host-check.ts';
 import { hashPassword, needsRehash, verifyPassword } from '../../auth/password.ts';
 import { clientIp, isHttps, requestHost } from '../../auth/request-info.ts';
 import type { Database } from '../../db/open.ts';
-import { deleteOtherSessions, deleteSession } from '../../db/repos/sessions.ts';
+import {
+  deleteOtherSessions,
+  deleteOtherSessionsByMethod,
+  deleteSession,
+} from '../../db/repos/sessions.ts';
 import { getSetting, setSetting } from '../../db/repos/settings.ts';
 import {
   countUsers,
   createUser,
   currentPasswordHash,
+  findOidcIdentity,
   findUserByUsername,
   hasIdentity,
+  removeOidcIdentity,
   replacePasswordHash,
   setLastSignIn,
   type UserWithHash,
@@ -173,7 +179,10 @@ export const login = os.auth.login
     // Rotation: drop the session the request arrived with, then issue a fresh id.
     if (context.auth.kind === 'session') deleteSession(db, context.auth.sessionIdHash);
     startSession(context, user.id);
-    recordAudit(context, 'auth.signed_in', { actor: userActor(user) });
+    recordAudit(context, 'auth.signed_in', {
+      actor: userActor(user),
+      details: { method: 'local' },
+    });
     return { user: publicUser(user) };
   });
 
@@ -197,8 +206,47 @@ export const me = os.auth.me.use(publicProcedure).handler(({ context }) => {
       ...appearance,
       serverName: auth.kind === 'none' ? null : appearance.serverName,
     },
+    sso: deps.oidc === null ? null : { name: deps.oidc.name },
   };
 });
+
+/** The signed-in person's own single sign-on link: whether there is one, and since when. */
+export const ssoLink = os.auth.ssoLink.use(requireSession).handler(({ context }) => {
+  const { db, oidc } = context.deps;
+  const { user } = context.auth;
+  const identity = findOidcIdentity(db, user.id);
+  return {
+    provider: oidc === null ? null : oidc.name,
+    linked:
+      identity === null ? null : { createdAt: identity.createdAt, lastUsedAt: identity.lastUsedAt },
+    hasPassword: hasIdentity(db, user.id, 'local'),
+  };
+});
+
+/**
+ * Removes the signed-in person's own single sign-on link, while they keep a password to sign in
+ * with. Their other single sign-on sessions end with it; the one making the change stays.
+ */
+export const unlinkSso = os.auth.unlinkSso
+  .use(requireHumanSessionWith('Single sign-on is unlinked in the UI'))
+  .handler(({ context, errors }) => {
+    const { db } = context.deps;
+    const { user, sessionIdHash } = context.auth;
+    const outcome = db.transaction(() => {
+      if (findOidcIdentity(db, user.id) === null) return 'none' as const;
+      if (!hasIdentity(db, user.id, 'local')) return 'last' as const;
+      removeOidcIdentity(db, user.id);
+      deleteOtherSessionsByMethod(db, user.id, 'oidc', sessionIdHash);
+      return 'removed' as const;
+    })();
+    if (outcome === 'none') throw errors.NOT_FOUND({ message: 'No single sign-on link' });
+    if (outcome === 'last') throw errors.SSO_LAST_SIGN_IN();
+    recordAudit(context, 'user.identity_unlinked', {
+      target: { kind: 'user', id: user.id, name: user.username },
+      details: { provider: 'oidc' },
+    });
+    return { ok: true as const };
+  });
 
 /**
  * A person's browser session only (CSRF-checked; every API token is refused, whatever its scopes).

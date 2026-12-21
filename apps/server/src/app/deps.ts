@@ -1,8 +1,11 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Capabilities } from '@transcoda/contract';
+import { SSO_CALLBACK_PATH } from '@transcoda/shared';
 import { AuditService } from '../auth/audit.ts';
 import { createAllowedHosts } from '../auth/host-check.ts';
+import { OidcService } from '../auth/oidc/flow.ts';
+import { type OidcFetch, OidcProvider } from '../auth/oidc/provider.ts';
 import { LoginRateLimiter } from '../auth/rate-limit.ts';
 import { parseTrustedProxies } from '../auth/request-info.ts';
 import { SessionService } from '../auth/sessions.ts';
@@ -82,6 +85,30 @@ export interface AppDepsInput {
   thirdPartyFile?: string;
   /** The update check's fetch (tests; default the global one). */
   updateFetch?: typeof fetch;
+  /** Single sign-on's fetch to the provider (tests: an in-process issuer; default the global one). */
+  oidcFetch?: OidcFetch;
+}
+
+/**
+ * Single sign-on, when configured. The redirect URI is made from TRANSCODA_PUBLIC_URL only, never
+ * from a request's Host, so a spoofed header can't send a code elsewhere; without it SSO is off.
+ */
+function createOidc(input: AppDepsInput, now: () => Date): OidcService | null {
+  const { config, log } = input;
+  if (config.oidc === null) return null;
+  if (config.publicUrl === null) {
+    log.warn({
+      msg: 'single sign-on is off: TRANSCODA_OIDC_ISSUER needs TRANSCODA_PUBLIC_URL, which makes its redirect URI',
+    });
+    return null;
+  }
+  const provider = new OidcProvider({
+    config: config.oidc,
+    redirectUri: `${config.publicUrl}${SSO_CALLBACK_PATH}`,
+    log,
+    ...(input.oidcFetch ? { fetch: input.oidcFetch } : {}),
+  });
+  return new OidcService({ db: input.db, provider, now });
 }
 
 /** The names (never the values) of the TRANSCODA_* variables in the environment. */
@@ -221,6 +248,7 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
     tokens: new TokenService(db, now, audit),
     audit,
     limiter: new LoginRateLimiter({ now: () => now().getTime() }),
+    oidc: createOidc(input, now),
     setupRequired: () => countUsers(db) === 0,
     capabilities: () => caps,
     gpuLoad,

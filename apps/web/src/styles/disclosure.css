@@ -91,6 +91,19 @@
   border-bottom: 0;
 }
 
+/* The single sign-on link, between the role and the password fields. */
+.account-sso-action {
+  align-self: flex-start;
+  text-decoration: none;
+}
+
+.account-sso-linked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
 .account-form > .form-actions {
   margin-top: var(--sp-3);
 }

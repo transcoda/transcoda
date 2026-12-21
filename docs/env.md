@@ -61,6 +61,19 @@ The compose file in `docker/docker-compose.yml` adds `cap_drop: [ALL]` with only
 | `TRANSCODA_ERROR_TRACKER_DSN` | none (off) | unset | The DSN of your own [GlitchTip or Sentry](metrics.md#forwarding-to-glitchtip-or-sentry) project, `https://<key>@<host>[:port][/path]/<project id>`. When set, the server forwards each web UI error report it logs there too, after its own scrubbing; unset, nothing is sent anywhere. `http` is allowed for a tracker on your own network. An invalid value stops the server at start (the message does not repeat the value). |
 | `TRANSCODA_ERROR_WEBHOOK_URL` | none (off) | unset | A webhook of your own (n8n, Node-RED, a small relay) that gets one JSON event per new kind of web UI error, to [open one issue per error](metrics.md#opening-an-issue-per-new-error) in GitHub, Gitea or another tracker. Later reports of the same error are counted and sent at most once a day. `http` is allowed for a relay on your own network; a `user:password@` in the URL is sent as HTTP Basic auth. Unset, nothing is sent and nothing is stored. Only the host is ever logged, since the URL's path or query may hold a secret. An invalid value stops the server at start (the message does not repeat the value). |
 
+## Single sign-on
+
+Sign-in through one OpenID Connect provider (Authentik, Authelia, Keycloak, Pocket ID and the like), beside passwords. How it works and how to link accounts: [users.md](users.md#single-sign-on). Single sign-on needs `TRANSCODA_PUBLIC_URL`: the provider sends people back to `<TRANSCODA_PUBLIC_URL>/api/auth/oidc/callback`, which you register there as the redirect URI. Without it single sign-on stays off and the server logs why. A value that is not valid stops the server at start; no message repeats the secret.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TRANSCODA_OIDC_ISSUER` | none (off) | The provider's issuer URL, for example `https://sso.example.com/application/o/transcoda/`. Transcoda reads `<issuer>/.well-known/openid-configuration` at the first sign-in, and the provider must report exactly this issuer (a trailing slash counts). Must be `https`; `http` only for a provider on the same machine (`localhost`, `127.0.0.1`, `::1`). Unset: single sign-on is off, and setting any other `TRANSCODA_OIDC_*` variable stops the server at start. |
+| `TRANSCODA_OIDC_CLIENT_ID` | none | The client id the provider gave Transcoda. Needed with an issuer. |
+| `TRANSCODA_OIDC_CLIENT_SECRET` | none | The client secret. Unset (and no `_FILE`): Transcoda signs in as a public client, with PKCE only. Never stored in the database or backups, never logged, and never in a Settings or API response. |
+| `TRANSCODA_OIDC_CLIENT_SECRET_FILE` | none | An absolute path to a file holding the client secret (a Docker or compose secret), read at start; surrounding whitespace is dropped. Set this or `TRANSCODA_OIDC_CLIENT_SECRET`, not both. |
+| `TRANSCODA_OIDC_NAME` | `single sign-on` | The provider's name on the sign-in page's button, "Sign in with <name>". Up to 60 characters. |
+| `TRANSCODA_OIDC_SCOPES` | `openid profile email` | The scopes Transcoda asks for, separated by spaces or commas. Must include `openid`. Transcoda only reads the ID token's issuer and subject today. |
+
 ## Script nodes
 
 Script nodes run short JavaScript decisions in a sandbox: a QuickJS engine compiled to WebAssembly, inside a script host process that runs as a plugin user under the same isolation as plugin hosts. See [Script node](script-node.md).

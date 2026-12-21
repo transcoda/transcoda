@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Capabilities } from '@transcoda/contract';
 import type { Hono } from 'hono';
+import type { OidcFetch } from '../../auth/oidc/provider.ts';
 import type { Exec } from '../../capabilities/ffmpeg.ts';
 import type { Database } from '../../db/open.ts';
 import { createTestDb } from '../../db/testing.ts';
@@ -105,6 +106,8 @@ export interface TestAppOptions {
   libraryRoots?: () => string[];
   /** Generated third-party list served by `system.licences` (default: the install folder's). */
   thirdPartyFile?: string;
+  /** Single sign-on's fetch to the provider: an in-process issuer (`auth/oidc/testing.ts`). */
+  oidcFetch?: OidcFetch;
 }
 
 export interface TestApp {
@@ -167,6 +170,7 @@ export function createTestApp(opts: TestAppOptions = {}): TestApp {
     ...(opts.plugins?.devPollMs ? { devPollMs: opts.plugins.devPollMs } : {}),
     discoveryDeps: opts.plugins?.discovery ?? NO_NETWORK,
     ...(opts.thirdPartyFile !== undefined ? { thirdPartyFile: opts.thirdPartyFile } : {}),
+    ...(opts.oidcFetch ? { oidcFetch: opts.oidcFetch } : {}),
   });
   const app = createApp({
     deps,

@@ -100,6 +100,21 @@
   margin-top: var(--sp-2);
 }
 
+/* Single sign-on beside the password form: the provider's button, the password form folded away. */
+.sso-button {
+  text-decoration: none;
+}
+
+.sso-password {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+}
+
+.sso-password .disclosure-body {
+  padding-top: var(--sp-3);
+}
+
 @media (max-width: 899px) {
   .auth {
     grid-template-columns: minmax(0, 1fr);

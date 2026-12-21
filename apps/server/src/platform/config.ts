@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type ErrorTrackerTarget, parseErrorTrackerDsn } from './error-tracker.ts';
@@ -7,6 +8,7 @@ import {
   OFFICIAL_CATALOG_URL,
   OFFICIAL_SIGNING_KEYS,
 } from './official-plugins.ts';
+import { type OidcConfig, parseOidcConfig } from './oidc-config.ts';
 import { parseSigningKeys, type SigningKey } from './signing-keys.ts';
 
 export class ConfigError extends Error {
@@ -138,6 +140,11 @@ export interface Config {
    * throttled one when it recurs); null (the default) sends nothing.
    */
   errorWebhook: ErrorWebhookTarget | null;
+  /**
+   * TRANSCODA_OIDC_*: single sign-on through one OpenID Connect provider (docs/users.md); null when
+   * TRANSCODA_OIDC_ISSUER is unset. It also needs `publicUrl`, which makes the redirect URI.
+   */
+  oidc: OidcConfig | null;
 }
 
 function parsePositive(
@@ -516,6 +523,24 @@ function parseErrorWebhook(value: string | undefined): ErrorWebhookTarget | null
   }
 }
 
+function parseOidc(env: NodeJS.ProcessEnv): OidcConfig | null {
+  try {
+    return parseOidcConfig(
+      {
+        issuer: env.TRANSCODA_OIDC_ISSUER,
+        clientId: env.TRANSCODA_OIDC_CLIENT_ID,
+        clientSecret: env.TRANSCODA_OIDC_CLIENT_SECRET,
+        clientSecretFile: env.TRANSCODA_OIDC_CLIENT_SECRET_FILE,
+        name: env.TRANSCODA_OIDC_NAME,
+        scopes: env.TRANSCODA_OIDC_SCOPES,
+      },
+      (path) => readFileSync(path, 'utf8'),
+    );
+  } catch (err) {
+    throw new ConfigError(err instanceof Error ? err.message : 'TRANSCODA_OIDC_* is invalid');
+  }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const secret = env.TRANSCODA_SECRET_KEY;
   if (secret !== undefined && secret !== '' && !/^[0-9a-fA-F]{64}$/.test(secret)) {
@@ -587,6 +612,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     metrics: parseOnUnlessFalse('TRANSCODA_METRICS', env.TRANSCODA_METRICS),
     errorTracker: parseErrorTracker(env.TRANSCODA_ERROR_TRACKER_DSN),
     errorWebhook: parseErrorWebhook(env.TRANSCODA_ERROR_WEBHOOK_URL),
+    oidc: parseOidc(env),
     healthStallHours: parsePositive(
       'TRANSCODA_HEALTH_STALL_HOURS',
       'hours',

@@ -35,3 +35,30 @@ export function readCookie(header: string | null, name: string): string | null {
   }
   return null;
 }
+
+/**
+ * Binds a single sign-on to the browser that started it: a random value, its hash kept with the
+ * sign-in's state. Sent only to the sign-in routes, and gone after 10 minutes. `SameSite=Lax`, so
+ * the provider's redirect back (a top-level GET) carries it.
+ */
+export const OIDC_COOKIE = 'tcd_oidc';
+const OIDC_COOKIE_PATH = '/api/auth/oidc';
+
+export function oidcCookie(
+  value: string,
+  opts: { secure: boolean; maxAgeSeconds: number },
+): string {
+  const parts = [
+    `${OIDC_COOKIE}=${value}`,
+    `Path=${OIDC_COOKIE_PATH}`,
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${opts.maxAgeSeconds}`,
+  ];
+  if (opts.secure) parts.push('Secure');
+  return parts.join('; ');
+}
+
+export function clearOidcCookie(opts: { secure: boolean }): string {
+  return oidcCookie('', { ...opts, maxAgeSeconds: 0 });
+}

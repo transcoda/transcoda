@@ -90,6 +90,35 @@ Once you are back in, especially if the account may have been taken over:
 - Review the account's API tokens under **Settings → API tokens** (signed in as that account: each person sees only their own) and revoke any you don't recognise, or all of them if they may have leaked.
 - Using the link already signed the account out of every other browser. Check the [audit log](audit-log.md) for what was done in its name, and for links issued to or by it.
 
+## Single sign-on
+
+Transcoda can sign people in through one OpenID Connect provider you run, such as Authentik, Authelia, Keycloak or Pocket ID, beside their passwords. It is off until you set it up with environment variables ([env.md](env.md#single-sign-on)); nothing about it is changed in the UI.
+
+### Setting it up
+
+1. At your provider, make an OpenID Connect client (often called an application) for Transcoda with the authorization code flow. Register the redirect URI `<TRANSCODA_PUBLIC_URL>/api/auth/oidc/callback`, for example `https://transcoda.example.net/api/auth/oidc/callback`.
+2. Set `TRANSCODA_PUBLIC_URL`, `TRANSCODA_OIDC_ISSUER`, `TRANSCODA_OIDC_CLIENT_ID` and, for a confidential client, `TRANSCODA_OIDC_CLIENT_SECRET` (or `TRANSCODA_OIDC_CLIENT_SECRET_FILE`). `TRANSCODA_OIDC_NAME` names the button, for example `Home SSO`.
+3. Restart Transcoda. The sign-in page now shows **Sign in with Home SSO**, with the password form folded away under **Sign in with a password**.
+
+The issuer must use `https`, unless the provider runs on the same machine (`localhost`). Transcoda checks that the provider reports exactly the configured issuer.
+
+### Linking an account
+
+Single sign-on signs in to an account that is linked to your identity at the provider. Nothing is matched by email address or user name, since both can be changed at the provider.
+
+To link your own account, sign in with your password, open **Settings → Account** and choose **Link your … account** under Single sign-on. Transcoda sends you to the provider and back; from then on the button on the sign-in page signs you in. An identity can be linked to one account only, and an account has one link. **Remove link** takes it away again; it is only offered while the account has a password, so you keep a way in, and it ends your other single sign-on sessions.
+
+### How it behaves
+
+- A single sign-on session lasts 7 days and doesn't extend itself, so disabling someone at the provider takes effect within a week. Signing in again is one click. Password sessions are unchanged (30 days, extended while you use Transcoda).
+- Signing in ends whatever session the browser had before and starts a new one.
+- A disabled account can't sign in with single sign-on either; only an admin here can enable it.
+- When a sign-in doesn't work, the sign-in page says why without the provider's own wording: it took too long or was started in another browser, the provider refused, no account is linked, the account is disabled, the provider could not be reached, or there were too many attempts (failures are rate-limited per address, apart from password sign-in). The server log has the provider's details.
+- Transcoda keeps only the provider's issuer and your subject id with the account, and when it was last used. It keeps no tokens from the provider and calls none of its APIs.
+- The [audit log](audit-log.md) records each sign-in with how it happened ("With single sign-on" or "With a password"), each failed single sign-on with its reason, and each link made or removed.
+- Passwords keep working for every account that has one, and the [reset command](#locked-out) is still the way back in when the provider is down.
+- If you change `TRANSCODA_OIDC_ISSUER` (a new provider), existing links stop matching; each person links their account again.
+
 ## API tokens
 
 Anyone signed in can make API tokens under **Settings → API tokens**, but never with a scope beyond their own role: the page offers only the scopes the role has, and the server refuses the rest. The check is repeated on every request, so a token never does more than its owner's role allows today: if an account's role is lowered, its tokens lose the scopes the new role lacks at once (and get them back if the role is raised again). The token list shows such a scope struck through, as not in effect.
