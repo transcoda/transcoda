@@ -110,6 +110,17 @@ describe('modelChanges', () => {
       videoFilters: { deinterlace: false },
     });
     expect(modelChanges(before, plain).converted[0]).not.toHaveProperty('videoFilters');
+    const upscaled = copy(before);
+    Object.assign(upscaled.streams[0] ?? {}, {
+      mode: 'convert',
+      codec: 'h264',
+      videoFilters: { denoise: 'light', scale: { width: 1440, height: 1080 }, upscaler: 'lanczos' },
+    });
+    expect(modelChanges(before, upscaled).converted[0]?.videoFilters).toEqual({
+      denoise: 'light',
+      scale: { width: 1440, height: 1080 },
+      upscaler: 'lanczos',
+    });
   });
 
   it('a normalized copy names its target loudness; new targets on a stream are a conversion', () => {

@@ -28,7 +28,7 @@ describe('quality gate node', () => {
   it('needs VMAF 93 by default, sampled; 0 to 100', () => {
     expect(parseSettings(qualityGate, {})).toEqual({
       ok: true,
-      value: { minVmaf: 93, measure: 'sampled' },
+      value: { minVmaf: 93, minVmafUpscaled: 90, measure: 'sampled' },
     });
     expect(parseSettings(qualityGate, { minVmaf: 95.5, measure: 'full' }).ok).toBe(true);
     for (const bad of [-1, 101, 'high']) {
@@ -48,6 +48,7 @@ describe('quality gate node', () => {
       {
         kind: 'quality-gate',
         minVmaf: 95,
+        minVmafUpscaled: 90,
         measure: 'sampled',
         nodeId: 'qg',
         workflowPath: ['run'],

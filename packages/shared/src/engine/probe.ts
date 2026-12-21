@@ -63,6 +63,13 @@ export const ProbeStreamSchema = z.object({
    * before any filter, so a stream rotated by 90 or -90 is filtered with width and height swapped.
    */
   rotation: z.number().optional(),
+  /**
+   * The shape of a video stream's pixels (ffprobe `sample_aspect_ratio`), when it is known and not
+   * square: an anamorphic DVD's 720x480 at 8:9 is shown at 4:3. Absent means square or unknown.
+   */
+  sampleAspectRatio: z
+    .object({ num: z.number().int().positive(), den: z.number().int().positive() })
+    .optional(),
 });
 
 export const ProbeSummarySchema = z.object({

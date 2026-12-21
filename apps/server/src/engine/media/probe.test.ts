@@ -214,6 +214,25 @@ describe('parseProbe on hand-written streams', () => {
     ]);
   });
 
+  it("keeps a video stream's pixel shape only when it is known and not square", () => {
+    const probe = parseProbe(
+      doc([
+        { index: 0, codec_type: 'video', codec_name: 'mpeg2video', sample_aspect_ratio: '8:9' },
+        { index: 1, codec_type: 'video', codec_name: 'h264', sample_aspect_ratio: '1:1' },
+        { index: 2, codec_type: 'video', codec_name: 'h264', sample_aspect_ratio: '0:1' },
+        { index: 3, codec_type: 'video', codec_name: 'h264' },
+        { index: 4, codec_type: 'audio', codec_name: 'aac', sample_aspect_ratio: '8:9' },
+      ]),
+    );
+    expect(probe.streams.map((s) => s.sampleAspectRatio)).toEqual([
+      { num: 8, den: 9 },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it('prefers bits_per_raw_sample for bit depth', () => {
     const probe = parseProbe(
       doc([

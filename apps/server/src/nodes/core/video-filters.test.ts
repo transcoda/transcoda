@@ -8,6 +8,7 @@ import { build, buildCtx } from './testing.ts';
 import {
   fitInside,
   fixedCrop,
+  planUpscale,
   planVideoFilters,
   type VideoFilterSettings,
 } from './video-filters.ts';
@@ -20,6 +21,9 @@ const OFF: VideoFilterSettings = {
   cropBottom: 0,
   cropLeft: 0,
   cropRight: 0,
+  upscaleTo: 'off',
+  upscaleMethod: 'lanczos',
+  denoise: 'off',
 };
 
 const uhd = probeOf([{ codec: 'h264', width: 3840, height: 2160, default: true }]);
@@ -87,6 +91,70 @@ describe('fixedCrop', () => {
     expect(() =>
       fixedCrop({ ...OFF, cropTop: 540, cropBottom: 540 }, { width: 1920, height: 1080 }),
     ).toThrow(NodeHookError);
+  });
+});
+
+describe('planUpscale', () => {
+  const square = {};
+  const ntsc43 = { sampleAspectRatio: { num: 8, den: 9 } };
+  const ntsc169 = { sampleAspectRatio: { num: 32, den: 27 } };
+  const box1080 = { width: 1920, height: 1080 };
+
+  it('4:3 SD fills the 1080p box by its height, with square pixels', () => {
+    expect(planUpscale({ width: 720, height: 480 }, ntsc43, box1080)).toEqual({
+      scale: { width: 1440, height: 1080 },
+    });
+    expect(planUpscale({ width: 640, height: 480 }, square, box1080)).toEqual({
+      scale: { width: 1440, height: 1080 },
+    });
+  });
+
+  it('an anamorphic 16:9 source is shown at its shape, so it fills the whole box', () => {
+    expect(planUpscale({ width: 720, height: 480 }, ntsc169, box1080)).toEqual({
+      scale: { width: 1920, height: 1080 },
+    });
+    // PAL 16:9 (64:45).
+    expect(
+      planUpscale(
+        { width: 720, height: 576 },
+        { sampleAspectRatio: { num: 64, den: 45 } },
+        box1080,
+      ),
+    ).toEqual({ scale: { width: 1920, height: 1080 } });
+  });
+
+  it('a cropped picture keeps its own shape: 2.39:1 inside 16:9 fills the width', () => {
+    expect(planUpscale({ width: 720, height: 300 }, square, box1080)).toEqual({
+      scale: { width: 1920, height: 800 },
+    });
+  });
+
+  it('upscales by 1.3× or more; less is left alone, and says why', () => {
+    expect(planUpscale({ width: 1280, height: 720 }, square, box1080)).toEqual({
+      scale: { width: 1920, height: 1080 },
+    });
+    expect(planUpscale({ width: 1600, height: 900 }, square, box1080)).toEqual({
+      skip: '1600x900 is within 1.3× of 1920x1080 → not upscaled',
+    });
+    expect(planUpscale({ width: 3840, height: 2160 }, square, box1080)).toEqual({
+      skip: '3840x2160 is larger than 1920x1080 → not upscaled',
+    });
+  });
+
+  it('a portrait picture fills the box turned on its side; a turned SAR turns with it', () => {
+    expect(planUpscale({ width: 480, height: 640 }, square, box1080)).toEqual({
+      scale: { width: 1080, height: 1440 },
+    });
+    // Stored 720x480 at 8:9, turned upright: 480x720 whose pixels are 9:8.
+    expect(planUpscale({ width: 480, height: 720 }, { ...ntsc43, rotation: 90 }, box1080)).toEqual({
+      scale: { width: 1080, height: 1440 },
+    });
+  });
+
+  it('never leaves the box, rounding included', () => {
+    // 853.33 wide at 2.25× is 1920.
+    const r = planUpscale({ width: 854, height: 480 }, square, box1080);
+    expect(r).toEqual({ scale: { width: 1920, height: 1080 } });
   });
 });
 
@@ -171,7 +239,99 @@ describe('planVideoFilters', () => {
   });
 });
 
+describe('planVideoFilters: Upscale to', () => {
+  const dvd = probeOf([
+    { codec: 'mpeg2video', width: 720, height: 480, sampleAspectRatio: { num: 8, den: 9 } },
+  ]);
+
+  it('plans the upscale with its method and the denoise before it', async () => {
+    const r = await planVideoFilters(
+      { ...OFF, upscaleTo: '1080p', denoise: 'medium' },
+      dvd.streams[0],
+      undefined,
+    );
+    expect(r).toEqual({
+      filters: { denoise: 'medium', scale: { width: 1440, height: 1080 }, upscaler: 'lanczos' },
+      notes: ['denoise medium', '720x480 → upscale to 1440x1080 (lanczos)'],
+    });
+  });
+
+  it('no upscale: no denoise either, and the note says why', async () => {
+    const r = await planVideoFilters(
+      { ...OFF, upscaleTo: '720p', denoise: 'light' },
+      uhd.streams[0],
+      undefined,
+    );
+    expect(r).toEqual({
+      filters: undefined,
+      notes: ['3840x2160 is larger than 1280x720 → not upscaled'],
+    });
+  });
+
+  it('Max resolution wins: a larger upscale box is cut to its box', async () => {
+    const r = await planVideoFilters(
+      { ...OFF, upscaleTo: '2160p', maxResolution: '1080p' },
+      dvd.streams[0],
+      undefined,
+    );
+    expect(r.filters).toEqual({ scale: { width: 1440, height: 1080 }, upscaler: 'lanczos' });
+    expect(r.notes).toEqual([
+      'upscale to 2160p capped at max resolution 1080p',
+      '720x480 → upscale to 1440x1080 (lanczos)',
+    ]);
+  });
+
+  it('a picture Max resolution scales down is never upscaled', async () => {
+    const r = await planVideoFilters(
+      { ...OFF, upscaleTo: '1080p', maxResolution: '720p' },
+      uhd.streams[0],
+      undefined,
+    );
+    expect(r.filters).toEqual({ scale: { width: 1280, height: 720 } });
+  });
+
+  it('upscales the cropped picture', async () => {
+    const r = await planVideoFilters(
+      { ...OFF, crop: 'fixed', cropTop: 60, cropBottom: 60, upscaleTo: '1080p' },
+      probeOf([{ codec: 'mpeg2video', width: 720, height: 480 }]).streams[0],
+      undefined,
+    );
+    expect(r.filters).toEqual({
+      crop: { width: 720, height: 360, x: 0, y: 60 },
+      scale: { width: 1920, height: 960 },
+      upscaler: 'lanczos',
+    });
+  });
+
+  it('an unknown size is not upscaled, and says so', async () => {
+    const r = await planVideoFilters(
+      { ...OFF, upscaleTo: '1080p' },
+      probeOf([{ codec: 'h264' }]).streams[0],
+      undefined,
+    );
+    expect(r).toEqual({
+      filters: undefined,
+      notes: ['video size unknown → not cropped or scaled'],
+    });
+  });
+});
+
 describe('Encode video with picture settings', () => {
+  it('Upscale to encodes an SD copy, and is off by default', async () => {
+    const sd = probeOf([{ codec: 'hevc', width: 720, height: 480 }]);
+    const off = await build(encodeVideo, buildCtx(sd));
+    expect(off.model.streams[0]?.mode).toBe('copy');
+    const { model, reason } = await build(encodeVideo, buildCtx(sd), {
+      encoder: 'libx265',
+      upscaleTo: '1080p',
+    });
+    expect(model.streams[0]).toMatchObject({
+      mode: 'convert',
+      videoFilters: { scale: { width: 1620, height: 1080 }, upscaler: 'lanczos' },
+    });
+    expect(reason).toMatch(/; 720x480 → upscale to 1620x1080 \(lanczos\)$/);
+  });
+
   it('puts the filters on the converted stream and names them in the reason', async () => {
     const { model, reason } = await build(encodeVideo, buildCtx(uhd), {
       skipIf: 'never',

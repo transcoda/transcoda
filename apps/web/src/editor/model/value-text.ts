@@ -41,6 +41,9 @@ const OPTION_LABELS: Record<string, string> = {
   fixed: 'Fixed',
   sampled: 'Sampled',
   full: 'Every frame',
+  lanczos: 'Lanczos',
+  light: 'Light',
+  medium: 'Medium',
 };
 
 /**

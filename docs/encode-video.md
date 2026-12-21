@@ -1,14 +1,28 @@
 # Encode video: picture settings and VMAF target
 
-Encode video can change the picture while it re-encodes: scale a large video down, deinterlace an interlaced one and crop black bars. All three are off by default; a new or existing node encodes the picture as the source has it until you turn one on.
+Encode video can change the picture while it re-encodes: scale a large video down, scale a small one up, deinterlace an interlaced one and crop black bars. All of them are off by default; a new or existing node encodes the picture as the source has it until you turn one on.
 
 | Setting | Choices | What it does |
 | --- | --- | --- |
-| **Max resolution** | Source (default), 2160p, 1440p, 1080p, 720p, 576p, 480p | A picture larger than the size you pick is scaled down to fit inside it (1920×1080 for 1080p, 1280×720 for 720p, …), keeping its shape. A picture that already fits is never scaled up. A portrait video fits the size turned on its side. Both sides of the result are even numbers, which every encoder needs. |
+| **Max resolution** | Source (default), 2160p, 1440p, 1080p, 720p, 576p, 480p | A picture larger than the size you pick is scaled down to fit inside it (1920×1080 for 1080p, 1280×720 for 720p, …), keeping its shape. A picture that already fits is scaled up only by Upscale to. A portrait video fits the size turned on its side. Both sides of the result are even numbers, which every encoder needs. |
+| **Upscale to** | Off (default), 720p, 1080p, 1440p, 2160p | A picture at least 1.3 times smaller than the size you pick is scaled up to fit inside it, keeping the shape it is shown at; anything closer is left as it is (see [Upscaling](#upscaling)). |
+| **Method** | Lanczos | How the picture is enlarged. Lanczos is sharp without ringing much, and runs on the CPU with any encoder. Shown while Upscale to is on. |
+| **Denoise before scaling** | Off (default), Light, Medium | Removes grain and flicker before the picture is enlarged, so the noise is not enlarged with it. Light for a fairly clean source, medium for old film and worn tape. Runs only when the picture is upscaled. Shown while Upscale to is on. |
 | **Deinterlace** | Off (default), Auto, Always | Auto deinterlaces only a video the file says is interlaced (its field order is top or bottom field first); progressive video is left alone. Always deinterlaces every video. Deinterlacing keeps the frame rate. |
 | **Crop black bars** | Off (default), Auto, Fixed | Auto looks at five short samples spread through the file (two seconds each, past the opening titles and before the credits) and crops the bars that all of them have, so a dark scene is never cut into. Fixed removes the number of pixels you set from the top, bottom, left and right; odd numbers are rounded down to even. |
 
-The changes happen in this order: deinterlace, crop, then scale. So "1080p" fits the cropped picture: a 3840×2160 film with bars that crop to 3840×1600 becomes 1920×800.
+The changes happen in this order: deinterlace, crop, denoise, then scale. So "1080p" fits the cropped picture: a 3840×2160 film with bars that crop to 3840×1600 becomes 1920×800.
+
+## Upscaling
+
+**Upscale to** enlarges an old or small video to fit a modern screen, for players that scale poorly themselves or to keep a library at one size. It cannot add detail the source never had: a DVD upscaled to 1080p looks about as good as a good player's own upscaling, a little cleaner with the denoise. It makes the file larger, too.
+
+- **When it runs.** Only when the picture would grow by at least 1.3 times. A DVD (720×480) to 1080p grows 2.25 times and is upscaled; a 720p video to 1080p grows 1.5 times and is upscaled; 1600×900 to 1080p (1.2 times) is left as it is, and the step's reason says so: `1600x900 is within 1.3× of 1920x1080 → not upscaled`.
+- **Its shape.** The size is worked out from the shape the picture is shown at, and the result has square pixels. A 4:3 DVD (720×480 shown at 4:3) becomes 1440×1080; a widescreen DVD (720×480 shown at 16:9) becomes 1920×1080; a cropped picture keeps its own shape (720×360 after a crop becomes 1920×960 at 1080p).
+- **With Max resolution.** Max resolution wins. A picture larger than it is scaled down and never upscaled, and an Upscale to larger than Max resolution is cut to it (`upscale to 2160p capped at max resolution 1080p`).
+- **Denoise.** `hqdn3d` with strengths `1:1:2:2` (light) or `2:1:3:3` (medium). Medium is the setting tested on old film and SD TV: it took the frame-to-frame flicker of an old film down by about 60% and kept its detail. It runs only with an upscale.
+- **Speed.** Lanczos and the denoise run on the CPU, even with a GPU encoder. For an SD source this costs little: in our tests a 90-minute SD film upscaled to 1080p with a GPU encoder took about five minutes, six with the denoise.
+- **Checking it.** A Quality gate after an upscale compares the larger result with the source scaled up the same way, so it checks the encode, not the upscale.
 
 ## When the video is encoded
 
@@ -17,10 +31,10 @@ A picture change needs an encode. When one of these settings has something to do
 ## Where you see it
 
 - **The plan** (dry run and job page) lists each change after the encode: `convert h264→hevc (libx265 crf 24 medium yuv420p), deinterlace, crop to 1920x800 at 0,140, scale to 1280x534`. A dry run runs the crop detection too, so it shows the crop the real run will use.
-- **The Encode video step** on the job page shows the output on its After side: the codec, the height it is encoded at and what was done (`H.264 8-bit, 1080p, libx264, CRF 23, deinterlaced, cropped`). Stepping through the path shows the same under the node's Output. Jobs run before this was recorded show the codec only.
-- **The step's reason** on the job says why: `interlaced → deinterlace`, `black bars → crop to 3840x1600 at 0,280`, `3840x1600 → scale to 1920x800`, or `no black bars found`.
+- **The Encode video step** on the job page shows the output on its After side: the codec, the height it is encoded at and what was done (`H.264 8-bit, 1080p, libx264, CRF 23, deinterlaced, cropped`). An upscale says so in the step's sentence (`Video is upscaled to 1080p and re-encoded to HEVC …`) and adds `denoised (medium), upscaled (lanczos)`. Stepping through the path shows the same under the node's Output. Jobs run before this was recorded show the codec only.
+- **The step's reason** on the job says why: `interlaced → deinterlace`, `black bars → crop to 3840x1600 at 0,280`, `3840x1600 → scale to 1920x800`, `720x480 → upscale to 1440x1080 (lanczos)`, or `no black bars found`.
 - **Playback targets** check the size the video is encoded at: an 8K picture needs a higher level than Android TV or Chrome play, so it is refused there unless Max resolution scales it to 2160p or smaller.
-- **The workflow editor** shows an error on a setting when this ffmpeg lacks the filter it needs (`scale`, `bwdif`, `crop` or `cropdetect`; every standard build has them).
+- **The workflow editor** shows an error on a setting when this ffmpeg lacks the filter it needs (`scale`, `setsar`, `bwdif`, `crop`, `cropdetect` or `hqdn3d`; every standard build has them).
 
 ## On a GPU
 
@@ -30,6 +44,8 @@ The settings work with every encoder:
 - **NVIDIA (NVENC):** when a setting has something to do, deinterlacing, cropping and scaling run on the GPU as well (`bwdif_cuda`, `crop`, `scale_cuda`), and `scale_cuda` also converts the pixel format, so the frames stay on the GPU from decode to encode. 10-bit and HDR video stays 10-bit. A source the GPU cannot decode is decoded on the CPU and its frames are uploaded to the GPU for the same steps. The CPU filters run instead, with the frames back in system memory as before, when this ffmpeg lacks one of those GPU filters, when the video is rotated, when the output is not 8- or 10-bit 4:2:0, or when the encode on the GPU fails (it is then tried once more on the same GPU with the CPU filters, before encoding in software).
 - **Intel (Quick Sync):** when the source decodes on the Intel GPU, deinterlacing, cropping and scaling run on the GPU as well, in the same `vpp_qsv` step that converts the pixel format, so the frames never leave the GPU. When the source decodes on the CPU, the CPU filters run.
 - **VA-API** (AMD, named by hand, see below): when the source decodes on the GPU, deinterlacing (`deinterlace_vaapi`), cropping and scaling (`scale_vaapi`, which also converts the pixel format) run on the GPU, as for NVIDIA. Otherwise the CPU filters run and the frames are uploaded to the GPU after them. The CPU filters run when this ffmpeg lacks a GPU filter, when the video is rotated, when a crop is scaled back to the source's size, and when the encode on the GPU fails (it is tried once more decoding on the CPU, then in software).
+
+An upscale or a denoise always runs on the CPU (`hqdn3d`, then `scale` with lanczos), whatever the encoder: the frames then pass through system memory for the filters before they go to the GPU encoder, as in the CPU paths above.
 
 Crop detection itself always reads its samples on the CPU, before the encode starts.
 

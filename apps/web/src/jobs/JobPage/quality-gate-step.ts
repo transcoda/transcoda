@@ -21,12 +21,19 @@ export function qualityGateSentence(
 ): string {
   const min = num(d.findings.minVmaf) ?? num(d.settings.minVmaf) ?? 93;
   const vmaf = num(d.findings.vmaf);
+  // An upscale is scored scaled back to the source's size, against the gate's upscale minimum.
+  const roundtrip = d.findings.mode === 'roundtrip';
   if (d.findings.nothingToMeasure === true) {
     return past
       ? 'The video was not re-encoded, so there was nothing to score'
       : 'The video is not re-encoded, so there is nothing to score';
   }
-  const scored = vmaf === null ? '' : `VMAF ${vmafText(vmaf)} (at least ${min} needed)`;
+  const scored =
+    vmaf === null
+      ? ''
+      : roundtrip
+        ? `VMAF ${vmafText(vmaf)} scaled back to the source's size (at least ${min} needed for an upscale)`
+        : `VMAF ${vmafText(vmaf)} (at least ${min} needed)`;
   if (dryRun && vmaf !== null && (d.branch === 'pass' || d.branch === 'else')) {
     const would =
       d.branch === 'else'

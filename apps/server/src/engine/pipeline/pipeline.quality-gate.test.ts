@@ -107,6 +107,58 @@ describe('pipeline: quality gate', () => {
     expect(typeof decision?.findings.seconds).toBe('number');
   });
 
+  it('an upscale is scored by round trip, with the NEG model and its own minimum', async () => {
+    fake.sourceProbe = probeOf(
+      [
+        { type: 'video', codec: 'hevc', default: true, width: 720, height: 480 },
+        { type: 'audio', codec: 'aac', language: 'eng', default: true },
+      ],
+      { sizeBytes: 1000 },
+    );
+    fake.outputProbe = probeOf(
+      [
+        { type: 'video', codec: 'h264', default: true, width: 1440, height: 1080 },
+        { type: 'audio', codec: 'aac', language: 'eng', default: true },
+      ],
+      { sizeBytes: 600 },
+    );
+    score = 91.5;
+    const wf = workflow(
+      qualityGated({ minVmaf: 93 }, [node('ro', 'core:replace-original')], [hook('en', ELSE_URL)]),
+    );
+    const id = await queue(file(), wf);
+    const job = await runOnce(id, 600);
+    // Below the direct minimum (93), above the upscale one (90 by default).
+    expect(job.state).toBe('done');
+    const run = scoringRuns()[0]?.join(' ') ?? '';
+    expect(run).toContain('scale=w=720:h=480:flags=lanczos,setsar=1');
+    expect(run).toContain('libvmaf=model=version=vmaf_v0.6.1neg');
+    expect(gateEntries(id).at(-1)).toMatchObject({
+      port: 'pass',
+      reason: 'Quality gate: VMAF (round trip) 91.5, at least 90 → yes',
+      findings: { minVmaf: 90, vmaf: 91.5, vmafModel: 'vmaf_v0.6.1neg', mode: 'roundtrip' },
+    });
+  });
+
+  it('an upscale below its minimum keeps the original', async () => {
+    fake.sourceProbe = probeOf([
+      { type: 'video', codec: 'hevc', default: true, width: 720, height: 480 },
+    ]);
+    fake.outputProbe = probeOf(
+      [{ type: 'video', codec: 'h264', default: true, width: 1440, height: 1080 }],
+      { sizeBytes: 600 },
+    );
+    score = 84.8;
+    const wf = workflow(
+      qualityGated({ minVmafUpscaled: 88 }, [node('ro', 'core:replace-original')], []),
+    );
+    const id = await queue(file(), wf);
+    expect(await runOnce(id, 600)).toMatchObject({
+      state: 'kept_original',
+      reason: 'VMAF (round trip) 84.8, below 88',
+    });
+  });
+
   it('No: a result that scores too low keeps the original and runs only the No steps', async () => {
     score = 81.26;
     const wf = workflow(

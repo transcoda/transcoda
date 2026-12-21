@@ -69,10 +69,11 @@ export interface FieldDef {
   spec: FieldSpec;
   schema: JsonValue;
   /**
-   * Shown only while each named setting has this value (`x-transcoda-show-when`): Encode video's
-   * quality in quality mode, its target bitrate in bitrate mode. See `fieldShown`.
+   * Shown only while each named setting has this value, or one of these values
+   * (`x-transcoda-show-when`): Encode video's quality in quality mode, its target bitrate in
+   * bitrate mode, its upscale method while Upscale to is any box. See `fieldShown`.
    */
-  showWhen?: Record<string, ShowWhenValue>;
+  showWhen?: Record<string, ShowWhenValue | ShowWhenValue[]>;
   /** The schema allows `null` (`.nullable()`). */
   nullable?: true;
   /** Under the form's closed "Advanced" (`x-transcoda-advanced: true`, set with `.meta()`). */
@@ -93,21 +94,30 @@ type ShowWhenValue = string | number | boolean;
 const SHOW_WHEN = 'x-transcoda-show-when';
 const ADVANCED = 'x-transcoda-advanced';
 
-/** A property's `x-transcoda-show-when`: setting key → value; other kinds of value are ignored. */
-function showWhenOf(schema: JsonValue): Record<string, ShowWhenValue> | undefined {
+const isShowWhenValue = (v: JsonValue | undefined): v is ShowWhenValue =>
+  typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
+
+/**
+ * A property's `x-transcoda-show-when`: setting key → value, or a non-empty list of values (any
+ * of them); other kinds of value, and lists holding any, are ignored.
+ */
+function showWhenOf(
+  schema: JsonValue,
+): Record<string, ShowWhenValue | ShowWhenValue[]> | undefined {
   const when = isObject(schema) ? schema[SHOW_WHEN] : undefined;
   if (!isObject(when)) return undefined;
   const entries = Object.entries(when).filter(
-    (e): e is [string, ShowWhenValue] =>
-      typeof e[1] === 'string' || typeof e[1] === 'number' || typeof e[1] === 'boolean',
+    (e): e is [string, ShowWhenValue | ShowWhenValue[]] =>
+      isShowWhenValue(e[1]) ||
+      (Array.isArray(e[1]) && e[1].length > 0 && e[1].every(isShowWhenValue)),
   );
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 /**
  * Whether the inspector and the card show `def` for these settings: every setting its `showWhen`
- * names has the given value (an unset one counts as its schema default). A hidden field keeps
- * its stored value; the engine ignores it in the other mode.
+ * names has the given value, or one of the listed values (an unset one counts as its schema
+ * default). A hidden field keeps its stored value; the engine ignores it in the other mode.
  */
 export function fieldShown(
   def: FieldDef,
@@ -117,7 +127,7 @@ export function fieldShown(
   if (!def.showWhen) return true;
   return Object.entries(def.showWhen).every(([key, wanted]) => {
     const value = settings[key] ?? fields.find((f) => f.key === key)?.default;
-    return value === wanted;
+    return Array.isArray(wanted) ? wanted.some((w) => w === value) : value === wanted;
   });
 }
 

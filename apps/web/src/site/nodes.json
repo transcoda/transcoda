@@ -893,9 +893,33 @@
           },
           "maxResolution": {
             "default": "source",
-            "description": "Max resolution; a larger picture is scaled down to fit, keeping its shape; a smaller one is never scaled up",
+            "description": "Max resolution; a larger picture is scaled down to fit, keeping its shape; a smaller one is scaled up only by Upscale to",
             "type": "string",
             "enum": ["source", "2160p", "1440p", "1080p", "720p", "576p", "480p"]
+          },
+          "upscaleTo": {
+            "default": "off",
+            "description": "Upscale to; a picture at least 1.3× smaller than this box is scaled up to fit it, keeping its shape; a larger one is left as it is, and Max resolution caps the box",
+            "type": "string",
+            "enum": ["off", "720p", "1080p", "1440p", "2160p"]
+          },
+          "upscaleMethod": {
+            "default": "lanczos",
+            "description": "Upscale method; lanczos is sharp and runs on the CPU with any encoder",
+            "x-transcoda-show-when": {
+              "upscaleTo": ["720p", "1080p", "1440p", "2160p"]
+            },
+            "type": "string",
+            "enum": ["lanczos"]
+          },
+          "denoise": {
+            "default": "off",
+            "description": "Denoise before scaling; removes grain and flicker before the picture is enlarged, light for a clean source, medium for old film and tape; only when the picture is upscaled",
+            "x-transcoda-show-when": {
+              "upscaleTo": ["720p", "1080p", "1440p", "2160p"]
+            },
+            "type": "string",
+            "enum": ["off", "light", "medium"]
           },
           "deinterlace": {
             "default": "off",
@@ -1515,6 +1539,13 @@
             "default": 93,
             "description": "VMAF at least",
             "help": "VMAF scores the result against the source from 0 to 100. Around 93 to 95 most people see no difference; 100 is identical.",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "minVmafUpscaled": {
+            "default": 90,
+            "description": "Upscale VMAF at least; an upscaled result is scaled back to the source size and scored there, which reads lower than a direct score",
             "type": "number",
             "minimum": 0,
             "maximum": 100
