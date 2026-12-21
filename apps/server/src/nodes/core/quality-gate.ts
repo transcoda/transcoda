@@ -7,10 +7,28 @@ import { filePort, passElse } from './common.ts';
 /** The VMAF a result needs by default: about where most people stop seeing a difference. */
 const DEFAULT_MIN_VMAF = 93;
 
+/**
+ * The round-trip VMAF an upscaled result needs by default (#468). An upscale is scored scaled
+ * back to the source's size with the NEG model, which reads lower than a direct score: a lanczos
+ * upscale alone scores about 97, encoded at CRF 24 about 95, and blurred (detail lost, a quarter
+ * size and back) or encoded at CRF 32 about 84 to 88. 90 lets a normal encode through and keeps
+ * the original for those.
+ */
+const DEFAULT_MIN_UPSCALE_VMAF = 90;
+
 const QualityGateSettingsSchema = z.object({
   minVmaf: z.number().min(0).max(100).default(DEFAULT_MIN_VMAF).describe('VMAF at least').meta({
     help: 'VMAF scores the result against the source from 0 to 100. Around 93 to 95 most people see no difference; 100 is identical.',
   }),
+  minVmafUpscaled: z
+    .number()
+    .min(0)
+    .max(100)
+    .default(DEFAULT_MIN_UPSCALE_VMAF)
+    .describe('VMAF at least, for an upscale')
+    .meta({
+      help: 'An upscaled result is scaled back to the source size and scored against it with VMAF NEG, which does not reward sharpening. It reads lower than a direct score: about 95 for a good encode, about 85 for a blurred one.',
+    }),
   measure: z
     .enum(['sampled', 'full'])
     .default('sampled')
@@ -30,6 +48,8 @@ export const QUALITY_GATE_SAMPLES = { count: 6, seconds: 4 } as const;
 export interface QualityGateAction {
   kind: 'quality-gate';
   minVmaf: number;
+  /** The minimum for a result larger than its source, scored by round trip. */
+  minVmafUpscaled: number;
   measure: 'sampled' | 'full';
   nodeId: string;
   workflowPath: string[];
@@ -73,6 +93,7 @@ export function qualityGateActionOf(
   return {
     kind: 'quality-gate',
     minVmaf: parsed.success ? parsed.data.minVmaf : DEFAULT_MIN_VMAF,
+    minVmafUpscaled: parsed.success ? parsed.data.minVmafUpscaled : DEFAULT_MIN_UPSCALE_VMAF,
     measure: parsed.success ? parsed.data.measure : 'sampled',
     nodeId,
     workflowPath: [...workflowPath],

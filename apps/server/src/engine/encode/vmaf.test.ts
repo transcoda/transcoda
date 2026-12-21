@@ -91,6 +91,51 @@ describe('vmafGraph', () => {
   });
 });
 
+describe('vmafGraph: an upscale by round trip', () => {
+  it('scales the result back to the source size with lanczos; the reference keeps its size', () => {
+    const g = vmafGraph(
+      input({
+        size: { width: 1440, height: 1080 },
+        roundtrip: { width: 720, height: 480 },
+        filters: { deinterlace: true, scale: { width: 1440, height: 1080 } },
+      }),
+      'vmaf_v0.6.1neg',
+    );
+    expect(g.split(';')).toEqual([
+      '[0:0]scale=w=720:h=480:flags=lanczos,setsar=1,setpts=PTS-STARTPTS,format=yuv420p[dist]',
+      '[1:0]bwdif=mode=send_frame:parity=auto:deint=all,setsar=1,setpts=PTS-STARTPTS,format=yuv420p[ref]',
+      expect.stringMatching(
+        /^\[dist\]\[ref\]libvmaf=model=version=vmaf_v0\.6\.1neg:n_threads=\d+$/,
+      ),
+    ]);
+  });
+
+  it('a crop stays on the reference, and no filters at all is just the square pixels', () => {
+    const cropped = vmafGraph(
+      input({
+        size: { width: 1920, height: 800 },
+        roundtrip: { width: 720, height: 300 },
+        filters: {
+          crop: { width: 720, height: 300, x: 0, y: 90 },
+          scale: { width: 1920, height: 800 },
+        },
+      }),
+      'vmaf_v0.6.1neg',
+    );
+    expect(cropped).toContain('[1:0]crop=w=720:h=300:x=0:y=90,setsar=1,');
+    const plain = vmafGraph(input({ roundtrip: { width: 720, height: 480 } }), 'vmaf_v0.6.1neg');
+    expect(plain).toContain('[1:0]setsar=1,setpts=PTS-STARTPTS,format=yuv420p[ref]');
+  });
+
+  it('scores with the NEG model and says so', async () => {
+    const r = await scoreVmaf(
+      input({ size: { width: 3840, height: 2160 }, roundtrip: { width: 1280, height: 720 } }),
+      { ffmpegPath: 'f', exec: fakeExec([95.5]) },
+    );
+    expect([r.model, r.mode, r.score]).toEqual(['vmaf_v0.6.1neg', 'roundtrip', 95.5]);
+  });
+});
+
 describe('vmafArgs', () => {
   it('seeks both inputs to the segment, and reads whole files for a full score', () => {
     const seg = vmafArgs(input(), 'vmaf_v0.6.1', { start: 12.5, duration: 4 });
@@ -153,6 +198,7 @@ describe('scoreVmaf', () => {
     expect(r).toEqual({
       score: 92,
       model: 'vmaf_v0.6.1',
+      mode: 'direct',
       segments: [
         { start: 10, duration: 4, score: 90 },
         { start: 50, duration: 2, score: 96 },

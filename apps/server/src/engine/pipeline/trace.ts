@@ -319,15 +319,18 @@ export function gateFindings(minSavingPercent: number, saving?: number): GateFin
 }
 
 /**
- * A Quality gate's decision entry's findings: the minimum and, once scored, the VMAF (one
- * decimal), the model, how it measured and how long scoring took (seconds).
- * `nothingToMeasure`: the video was not encoded, so it goes on to Yes unscored.
+ * A Quality gate's decision entry's findings: the minimum it was held to and, once scored, the
+ * VMAF (one decimal), the model, how it measured and how long scoring took (seconds). `mode:
+ * 'roundtrip'`: the result was larger than its source and was scored scaled back to it, against
+ * the gate's minimum for an upscale. `nothingToMeasure`: the video was not encoded, so it goes on
+ * to Yes unscored.
  */
 export type QualityFindings = {
   minVmaf: number;
   measure: 'sampled' | 'full';
   vmaf?: number;
   vmafModel?: string;
+  mode?: 'roundtrip';
   seconds?: number;
   nothingToMeasure?: true;
 };
