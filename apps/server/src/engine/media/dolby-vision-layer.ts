@@ -13,10 +13,7 @@ import type { Exec } from '../../capabilities/ffmpeg.ts';
  * be read.
  */
 export type DolbyVisionLayerResult =
-  | { kind: 'mel' }
-  | { kind: 'fel' }
-  | { kind: 'none' }
-  | { kind: 'error'; message: string };
+  { kind: 'mel' } | { kind: 'fel' } | { kind: 'none' } | { kind: 'error'; message: string };
 
 export interface DolbyVisionLayerInput {
   path: string;

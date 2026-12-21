@@ -30,9 +30,7 @@ export const NO_EXPIRY: ExpiryValue = {
 };
 
 export type Expiry =
-  | { kind: 'never' }
-  | { kind: 'day'; day: Date }
-  | { kind: 'invalid'; message: string };
+  { kind: 'never' } | { kind: 'day'; day: Date } | { kind: 'invalid'; message: string };
 
 const noon = (year: number, monthIndex: number, day: number) => new Date(year, monthIndex, day, 12);
 

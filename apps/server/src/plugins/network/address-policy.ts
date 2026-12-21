@@ -7,12 +7,7 @@ import { isIP } from 'node:net';
  * - `public`: everything else.
  */
 export type AddressKind =
-  | 'loopback'
-  | 'link-local'
-  | 'metadata'
-  | 'reserved'
-  | 'private'
-  | 'public';
+  'loopback' | 'link-local' | 'metadata' | 'reserved' | 'private' | 'public';
 
 const v4ToInt = (ip: string): number =>
   ip.split('.').reduce((acc, part) => acc * 256 + Number(part), 0);

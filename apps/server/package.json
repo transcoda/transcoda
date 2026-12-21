@@ -12,35 +12,35 @@
     "dump-nodes": "tsx scripts/dump-nodes.ts"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.11",
+    "@hono/node-server": "2.1.13",
     "@jitl/quickjs-singlefile-mjs-release-sync": "0.32.0",
     "@jridgewell/trace-mapping": "0.3.31",
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "@orpc/contract": "1.16.6",
-    "@orpc/json-schema": "1.16.6",
-    "@orpc/openapi": "1.16.6",
-    "@orpc/server": "1.16.6",
-    "@orpc/zod": "1.16.6",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@orpc/contract": "1.17.4",
+    "@orpc/json-schema": "1.17.4",
+    "@orpc/openapi": "1.17.4",
+    "@orpc/server": "1.17.4",
+    "@orpc/zod": "1.17.4",
     "@sigstore/bundle": "5.0.1",
     "@sigstore/protobuf-specs": "0.5.2",
-    "@sigstore/verify": "4.1.4",
+    "@sigstore/verify": "4.1.5",
     "@transcoda/contract": "workspace:*",
     "@transcoda/sdk": "workspace:*",
     "@transcoda/shared": "workspace:*",
     "better-sqlite3": "13.2.0",
-    "hono": "5.0.1",
+    "hono": "5.0.3",
     "openid-client": "6.9.1",
     "quickjs-emscripten-core": "0.32.0",
     "semver": "7.8.6",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@orpc/client": "1.16.6",
+    "@orpc/client": "1.17.4",
     "@types/better-sqlite3": "9.6.0",
     "@types/semver": "7.8.0",
-    "fast-check": "4.11.0",
+    "fast-check": "4.11.1",
     "jose": "6.3.1",
-    "tsdown": "0.23.7",
-    "tsx": "4.23.15"
+    "tsdown": "0.23.10",
+    "tsx": "4.23.16"
   }
 }

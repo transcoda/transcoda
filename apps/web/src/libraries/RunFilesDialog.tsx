@@ -14,8 +14,7 @@ import { ACTIVATE_TO_RUN, recycleFolderText, runBlocked } from '../jobs/use-run-
 
 /** What the dialog runs on: listed files by id, or every file of a show (one season). */
 export type RunSelection =
-  | { kind: 'files'; fileIds: string[] }
-  | { kind: 'show'; show: string; season?: string };
+  { kind: 'files'; fileIds: string[] } | { kind: 'show'; show: string; season?: string };
 
 const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
 

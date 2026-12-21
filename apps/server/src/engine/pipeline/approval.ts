@@ -68,9 +68,7 @@ export function answererText(by: Answerer): string {
 }
 
 export type ApprovalAnswer =
-  | { kind: 'approved'; by: Answerer }
-  | { kind: 'rejected'; by: Answerer }
-  | { kind: 'expired' };
+  { kind: 'approved'; by: Answerer } | { kind: 'rejected'; by: Answerer } | { kind: 'expired' };
 
 /** A waiting job: how to answer it, and its reminder until that has run (or none). */
 interface Waiter {
