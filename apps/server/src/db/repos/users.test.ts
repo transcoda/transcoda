@@ -4,12 +4,20 @@ import { createTestDb } from '../testing.ts';
 import { findSession, insertSession } from './sessions.ts';
 import { findTokenByHash, insertToken } from './tokens.ts';
 import {
+  addIdentity,
+  countActiveAdmins,
   countUsers,
+  createInvitedUser,
   createUser,
+  findAccount,
+  findOidcIdentity,
   findUserById,
   findUserByUsername,
+  findUserIdByOidcIdentity,
   getSeenVersion,
+  removeOidcIdentity,
   setSeenVersion,
+  touchOidcIdentity,
 } from './users.ts';
 
 const now = new Date('2026-01-01T00:00:00.000Z');
@@ -70,5 +78,56 @@ describe('users', () => {
     expect(getSeenVersion(db, a.id)).toBe('0.10.0');
     expect(getSeenVersion(db, b.id)).toBeNull();
     expect(getSeenVersion(db, 'nobody')).toBeNull();
+  });
+
+  describe('SSO identities', () => {
+    const ISSUER = 'https://sso.example.com';
+
+    it('finds an account by issuer and subject only', () => {
+      const u = createUser(db, { username: 'a', passwordHash: 'h', role: 'admin' }, now);
+      expect(findOidcIdentity(db, u.id)).toBeNull();
+      addIdentity(db, u.id, 'oidc', 'sub-1', now, ISSUER);
+      expect(findUserIdByOidcIdentity(db, ISSUER, 'sub-1')).toBe(u.id);
+      expect(findUserIdByOidcIdentity(db, 'https://other.example.com', 'sub-1')).toBeNull();
+      expect(findUserIdByOidcIdentity(db, ISSUER, 'sub-2')).toBeNull();
+      // The local identity's subject is the user id; it never matches as an SSO subject.
+      expect(findUserIdByOidcIdentity(db, ISSUER, u.id)).toBeNull();
+      expect(findAccount(db, u.id)?.providers).toEqual(['local', 'oidc']);
+      expect(findAccount(db, u.id)?.roleSource).toBe('manual');
+    });
+
+    it('keeps when it was last used, and removes it', () => {
+      const u = createUser(db, { username: 'a', passwordHash: 'h', role: 'admin' }, now);
+      addIdentity(db, u.id, 'oidc', 'sub-1', now, ISSUER);
+      touchOidcIdentity(db, u.id, new Date(later(5000)));
+      expect(findOidcIdentity(db, u.id)).toEqual({
+        issuer: ISSUER,
+        subject: 'sub-1',
+        createdAt: now.toISOString(),
+        lastUsedAt: later(5000),
+      });
+      expect(removeOidcIdentity(db, u.id)).toBe(true);
+      expect(removeOidcIdentity(db, u.id)).toBe(false);
+      expect(findUserIdByOidcIdentity(db, ISSUER, 'sub-1')).toBeNull();
+    });
+
+    it('refuses a subject that belongs to another account, and a second link', () => {
+      const a = createUser(db, { username: 'a', passwordHash: 'h', role: 'admin' }, now);
+      const b = createUser(db, { username: 'b', passwordHash: 'h', role: 'admin' }, now);
+      addIdentity(db, a.id, 'oidc', 'sub-1', now, ISSUER);
+      expect(() => addIdentity(db, b.id, 'oidc', 'sub-1', now, ISSUER)).toThrow(
+        expect.objectContaining({ code: 'SQLITE_CONSTRAINT_PRIMARYKEY' }),
+      );
+      expect(() => addIdentity(db, a.id, 'oidc', 'sub-2', now, ISSUER)).toThrow(
+        expect.objectContaining({ code: 'SQLITE_CONSTRAINT_UNIQUE' }),
+      );
+    });
+
+    it('counts an admin who signs in only with SSO', () => {
+      const u = createInvitedUser(db, { username: 'a', role: 'admin' }, now);
+      expect(countActiveAdmins(db)).toBe(0);
+      addIdentity(db, u.id, 'oidc', 'sub-1', now, ISSUER);
+      expect(countActiveAdmins(db)).toBe(1);
+    });
   });
 });
