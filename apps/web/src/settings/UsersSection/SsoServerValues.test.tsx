@@ -60,6 +60,22 @@ describe('SsoServerValues', () => {
     expect(body.queryByRole('button')).toBeNull();
   });
 
+  it('says a group name is hidden when the server withholds it', () => {
+    const body = show({
+      ...SSO_ON,
+      roleMap: {
+        ...SSO_ON.roleMap,
+        value: [
+          { role: 'admin', groups: null },
+          { role: 'viewer', groups: null },
+        ],
+      },
+    });
+    expect(row(body, 'Roles from groups')).toContain('AdminHidden: only admins see group names');
+    expect(row(body, 'Roles from groups')).toContain('ViewerHidden: only admins see group names');
+    expect(row(body, 'Roles from groups')).not.toContain('tc-admins');
+  });
+
   it('words the defaults: a public client, manual roles, invite only, signing out here only', () => {
     const body = show({
       ...SSO_ON,

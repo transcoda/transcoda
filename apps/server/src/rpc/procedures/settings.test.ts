@@ -1,4 +1,4 @@
-import { SettingsSchema } from '@transcoda/contract';
+import { type Settings, SettingsSchema } from '@transcoda/contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, type TestApp } from '../../app/testing/app.ts';
 import {
@@ -7,8 +7,10 @@ import {
   createToken,
   login,
   type Session,
+  secondUser,
   send,
 } from '../../app/testing/http.ts';
+import { OIDC_CONFIG } from '../../auth/oidc/testing.ts';
 
 const ALL_SCOPES = ['read', 'plan', 'jobs:create', 'jobs:manage', 'workflows:write'];
 
@@ -42,6 +44,59 @@ describe('settings.get', () => {
 
   it('anonymous → 401', async () => {
     expect((await send(t, 'GET', '/settings')).status).toBe(401);
+  });
+});
+
+describe('settings.get: the SSO role map', () => {
+  let sso: TestApp;
+  let admin: Session;
+  beforeEach(async () => {
+    sso = createTestApp({
+      config: {
+        oidc: { ...OIDC_CONFIG, roleMap: { admin: ['studio-leads'], viewer: ['studio-all'] } },
+        publicUrl: 'https://transcoda.example.test',
+      },
+    });
+    admin = await login(sso);
+  });
+  afterEach(async () => {
+    await sso.close();
+  });
+
+  const roleMapFor = async (headers: Record<string, string>) => {
+    const res = await send(sso, 'GET', '/settings', { headers });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    return { text, roleMap: (JSON.parse(text) as Settings).users.sso.roleMap.value };
+  };
+
+  it('an admin session gets the group names', async () => {
+    expect((await roleMapFor(asSession(admin, false))).roleMap).toEqual([
+      { role: 'admin', groups: ['studio-leads'] },
+      { role: 'viewer', groups: ['studio-all'] },
+    ]);
+  });
+
+  it('a session without users:manage sees the mapped roles, never the group names', async () => {
+    for (const role of ['viewer', 'operator', 'editor'] as const) {
+      const s = await secondUser(sso, role, `u-${role}`);
+      const { text, roleMap } = await roleMapFor(asSession(s, false));
+      expect(roleMap).toEqual([
+        { role: 'admin', groups: null },
+        { role: 'viewer', groups: null },
+      ]);
+      expect(text).not.toContain('studio-');
+    }
+  });
+
+  it("an admin's token with every scope gets no group names", async () => {
+    const { token } = await createToken(sso, admin, { name: 'all', scopes: ALL_SCOPES });
+    const { text, roleMap } = await roleMapFor(bearer(token));
+    expect(roleMap).toEqual([
+      { role: 'admin', groups: null },
+      { role: 'viewer', groups: null },
+    ]);
+    expect(text).not.toContain('studio-');
   });
 });
 
