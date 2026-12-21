@@ -52,7 +52,7 @@ export function composeSnippet(w: {
     '    volumes:',
     '      # Scratch space for one encode at a time: the source and the result.',
     '      - ./scratch:/transcode',
-    "    # Healthy while its calls to the server get through (the image's own check needs a web port).",
+    '    # Healthy while the worker reaches the server (it has no web port).',
     '    healthcheck:',
     '      test: ["CMD", "node", "/app/server/main.js", "--worker-health"]',
     '      interval: 30s',
