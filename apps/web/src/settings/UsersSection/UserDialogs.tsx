@@ -403,7 +403,8 @@ export function ResetLinkDialog({
           </label>
           <span id={`${id}-hint`} className="field-hint">
             Scripts and agents using them stop working until it makes new ones. Leave it on if a
-            password or token may have leaked.
+            password or token may have leaked. A worker's token is not one of them: remove the
+            worker under Settings → Workers to revoke it.
           </span>
         </div>
         <DialogError message={error} />

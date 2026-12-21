@@ -1,6 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import type { Worker, WorkerState } from '@transcoda/contract';
 import { gpuLabel } from '../../capabilities/devices.ts';
-import { listWorkers, liveLeaseCounts, type WorkerRow } from '../../db/repos/workers.ts';
+import {
+  deleteWorker,
+  findWorker,
+  insertWorker,
+  listWorkers,
+  liveLeaseCounts,
+  setWorkerEnabled,
+  type WorkerRow,
+} from '../../db/repos/workers.ts';
+import { recordAudit } from '../audit.ts';
+import type { ServerContext } from '../context.ts';
 import { os, requireHumanPermission } from '../middleware.ts';
 
 /**
@@ -41,6 +52,19 @@ function workerOf(w: WorkerRow, serverVersion: string, now: Date, current: numbe
   };
 }
 
+const target = (w: { id: string; name: string }) => ({ kind: 'worker', id: w.id, name: w.name });
+
+function isUniqueViolation(e: unknown): boolean {
+  return (e as { code?: string } | null)?.code === 'SQLITE_CONSTRAINT_UNIQUE';
+}
+
+/** A worker as the page lists it, read again after a change. */
+function reread(context: ServerContext, id: string): Worker | null {
+  const { db, version } = context.deps;
+  const w = findWorker(db, id);
+  return w ? workerOf(w, version, context.deps.now(), liveLeaseCounts(db).get(id) ?? 0) : null;
+}
+
 export const list = os.workers.list.use(requireWorkersAdmin).handler(({ context }) => {
   const { db, version } = context.deps;
   const now = context.deps.now();
@@ -50,3 +74,62 @@ export const list = os.workers.list.use(requireWorkersAdmin).handler(({ context 
     serverVersion: version,
   };
 });
+
+/**
+ * A new worker and its token (scope `worker`, bound to the new row in the same transaction), owned
+ * by the admin who adds it: the token works while that admin may still manage workers.
+ */
+export const add = os.workers.add.use(requireWorkersAdmin).handler(({ input, context, errors }) => {
+  const { db, tokens } = context.deps;
+  const id = randomUUID();
+  const now = context.deps.now().toISOString();
+  const userId = context.auth.user.id;
+  const issued = (() => {
+    try {
+      return db.transaction(() => {
+        const t = tokens.createForWorker(userId, input.name);
+        insertWorker(db, {
+          id,
+          name: input.name,
+          tokenId: t.id,
+          createdAt: now,
+          createdBy: userId,
+        });
+        return t;
+      })();
+    } catch (e) {
+      if (isUniqueViolation(e)) throw errors.WORKER_NAME_TAKEN();
+      throw e;
+    }
+  })();
+  const worker = reread(context, id);
+  if (!worker) throw new Error('added worker not found');
+  recordAudit(context, 'worker.added', { target: target(worker) });
+  return { worker, token: issued.token };
+});
+
+export const setEnabled = os.workers.setEnabled
+  .use(requireWorkersAdmin)
+  .handler(({ input, context, errors }) => {
+    const changed = setWorkerEnabled(context.deps.db, input.id, input.enabled);
+    const worker = reread(context, input.id);
+    if (!worker) throw errors.NOT_FOUND();
+    if (changed) {
+      recordAudit(context, input.enabled ? 'worker.enabled' : 'worker.disabled', {
+        target: target(worker),
+      });
+    }
+    return worker;
+  });
+
+/** Revokes the worker's token and deletes it with its leases, in one transaction. */
+export const remove = os.workers.remove
+  .use(requireWorkersAdmin)
+  .handler(({ input, context, errors }) => {
+    const { db } = context.deps;
+    const now = context.deps.now();
+    const removed = db.transaction(() => deleteWorker(db, input.id, now))();
+    if (!removed) throw errors.NOT_FOUND();
+    recordAudit(context, 'worker.removed', { target: target(removed) });
+    return { ok: true as const };
+  });

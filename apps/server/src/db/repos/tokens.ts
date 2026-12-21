@@ -108,10 +108,15 @@ export function revokeToken(db: Database, id: string, userId: string, now: Date)
   );
 }
 
-/** Revokes every token of `userId` not revoked yet; returns how many it revoked. */
+/**
+ * Revokes every API token of `userId` not revoked yet; returns how many it revoked. A worker's
+ * token is not one of them: removing the worker revokes it (docs/workers.md).
+ */
 export function revokeTokensOfUser(db: Database, userId: string, now: Date): number {
   return db
-    .prepare('UPDATE api_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
+    .prepare(
+      `UPDATE api_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND ${NOT_WORKER}`,
+    )
     .run(now.toISOString(), userId).changes;
 }
 

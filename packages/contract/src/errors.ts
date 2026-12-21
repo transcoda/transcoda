@@ -35,6 +35,7 @@ export const errorDefs = {
   },
   /** A link can't be issued for a disabled account; enable it first. */
   USER_DISABLED: { status: 409, message: 'This account is disabled. Enable it first.' },
+  WORKER_NAME_TAKEN: { status: 409, message: 'Another worker already has this name' },
   /** Removing the single sign-on link would leave the account no way to sign in. */
   SSO_LAST_SIGN_IN: {
     status: 409,

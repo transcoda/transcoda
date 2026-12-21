@@ -154,6 +154,23 @@ describe('accounts', () => {
       expect(revoked(kai.id)).toEqual([false]);
     });
 
+    it("leave the account's worker tokens alone: removing the worker revokes one", () => {
+      const robin = admin();
+      const kai = admin('kai');
+      apiToken('r1', robin.id);
+      db.prepare(
+        `INSERT INTO api_tokens (id, user_id, name, token_hash, scopes, created_at) VALUES ('w1', ?, 'Worker: Attic', 'hash-w1', '["worker"]', ?)`,
+      ).run(robin.id, now.toISOString());
+      const link = issueUserLink(db, account(robin.id), kai.id, now, { revokeTokens: true });
+      expect(useUserLink(db, { token: link.token, passwordHash: 'b', now })).toMatchObject({
+        tokensRevoked: 1,
+      });
+      expect(revoked(robin.id)).toEqual([true]);
+      expect(db.prepare(`SELECT revoked_at FROM api_tokens WHERE id = 'w1'`).get()).toEqual({
+        revoked_at: null,
+      });
+    });
+
     it('issued by an admin stop working when that admin is disabled', () => {
       const robin = admin();
       const kai = admin('kai');

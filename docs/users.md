@@ -45,7 +45,7 @@ Under **Settings → Users** an admin sees every account: its role, whether it i
 From the row's menu an admin can make a fresh link for an enabled account at any time (a disabled account must be enabled first):
 
 - **New invite link** for an account that hasn't chosen a password yet, for example when the first link expired or got lost.
-- **Password reset link** for an account that has one. Using it replaces the password and signs that account out of every other browser. The dialog asks whether to **also revoke this account's API tokens when the link is used**, on by default: leave it on when a password or a token may have leaked, and untick it when the person only forgot their password and their scripts should keep running.
+- **Password reset link** for an account that has one. Using it replaces the password and signs that account out of every other browser. The dialog asks whether to **also revoke this account's API tokens when the link is used**, on by default: leave it on when a password or a token may have leaked, and untick it when the person only forgot their password and their scripts should keep running. A [worker](workers.md)'s token is not one of the account's API tokens and is never revoked by a reset: remove the worker under **Settings → Workers** to revoke it.
 
 Any admin can make a reset link for any other account, other admins included. The [audit log](audit-log.md) ties the two ends together: "Issued a sign-in link" names the admin who made it (and says whether it revokes the API tokens), and "Reset the password with a link" names the account that used it, followed by "Revoked an account's API tokens" with how many when it did.
 
@@ -84,7 +84,7 @@ docker compose exec -u 1000:1000 transcoda node /app/server/main.js --reset-admi
 - The link is a password reset for an account that has a password, else an invite. It follows the same rules as a link from the Users page and replaces any open link of that account.
 - The link starts with `TRANSCODA_PUBLIC_URL` ([env.md](env.md)) when it is set. Otherwise the command prints the path (`/invite#tcl_…`) to open on the address you use for Transcoda.
 - On its own the command changes nothing else. A disabled account is refused, and an account that isn't an admin gets a note. Add `--make-admin` to also enable the account and make it an admin.
-- Add `--revoke-tokens` to revoke the account's API tokens at once, before the link is even used. Without it they keep working, and the command says so.
+- Add `--revoke-tokens` to revoke the account's API tokens at once, before the link is even used. Without it they keep working, and the command says so. Worker tokens are left alone: remove a worker to revoke its token.
 - It is recorded in the audit log as "Reset from the command line", by Transcoda itself, and the tokens it revoked as "Revoked an account's API tokens".
 
 Once you are back in, especially if the account may have been taken over:
