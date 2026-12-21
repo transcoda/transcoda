@@ -157,7 +157,7 @@ RUN /usr/lib/transcoda/ffmpeg-vmaf/ffmpeg -hide_banner -filters | grep -q ' libv
 COPY --from=dovi-tool /out/dovi_tool /usr/local/bin/dovi_tool
 COPY --from=shaders /out /usr/share/transcoda/shaders
 # Where the Vulkan loader and libglvnd look for NVIDIA's driver; the files name its libraries,
-# which the container toolkit mounts (docs/hardware.md, "Shader upscaling").
+# which the container toolkit mounts with "graphics" in NVIDIA_DRIVER_CAPABILITIES (README).
 COPY docker/nvidia/nvidia_icd.json /etc/vulkan/icd.d/nvidia_icd.json
 COPY docker/nvidia/10_nvidia.json /usr/share/glvnd/egl_vendor.d/10_nvidia.json
 # Convert Dolby Vision needs both; the server reports it unavailable otherwise, but an image that
