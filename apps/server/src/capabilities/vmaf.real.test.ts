@@ -1,5 +1,5 @@
 // The VMAF probe against a real ffmpeg: in the e2e container the bundled scoring ffmpeg (it must be
-// there, with both models), elsewhere the local one when it has libvmaf; and the image's encoder,
+// there, with its three models), elsewhere the local one when it has libvmaf; and the image's encoder,
 // jellyfin-ffmpeg, which has none.
 import { describe, expect, it } from 'vitest';
 import { toolPaths, vmafFfmpegPath } from '../engine/testing/fixtures.ts';
@@ -10,12 +10,12 @@ const exec = makeExec({ timeout: 60_000, maxBuffer: 16 * 1024 * 1024 });
 const inContainer = process.env.TRANSCODA_E2E_CONTAINER === '1';
 
 describe.skipIf(!inContainer)('in the e2e container', () => {
-  it('the bundled scoring ffmpeg is there, with libvmaf and both built-in models', async () => {
+  it('the bundled scoring ffmpeg is there, with libvmaf and its three built-in models', async () => {
     expect(await probeVmaf(vmafFfmpegPath(), exec)).toMatchObject({
       available: true,
       path: '/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg',
       version: expect.stringMatching(/^n8\.1/),
-      models: ['vmaf_v0.6.1', 'vmaf_4k_v0.6.1'],
+      models: ['vmaf_v0.6.1', 'vmaf_4k_v0.6.1', 'vmaf_v0.6.1neg'],
     });
   }, 60_000);
 
