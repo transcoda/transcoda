@@ -4,6 +4,11 @@
 // The score is taken at the output's geometry: the source gets the same deinterlace, crop and
 // scale the encode ran (StreamPlan.videoFilters), then the output's size, so a cropped or scaled
 // output is compared with the same picture and not with black bars or a different size.
+//
+// An upscale is scored by round trip instead (`roundtrip`): the result is scaled back down to the
+// source's size and scored with the NEG model against the source after the plan's filters before
+// the scale. Scoring it against an upscaled source would measure the encode only, and the default
+// model rewards sharpening (docs/dev/engine.md, "Quality gate").
 import { availableParallelism } from 'node:os';
 import type { VideoFilters } from '@transcoda/sdk';
 import type { Exec } from '../../capabilities/ffmpeg.ts';
@@ -37,6 +42,12 @@ export interface VmafInput {
   filters?: VideoFilters;
   /** Sampled parts, or `full` for the whole file. */
   segments: VmafSegment[] | 'full';
+  /**
+   * Score an upscale by round trip: the result is scaled down to this size (the source's picture
+   * after the plan's filters before the scale) with lanczos, and compared with the source at it,
+   * with the NEG model. Absent: the reference is brought to `size`.
+   */
+  roundtrip?: Size;
   /** The file's duration, for progress on a full score; null when unknown. */
   durationSeconds: number | null;
 }
@@ -45,6 +56,8 @@ export interface VmafScore {
   /** The mean VMAF over every scored frame (0–100). */
   score: number;
   model: VmafModel;
+  /** `roundtrip` when the result was scaled back to the source's size to be scored. */
+  mode: 'direct' | 'roundtrip';
   /** Each sampled segment's own mean, in order (one entry for a full score). */
   segments: { start: number; duration: number | null; score: number }[];
 }
@@ -76,22 +89,44 @@ export function sampleSegments(duration: number, count: number, length: number):
 /** The threads libvmaf may use: every core, as the scoring pass has the machine to itself. */
 const threads = (): number => Math.max(1, availableParallelism());
 
+/** The model a score of `input` uses: NEG for a round trip, else by the output's size. */
+export function modelOf(input: Pick<VmafInput, 'size' | 'roundtrip'>): VmafModel {
+  return input.roundtrip ? 'vmaf_v0.6.1neg' : vmafModelFor(input.size);
+}
+
 /**
- * The filter graph: both pictures from their first timestamp, the reference through the encode's
- * filters and scaled to the output size, both as 8-bit 4:2:0 (what the models were trained on),
- * then libvmaf with the distorted picture first.
+ * The encode's filters as the reference runs them: the scoring ffmpeg has no Vulkan device, so a
+ * shader upscale is lanczos there (the plain upscale it is measured against).
+ */
+function referenceFilters(f: VideoFilters | undefined): VideoFilters | undefined {
+  return f?.upscaler === undefined || f.upscaler === 'lanczos' ? f : { ...f, upscaler: 'lanczos' };
+}
+
+/**
+ * The filter graph: both pictures from their first timestamp, both as 8-bit 4:2:0 (what the
+ * models were trained on), then libvmaf with the distorted picture first. Directly, the reference
+ * goes through the encode's filters and is scaled to the output size. In a round trip, the
+ * reference goes through the encode's filters before the scale (deinterlace, crop, denoise) and
+ * the result is scaled down to that size with lanczos; both get square pixels, so an anamorphic
+ * source and its square upscale meet at the same size.
  */
 export function vmafGraph(input: VmafInput, model: VmafModel): string {
   const { width, height } = input.size;
-  const refChain = [
-    cpuFilterChain(input.filters),
-    `scale=w=${width}:h=${height}:flags=bicubic`,
-    'setpts=PTS-STARTPTS',
-    'format=yuv420p',
-  ].filter((f): f is string => f !== null);
+  const tail = ['setpts=PTS-STARTPTS', 'format=yuv420p'];
+  const rt = input.roundtrip;
+  const refChain = rt
+    ? [
+        cpuFilterChain(input.filters ? { ...input.filters, scale: undefined } : undefined),
+        'setsar=1',
+      ]
+    : [
+        cpuFilterChain(referenceFilters(input.filters)),
+        `scale=w=${width}:h=${height}:flags=bicubic`,
+      ];
+  const distChain = rt ? [`scale=w=${rt.width}:h=${rt.height}:flags=lanczos`, 'setsar=1'] : [];
   return [
-    `[0:${input.distortedStream}]setpts=PTS-STARTPTS,format=yuv420p[dist]`,
-    `[1:${input.referenceStream}]${refChain.join(',')}[ref]`,
+    `[0:${input.distortedStream}]${[...distChain, ...tail].join(',')}[dist]`,
+    `[1:${input.referenceStream}]${[...refChain, ...tail].filter((f): f is string => f !== null).join(',')}[ref]`,
     `[dist][ref]libvmaf=model=version=${model}:n_threads=${threads()}`,
   ].join(';');
 }
@@ -160,7 +195,7 @@ export async function scoreVmaf(
     onProgress?: (fraction: number) => void;
   },
 ): Promise<VmafScore> {
-  const model = vmafModelFor(input.size);
+  const model = modelOf(input);
   const parts: (VmafSegment | null)[] = input.segments === 'full' ? [null] : input.segments;
   if (parts.length === 0) throw new VmafError('nothing to score: no segments');
   const results: VmafScore['segments'] = [];
@@ -200,6 +235,7 @@ export async function scoreVmaf(
   return {
     score: round2(mean),
     model,
+    mode: input.roundtrip ? 'roundtrip' : 'direct',
     segments: results.map((r) => ({ ...r, score: round2(r.score) })),
   };
 }

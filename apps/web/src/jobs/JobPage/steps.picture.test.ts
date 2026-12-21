@@ -98,6 +98,40 @@ describe('steps: Encode video with picture changes', () => {
     });
   });
 
+  it('an upscale says so in the sentence; the after side names the denoise and the method', () => {
+    const s = encodeStep(
+      video({
+        videoFilters: {
+          denoise: 'medium',
+          scale: { width: 1440, height: 1080 },
+          upscaler: 'lanczos',
+        },
+      }),
+    );
+    expect(s.sentence).toBe(
+      'Video is upscaled to 1080p and re-encoded to H.264 in software (libx264, CRF 23)',
+    );
+    expect(s.detail).toMatchObject({
+      after: 'H.264 8-bit, 1080p, libx264, CRF 23, denoised (medium), upscaled (lanczos)',
+    });
+  });
+
+  it('a shader upscale names the shader in the sentence and on the after side', () => {
+    const s = encodeStep(
+      video({ videoFilters: { scale: { width: 1440, height: 1080 }, upscaler: 'fsrcnnx' } }),
+    );
+    expect(s.sentence).toBe(
+      'Video is upscaled to 1080p with FSRCNNX and re-encoded to H.264 in software (libx264, CRF 23)',
+    );
+    expect(s.detail).toMatchObject({
+      after: 'H.264 8-bit, 1080p, libx264, CRF 23, upscaled (FSRCNNX)',
+    });
+    const anime = encodeStep(
+      video({ videoFilters: { scale: { width: 1920, height: 1080 }, upscaler: 'anime4k' } }),
+    );
+    expect(anime.sentence).toMatch(/^Video is upscaled to 1080p with Anime4K and re-encoded/);
+  });
+
   it('a trace without picture changes reads as before', () => {
     expect(encodeStep(video()).detail).toMatchObject({ after: 'H.264 8-bit, libx264, CRF 23' });
   });

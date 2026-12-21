@@ -70,12 +70,14 @@ function converted(model: BuildModel, s: StreamPlan, from: string): Converted {
 /** The stream's picture changes for the trace, only those it has; {} for none. */
 function pictureOf(s: StreamPlan): Pick<Converted, 'videoFilters'> {
   const f = s.videoFilters;
-  if (!f || (!f.deinterlace && !f.crop && !f.scale)) return {};
+  if (!f || (!f.deinterlace && !f.crop && !f.denoise && !f.scale)) return {};
   return {
     videoFilters: {
       ...(f.deinterlace ? { deinterlace: true as const } : {}),
       ...(f.crop ? { crop: { ...f.crop } } : {}),
+      ...(f.denoise ? { denoise: f.denoise } : {}),
       ...(f.scale ? { scale: { ...f.scale } } : {}),
+      ...(f.scale && f.upscaler ? { upscaler: f.upscaler } : {}),
     },
   };
 }

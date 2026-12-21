@@ -28,6 +28,7 @@ Nothing in the UI, the API or MCP can change or delete an entry. The database re
 | Workflows | Created, saved (the new version), duplicated, renamed, activated, deactivated, deleted. [Script node](script-node.md) code added, changed or removed (which nodes), and imported script code accepted. |
 | Plugins | Installed, updated (from and to which version), removed, enabled, disabled, catalogs added or removed, and integration settings changed. For settings, only the names of the fields that changed are kept: a secret such as an API key is named when it changes, never its value. |
 | Settings | Every change under Settings, with the new values (no setting holds a secret). |
+| Workers | [Remote workers](workers.md) added, disabled, enabled and removed, with the worker's name. Its token is never recorded. |
 | Libraries | Added (with its folder), changed (which options, and the new recycle folder), deleted. |
 | Approvals | Results approved (the result replaces the original) or rejected, with the file's name. |
 | Recycle folder | Originals restored from the recycle folder, recycled originals deleted, and a library's recycle folder emptied. |

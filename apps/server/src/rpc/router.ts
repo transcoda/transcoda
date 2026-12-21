@@ -79,6 +79,9 @@ export function createRouter(): Router {
     },
     workers: {
       list: workers.list,
+      add: workers.add,
+      setEnabled: workers.setEnabled,
+      remove: workers.remove,
     },
     nodes: {
       list: nodes.list,

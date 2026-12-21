@@ -13,8 +13,14 @@
 // - VA-API with GPU frames (render's vaapiFrames): on the GPU (deinterlace_vaapi, crop,
 //   scale_vaapi), with scale_vaapi converting the pixel format. Without GPU frames, the CPU
 //   chain, then format and hwupload: a VA-API encoder takes only VA-API surfaces.
-import type { VideoFilters } from '@transcoda/sdk';
+// - A denoise or an upscaler (`cpuOnly`) always runs on the CPU: the GPU paths above then take
+//   the CPU chain instead (render's gpuFrames). An upscale starts from a small picture, so the CPU
+//   decode and filters cost little. A shader upscaler (shaders.ts) is the one step in that chain
+//   on a GPU: hwupload to Vulkan, libplacebo, hwdownload.
+import type { VideoDenoise, VideoFilters } from '@transcoda/sdk';
 import type { ProbeStream } from '@transcoda/shared';
+import { RenderError } from './encoders.ts';
+import { isShaderUpscaler, SAFE_SHADER_PATH, SHADER_FILES, SHADER_NAMES } from './shaders.ts';
 
 /** The largest picture side any filter may name (8K is 7680; DCI 8K 8192). */
 const MAX_SIDE = 16384;
@@ -27,8 +33,36 @@ export interface Size {
 /** True when the filters change the picture at all. */
 export function hasFilters(f: VideoFilters | undefined): f is VideoFilters {
   return (
-    f !== undefined && (f.deinterlace === true || f.crop !== undefined || f.scale !== undefined)
+    f !== undefined &&
+    (f.deinterlace === true ||
+      f.crop !== undefined ||
+      f.denoise !== undefined ||
+      f.scale !== undefined)
   );
+}
+
+/**
+ * Denoise's strengths as hqdn3d's luma spatial, chroma spatial, luma temporal and chroma temporal
+ * strengths (hqdn3d's own default is 4:3:6:4.5). `medium` is the one tested on old film and SD TV
+ * (#468): it took a film's frame-to-frame flicker down by about 60% and kept its detail. `light`
+ * is about half of it, for a cleaner source.
+ */
+export const DENOISE_FILTERS: Readonly<Record<VideoDenoise, string>> = {
+  light: 'hqdn3d=1:1:2:2',
+  medium: 'hqdn3d=2:1:3:3',
+};
+
+/** The upscalers ffmpeg's `scale` runs, by its flags. */
+const UPSCALER_FLAGS: Readonly<Record<'lanczos', string>> = { lanczos: 'lanczos' };
+
+const UPSCALERS = [...Object.keys(UPSCALER_FLAGS), ...Object.keys(SHADER_FILES)];
+
+/**
+ * True when the filters must run on the CPU, whatever the encode path: a denoise or an upscaler
+ * has no GPU filter here.
+ */
+export function cpuOnly(f: VideoFilters | undefined): boolean {
+  return f?.denoise !== undefined || f?.upscaler !== undefined;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -63,26 +97,79 @@ export function filterProblem(f: unknown): string | null {
       return 'videoFilters.crop needs an even x and y of at least 0';
     }
   }
+  if (f.denoise !== undefined && !Object.hasOwn(DENOISE_FILTERS, f.denoise as string)) {
+    return `videoFilters.denoise must be one of ${Object.keys(DENOISE_FILTERS).join(', ')}`;
+  }
   if (f.scale !== undefined) {
     const sc = f.scale;
     if (!isObject(sc) || !evenPixels(sc.width, 2) || !evenPixels(sc.height, 2)) {
       return 'videoFilters.scale needs an even width and height of at least 2 pixels';
     }
   }
+  if (f.upscaler !== undefined) {
+    if (!UPSCALERS.includes(f.upscaler as string)) {
+      return `videoFilters.upscaler must be one of ${UPSCALERS.join(', ')}`;
+    }
+    if (f.scale === undefined) return 'videoFilters.upscaler needs a scale';
+  }
   return null;
 }
 
 /**
- * The CPU filter chain: bwdif (every frame, one frame out per frame in), crop, then scale. Null
- * when there is nothing to do. Deinterlacing comes first: a crop at an odd line would swap the
- * fields of an interlaced frame.
+ * A shader upscale's part of the CPU chain: the shader file and the 4:2:0 format the frames go up
+ * to the Vulkan device in (nv12, or p010 for a 10-bit encode).
  */
-export function cpuFilterChain(f: VideoFilters | undefined): string | null {
+export interface ShaderChain {
+  path: string;
+  format: GpuFormat;
+}
+
+/**
+ * The shader upscale on the `-filter_hw_device` (Vulkan): up, libplacebo at the planned size
+ * with the shader (ewa_lanczos for what the shader's 2× leaves), and back to system memory.
+ * libplacebo stretches the picture to `w`×`h`, as `scale` does.
+ */
+function shaderScale(size: Size, shader: ShaderChain): string[] {
+  if (!SAFE_SHADER_PATH.test(shader.path)) {
+    throw new RenderError(`shader path ${JSON.stringify(shader.path)} cannot go in a filter`);
+  }
+  const { format } = shader;
+  return [
+    `format=${format}`,
+    'hwupload',
+    `libplacebo=w=${size.width}:h=${size.height}:format=${format}:upscaler=ewa_lanczos:custom_shader_path=${shader.path}`,
+    'hwdownload',
+    `format=${format}`,
+  ];
+}
+
+/**
+ * The CPU filter chain: bwdif (every frame, one frame out per frame in), crop, hqdn3d, then scale.
+ * Null when there is nothing to do. Deinterlacing comes first: a crop at an odd line would swap
+ * the fields of an interlaced frame, and hqdn3d's temporal pass needs whole frames. The denoise
+ * runs before the scale, on the fewest pixels, and so its noise is not enlarged. An upscale ends
+ * with `setsar=1`: its size is the shape a player shows, so its pixels are square. A shader
+ * upscaler scales with libplacebo instead (`shaderScale`), and needs `shader`.
+ */
+export function cpuFilterChain(f: VideoFilters | undefined, shader?: ShaderChain): string | null {
   if (!hasFilters(f)) return null;
   const chain: string[] = [];
   if (f.deinterlace === true) chain.push('bwdif=mode=send_frame:parity=auto:deint=all');
   if (f.crop) chain.push(`crop=w=${f.crop.width}:h=${f.crop.height}:x=${f.crop.x}:y=${f.crop.y}`);
-  if (f.scale) chain.push(`scale=w=${f.scale.width}:h=${f.scale.height}`);
+  if (f.denoise) chain.push(DENOISE_FILTERS[f.denoise]);
+  const up = f.upscaler;
+  if (f.scale) {
+    if (isShaderUpscaler(up)) {
+      if (shader === undefined) {
+        throw new RenderError(`${SHADER_NAMES[up]} upscaling needs its shader`);
+      }
+      chain.push(...shaderScale(f.scale, shader), 'setsar=1');
+    } else {
+      const flags = up ? `:flags=${UPSCALER_FLAGS[up]}` : '';
+      chain.push(`scale=w=${f.scale.width}:h=${f.scale.height}${flags}`);
+      if (up) chain.push('setsar=1');
+    }
+  }
   return chain.join(',');
 }
 
@@ -196,10 +283,19 @@ export function vaapiFilter(f: VideoFilters | undefined, format: GpuFormat, sour
 /**
  * The chain for a VA-API encode whose frames are in system memory (decoded on the CPU): the CPU
  * filters, then the encoder's surface format (when known) and the upload to the VA-API device.
+ * When a shader upscale runs in the encode (`derive`, on this stream or another) the filter device
+ * is Vulkan (derived from the VA-API one), so the upload names VA-API: deriving it from Vulkan
+ * gives back the device Vulkan came from.
  */
-export function vaapiUploadChain(f: VideoFilters | undefined, format: GpuFormat | null): string {
-  const cpu = cpuFilterChain(f);
-  return [...(cpu === null ? [] : [cpu]), ...(format ? [`format=${format}`] : []), 'hwupload'].join(
+export function vaapiUploadChain(
+  f: VideoFilters | undefined,
+  format: GpuFormat | null,
+  shader?: ShaderChain,
+  derive = shader !== undefined,
+): string {
+  const cpu = cpuFilterChain(f, shader);
+  const upload = derive ? 'hwupload=derive_device=vaapi' : 'hwupload';
+  return [...(cpu === null ? [] : [cpu]), ...(format ? [`format=${format}`] : []), upload].join(
     ',',
   );
 }
@@ -220,12 +316,19 @@ export function filteredSize(f: VideoFilters | undefined, shown: Size | null): S
   return shown;
 }
 
-/** The plan's words for the filters: `deinterlace`, `crop to 1920x800 at 0,140`, `scale to 1280x534`. */
+/**
+ * The plan's words for the filters: `deinterlace`, `crop to 1920x800 at 0,140`, `denoise light`,
+ * `scale to 1280x534` or `upscale to 1440x1080 (lanczos)`.
+ */
 export function filterNotes(f: VideoFilters | undefined): string[] {
   if (!hasFilters(f)) return [];
   const notes: string[] = [];
   if (f.deinterlace === true) notes.push('deinterlace');
   if (f.crop) notes.push(`crop to ${f.crop.width}x${f.crop.height} at ${f.crop.x},${f.crop.y}`);
-  if (f.scale) notes.push(`scale to ${f.scale.width}x${f.scale.height}`);
+  if (f.denoise) notes.push(`denoise ${f.denoise}`);
+  if (f.scale) {
+    const size = `${f.scale.width}x${f.scale.height}`;
+    notes.push(f.upscaler ? `upscale to ${size} (${f.upscaler})` : `scale to ${size}`);
+  }
   return notes;
 }

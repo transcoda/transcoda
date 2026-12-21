@@ -37,8 +37,8 @@ const ConvertedStreamSchema = ChangedStreamSchema.extend({
   targetVmaf: z.number().optional(),
   /**
    * A video encode's picture changes (`StreamPlan.videoFilters`): deinterlaced, the part of the
-   * picture kept, and the output size. Absent when the picture is encoded as the source has it,
-   * and in traces written before it existed.
+   * picture kept, the denoise, the output size and how an upscale enlarged it. Absent when the
+   * picture is encoded as the source has it, and in traces written before it existed.
    */
   videoFilters: z
     .object({
@@ -46,7 +46,9 @@ const ConvertedStreamSchema = ChangedStreamSchema.extend({
       crop: z
         .object({ width: z.number(), height: z.number(), x: z.number(), y: z.number() })
         .optional(),
+      denoise: z.string().optional(),
       scale: z.object({ width: z.number(), height: z.number() }).optional(),
+      upscaler: z.string().optional(),
     })
     .optional(),
 });

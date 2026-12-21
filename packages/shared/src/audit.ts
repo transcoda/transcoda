@@ -58,6 +58,11 @@ export const AUDIT_ACTIONS = [
   'plugin.catalog_removed',
   // Server settings.
   'settings.changed',
+  // Remote workers: added (with their token), disabled or enabled, removed (the token revoked).
+  'worker.added',
+  'worker.disabled',
+  'worker.enabled',
+  'worker.removed',
   // Libraries.
   'library.created',
   'library.changed',

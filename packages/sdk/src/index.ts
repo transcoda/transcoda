@@ -55,7 +55,9 @@ export {
   type SidecarOutput,
   STREAM_PLAN_TYPES,
   type StreamPlan,
+  type VideoDenoise,
   type VideoFilters,
+  type VideoUpscaler,
 } from './engine.ts';
 export {
   type AnyIntegration,

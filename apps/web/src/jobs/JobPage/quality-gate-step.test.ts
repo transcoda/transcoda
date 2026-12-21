@@ -63,6 +63,16 @@ describe('the Quality gate step', () => {
     );
   });
 
+  it('an upscale: scored scaled back to the source, against the upscale minimum', () => {
+    const passed = gate({
+      branch: 'pass',
+      findings: { minVmaf: 90, vmaf: 94.86, mode: 'roundtrip' },
+    });
+    expect(one(passed, DONE)?.sentence).toBe(
+      "The result scored VMAF 94.9 scaled back to the source's size (at least 90 needed for an upscale), so the finish steps went ahead",
+    );
+  });
+
   it('a test encode: what a real run would do', () => {
     const missed = gate({ branch: 'else', findings: { minVmaf: 93, vmaf: 70 } });
     expect(one(missed, { ...DRY, state: 'kept_original' })?.sentence).toBe(

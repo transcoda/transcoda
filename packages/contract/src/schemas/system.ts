@@ -131,6 +131,17 @@ export const VmafCapabilitySchema = z.discriminatedUnion('available', [
 export type VmafCapability = z.infer<typeof VmafCapabilitySchema>;
 
 /**
+ * Whether shader upscaling (libplacebo on Vulkan) runs on one GPU: `gpuId` names it (`Gpu.id`), or
+ * null for ffmpeg's default Vulkan device when no GPU was listed. Usable, with the Vulkan device's
+ * name, or why not. A software device (llvmpipe) counts as unusable.
+ */
+export const VulkanDeviceSchema = z.discriminatedUnion('available', [
+  z.object({ gpuId: z.string().nullable(), available: z.literal(true), device: z.string() }),
+  z.object({ gpuId: z.string().nullable(), available: z.literal(false), error: z.string() }),
+]);
+export type VulkanDevice = z.infer<typeof VulkanDeviceSchema>;
+
+/**
  * The tools Convert Dolby Vision runs (TRANSCODA_DOVI_TOOL_PATH, TRANSCODA_MKVMERGE_PATH; the
  * image bundles both): usable, with their versions, or why not.
  */
@@ -157,6 +168,8 @@ const ffmpegAvailable = z.object({
   vmaf: VmafCapabilitySchema.optional(),
   /** Absent from probes made without the Dolby Vision tools probe (tests): unavailable. */
   dolbyVision: DolbyVisionCapabilitySchema.optional(),
+  /** One entry per GPU (or one for the default device). Absent (tests): no Vulkan anywhere. */
+  vulkan: z.array(VulkanDeviceSchema).optional(),
 });
 const ffmpegUnavailable = z.object({
   available: z.literal(false),

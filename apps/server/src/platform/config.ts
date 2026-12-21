@@ -55,6 +55,11 @@ export interface Config {
   doviToolPath: string;
   /** TRANSCODA_MKVMERGE_PATH: mkvmerge, which Convert Dolby Vision runs (default from `PATH`). */
   mkvmergePath: string;
+  /**
+   * TRANSCODA_SHADERS_DIR: the folder with the upscaling shaders Encode video runs with libplacebo
+   * (the image ships them in /usr/share/transcoda/shaders, the default).
+   */
+  shadersDir: string;
   /** Absolute roots an output node may write under (none by default). */
   outputRoots: string[];
   /** linuxserver.io-style owner for files the engine writes; null when unset. */
@@ -567,6 +572,9 @@ function parseWorker(env: NodeJS.ProcessEnv): WorkerConfig | null {
   }
 }
 
+/** Where the image installs the upscaling shaders (docker/shaders/install.sh). */
+export const DEFAULT_SHADERS_DIR = '/usr/share/transcoda/shaders';
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const secret = env.TRANSCODA_SECRET_KEY;
   if (secret !== undefined && secret !== '' && !/^[0-9a-fA-F]{64}$/.test(secret)) {
@@ -591,6 +599,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     vmafFfmpegPath: env.TRANSCODA_VMAF_FFMPEG_PATH || ffmpegPath,
     doviToolPath: env.TRANSCODA_DOVI_TOOL_PATH || 'dovi_tool',
     mkvmergePath: env.TRANSCODA_MKVMERGE_PATH || 'mkvmerge',
+    shadersDir: env.TRANSCODA_SHADERS_DIR || DEFAULT_SHADERS_DIR,
     outputRoots: parseOutputRoots(env.TRANSCODA_OUTPUT_ROOTS),
     puid: parseId('PUID', env.PUID),
     pgid: parseId('PGID', env.PGID),

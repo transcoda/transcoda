@@ -417,7 +417,8 @@ function encodeVideo(d: Decision, c: TraceChanges, ctx: StepContext, past: boole
     return { sentence: `Video ${was} already ${codecName(src.codec)}, so ${copied}`, notes };
   }
   const how = encodedHow(v);
-  const sentence = `Video ${past ? 'was' : 'is'} re-encoded to ${codecName(v.codec)}${how ? ` ${how}` : ''}`;
+  const picture = pictureOf(v);
+  const sentence = `Video ${past ? 'was' : 'is'} ${picture.encoded} to ${codecName(v.codec)}${how ? ` ${how}` : ''}`;
   const beforeParts = src
     ? [
         `${codecName(src.codec)}${src.bitDepth ? ` ${src.bitDepth}-bit` : ''}`,
@@ -425,7 +426,6 @@ function encodeVideo(d: Decision, c: TraceChanges, ctx: StepContext, past: boole
       ]
     : [codecName(v.from)];
   const depth = bitDepthOf(v.pixelFormat);
-  const picture = pictureOf(v);
   const afterParts = [
     `${codecName(v.codec)}${depth ? ` ${depth}-bit` : ''}`,
     ...picture.size,

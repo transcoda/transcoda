@@ -1,6 +1,6 @@
 # @transcoda/sdk
 
-The plugin SDK (version `1.13.0`), on npm as [`@transcoda/sdk`](https://www.npmjs.com/package/@transcoda/sdk): `npm install --save-dev @transcoda/sdk zod`. Plugins bundle it, so it is a dev dependency; a bundle has no runtime `dependencies`. The author guide (manifest, limits, secrets, finish phases, dev mode, releasing, the security promise) is [`docs/plugin-sdk.md`](../../docs/plugin-sdk.md). `@transcoda/sdk/testing` holds the test helpers.
+The plugin SDK (version `1.14.0`), on npm as [`@transcoda/sdk`](https://www.npmjs.com/package/@transcoda/sdk): `npm install --save-dev @transcoda/sdk zod`. Plugins bundle it, so it is a dev dependency; a bundle has no runtime `dependencies`. The author guide (manifest, limits, secrets, finish phases, dev mode, releasing, the security promise) is [`docs/plugin-sdk.md`](../../docs/plugin-sdk.md). `@transcoda/sdk/testing` holds the test helpers.
 
 ## Verifying the package
 
@@ -8,7 +8,7 @@ The plugin SDK (version `1.13.0`), on npm as [`@transcoda/sdk`](https://www.npmj
 
 ```sh
 npm audit signatures                         # every installed package: registry signatures and attestations
-npm view @transcoda/sdk@1.13.0 dist.attestations   # this version's provenance (predicate https://slsa.dev/provenance/v1)
+npm view @transcoda/sdk@1.14.0 dist.attestations   # this version's provenance (predicate https://slsa.dev/provenance/v1)
 ```
 
 `npm audit signatures` should report `@transcoda/sdk` under "verified attestations". The provenance it checks names `https://github.com/transcoda/transcoda`, `.github/workflows/sdk-publish.yml` and `refs/tags/sdk-v<version>`; a version without provenance, or with another repository or workflow, did not come from us. The only official package is `@transcoda/sdk` on npm; look-alike names (other scopes, `transcoda-sdk`) are not ours.
@@ -26,6 +26,7 @@ npm view @transcoda/sdk@1.13.0 dist.attestations   # this version's provenance (
 - Since 1.6.0 a finish node may declare two or more file outputs (a finish node's outputs must be file outputs) and `run` may answer with `output`, the id of the one the file leaves by: only the steps wired to it run. Without `output`, `ok: true` takes the first output and `ok: false` none; a node with one output or none ignores it. Only later finish steps may follow, under the phase rules.
 - A build hook may change the model's `container`, `targets` and `streams`; the walk fails a hook that changes any other field, ffmpeg's global and input options (`globalArgs`, `inputArgs`) among them.
 - Since 1.6.0 a video `StreamPlan` in convert mode may carry `videoFilters: { deinterlace?, crop?: { width, height, x, y }, scale?: { width, height } }`, the picture changes core's Encode video planned (deinterlace, then crop, then scale; whole, even pixels). A build hook may read or change them; the render refuses values that are not whole, even pixel counts.
+- Since 1.14.0 `videoFilters` may also carry `denoise: 'light' | 'medium'` (`VideoDenoise`, ffmpeg's hqdn3d after the crop) and `upscaler: 'lanczos' | 'fsrcnnx' | 'anime4k'` (`VideoUpscaler`, how `scale` enlarges the picture; the output then has square pixels), core's Encode video's Upscale to. The denoise and `lanczos` run on the CPU whatever the encoder; `fsrcnnx` and `anime4k` run a shader in libplacebo on a Vulkan GPU, and the render refuses them where the server has none. The render refuses an `upscaler` without a `scale`.
 - Since 1.6.0 an audio `StreamPlan` in convert mode may carry `loudness: { integrated, truePeak, range }` (`LoudnessTarget`), the targets of core's Encode audio for a loudness-normalized track. The engine measures the source track in a first pass and normalizes in the encode. A build hook may read it or drop the stream, but the walk fails a hook that adds or changes it.
 - Since 1.13.0 a video `StreamPlan` in copy mode may carry `dolbyVision: { from: 7, to: '8.1', enhancementLayer: 'mel' | 'fel' }` (`DolbyVisionConversion`), core's Convert Dolby Vision: the engine converts the stream to profile 8.1 with dovi_tool before the encode and writes the converted stream instead of the source's. A build hook may read it or drop the stream, but the walk fails a hook that adds or changes it.
 - Since 1.6.0 a `BuildModel` may carry `sidecarOutputs` (`SidecarOutput[]`): subtitle tracks of the source that core's Extract subtitles to files writes next to the video (`sourceIndex`, the `file` name such as `Example Show S01E03.en.forced.srt`, `codec`, `format`, `ifExists`, `label`). A build hook may read them, but the walk fails a hook that adds, removes or changes one.

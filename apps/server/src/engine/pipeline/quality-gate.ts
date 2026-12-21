@@ -1,13 +1,14 @@
 // The Quality gate in the finish steps: scores the rendered result against its source with VMAF
 // (docs/dev/engine.md, "Quality gate"). The scoring ffmpeg is TRANSCODA_VMAF_FFMPEG_PATH, never the
-// encoder; the score is taken at the result's picture size (encode/vmaf.ts).
+// encoder; the score is taken at the result's picture size, or for a result larger than its
+// source by round trip at the source's (encode/vmaf.ts).
 import { isPicture } from '@transcoda/shared';
 import { defaultExec } from '../../capabilities/ffmpeg.ts';
 import type { JobRow } from '../../db/repos/jobs/jobs.ts';
 import { QUALITY_GATE_SAMPLES, type QualityGateAction } from '../../nodes/core/quality-gate.ts';
 import { sampleSegments, scoreVmaf, type VmafScore } from '../encode/vmaf.ts';
 import { probeFile } from '../media/probe.ts';
-import { shownSize } from '../model/model.ts';
+import { filteredSize, type Size, shownSize } from '../model/model.ts';
 import type { JobControl } from '../queue/scheduler.ts';
 import type { GateBranch } from '../walk/walk.ts';
 import type { PipelineCore } from './core.ts';
@@ -38,6 +39,25 @@ export function scoredStream(
   if (video === undefined) return 'the result has no video';
   if (video.mode === 'copy') return 'the video is copied as it is, not encoded';
   return { sourceIndex: video.sourceIndex, filters: video.videoFilters };
+}
+
+/**
+ * The size an upscale is scored at by round trip: the source's picture after the plan's filters
+ * before the scale (a crop), when the result is larger than it; null otherwise (scored directly).
+ * Sizes are as shown, and an unknown source size scores directly.
+ */
+export function roundtripSize(
+  p: Pick<Prepared, 'probe'>,
+  target: { sourceIndex: number; filters: Prepared['model']['streams'][number]['videoFilters'] },
+  result: Size,
+): Size | null {
+  const src = p.probe.streams.find((s) => s.index === target.sourceIndex);
+  const before = filteredSize(
+    target.filters ? { ...target.filters, scale: undefined } : undefined,
+    src ? shownSize(src) : null,
+  );
+  if (before === null) return null;
+  return result.width * result.height > before.width * before.height ? before : null;
 }
 
 /** VMAF as people read it: one decimal. */
@@ -81,6 +101,7 @@ export async function measureQuality(
     return { kind: 'failed', why: 'the result has no video stream with a known size' };
   }
   const duration = out.durationSeconds > 0 ? out.durationSeconds : p.probe.durationSeconds;
+  const roundtrip = roundtripSize(p, target, size);
   const segments =
     action.measure === 'full'
       ? ('full' as const)
@@ -96,6 +117,7 @@ export async function measureQuality(
         distortedStream: stream.index,
         size,
         ...(target.filters ? { filters: target.filters } : {}),
+        ...(roundtrip ? { roundtrip } : {}),
         segments,
         durationSeconds: duration > 0 ? duration : null,
       },
@@ -170,16 +192,27 @@ export async function decideQualityGate(
     };
   }
   const score = m.vmaf.score;
-  const findings = { ...base, vmaf: score, vmafModel: m.vmaf.model, seconds: m.seconds };
-  if (score >= action.minVmaf) {
+  // An upscale is scored by round trip, on its own scale and against its own minimum.
+  const roundtrip = m.vmaf.mode === 'roundtrip';
+  const min = roundtrip ? action.minVmafUpscaled : action.minVmaf;
+  const findings = {
+    ...base,
+    minVmaf: min,
+    vmaf: score,
+    vmafModel: m.vmaf.model,
+    seconds: m.seconds,
+    ...(roundtrip ? { mode: 'roundtrip' as const } : {}),
+  };
+  const label = roundtrip ? 'VMAF (round trip)' : 'VMAF';
+  if (score >= min) {
     traceQualityGate(core, job, ctl, p, action, gate, {
       port: 'pass',
-      reason: `Quality gate: VMAF ${vmafText(score)}, at least ${action.minVmaf} → yes`,
+      reason: `Quality gate: ${label} ${vmafText(score)}, at least ${min} → yes`,
       findings,
     });
     return { kind: 'pass' };
   }
-  const why = `VMAF ${vmafText(score)}, below ${action.minVmaf}`;
+  const why = `${label} ${vmafText(score)}, below ${min}`;
   traceQualityGate(core, job, ctl, p, action, gate, {
     port: 'else',
     reason: `Quality gate: ${why} → no`,

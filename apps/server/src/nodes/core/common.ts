@@ -23,3 +23,11 @@ export const LanguageCodeSchema = z.string().regex(/^([a-z]{2,3}|unknown)$/);
  * value (its default when unset). The engine ignores it; a hidden field keeps its value.
  */
 export const SHOW_WHEN = 'x-transcoda-show-when';
+
+/**
+ * Schema marker for the editor: an enum option that needs something this server may lack, as
+ * option → need. The one need is `vulkan` (a GPU where libplacebo runs, `capabilities.vulkan`);
+ * the editor shows such an option unavailable, with the reason, where it is missing. Validation
+ * refuses it all the same.
+ */
+export const OPTION_NEEDS = 'x-transcoda-option-needs';

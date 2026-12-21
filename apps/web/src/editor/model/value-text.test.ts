@@ -7,6 +7,13 @@ describe('humanise', () => {
     expect(humanise('hevc')).toBe('HEVC (H.265)');
     expect(humanise('reencode')).toBe('Re-encode');
     expect(humanise('stereo')).toBe('Stereo');
+    expect(['lanczos', 'fsrcnnx', 'anime4k', 'light', 'medium'].map(humanise)).toEqual([
+      'Lanczos',
+      'FSRCNNX',
+      'Anime4K',
+      'Light',
+      'Medium',
+    ]);
     expect(humanise('already-target-codec')).toBe('Already target codec');
     // Encode video's picture settings.
     expect(['source', '1080p', 'off', 'auto', 'always', 'fixed'].map(humanise)).toEqual([

@@ -1,5 +1,6 @@
 // Encode video's picture settings through the whole pipeline with the real ffmpeg: a letterboxed,
-// interlaced 720p source is deinterlaced, cropped and scaled, and the dry run plans the same.
+// interlaced 720p source is deinterlaced, cropped and scaled, and the dry run plans the same; an
+// anamorphic 4:3 SD source is denoised and upscaled to 1080p with square pixels.
 import { execFile } from 'node:child_process';
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -60,7 +61,35 @@ describe.skipIf(!fixturesAvailable())('Encode video picture settings with real f
     ]);
   }
 
-  async function app(libRoot: string): Promise<{ a: TestApp; wf: string }> {
+  /** 6 s of 720x480 at 8:9 pixels (4:3 NTSC DVD), with grain. */
+  async function anamorphicSd(path: string): Promise<void> {
+    await execFileAsync(toolPaths().ffmpegPath, [
+      '-nostdin',
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc2=size=720x480:rate=30000/1001:duration=6',
+      '-vf',
+      'noise=alls=12:allf=t,setsar=8/9',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'ultrafast',
+      '-pix_fmt',
+      'yuv420p',
+      path,
+    ]);
+  }
+
+  const PICTURE = { maxResolution: '480p', deinterlace: 'auto', crop: 'auto' };
+
+  async function app(
+    libRoot: string,
+    picture: Record<string, string> = PICTURE,
+  ): Promise<{ a: TestApp; wf: string }> {
     const a = createTestApp({
       config: {
         configDir: join(base, `config-${Math.random()}`),
@@ -84,9 +113,7 @@ describe.skipIf(!fixturesAvailable())('Encode video picture settings with real f
             encoder: 'libx264',
             preset: 'ultrafast',
             skipIf: 'never',
-            maxResolution: '480p',
-            deinterlace: 'auto',
-            crop: 'auto',
+            ...picture,
           }),
           node('ro', 'core:replace-original'),
         ),
@@ -144,5 +171,34 @@ describe.skipIf(!fixturesAvailable())('Encode video picture settings with real f
     const after = await probeFile(file, toolPaths());
     expect(after.streams[0]).toMatchObject({ width: 854, height: 362 });
     expect(after.streams[0]?.interlaced).toBeUndefined();
+  }, 120_000);
+
+  it('upscales a 4:3 DVD to 1440x1080 with square pixels, denoised first, and it verifies', async () => {
+    const lib = join(base, 'lib-sd');
+    await mkdir(lib, { recursive: true });
+    const file = join(lib, 'Lantern Bay.mkv');
+    await anamorphicSd(file);
+    const before = await probeFile(file, toolPaths());
+    expect(before.streams[0]).toMatchObject({
+      width: 720,
+      height: 480,
+      sampleAspectRatio: { num: 8, den: 9 },
+    });
+
+    const { a, wf } = await app(lib, { upscaleTo: '1080p', denoise: 'medium' });
+    const dry = await run(a, wf, file, true);
+    expect([dry.state, dry.reason]).toEqual(['dry_run', null]);
+    const planned = findJobResult(a.db, dry.id);
+    expect(planned?.plan?.streams.find((s) => s.type === 'video')?.note).toMatch(
+      /, denoise medium, upscale to 1440x1080 \(lanczos\)$/,
+    );
+    expect(planned?.command).toContain('hqdn3d=2:1:3:3,scale=w=1440:h=1080:flags=lanczos,setsar=1');
+
+    // A done job passed verify: probe, stream ends, the decodes and the spot checks.
+    const job = await run(a, wf, file, false);
+    expect([job.state, job.reason]).toEqual(['done', null]);
+    const after = await probeFile(file, toolPaths());
+    expect(after.streams[0]).toMatchObject({ width: 1440, height: 1080 });
+    expect(after.streams[0]?.sampleAspectRatio).toBeUndefined();
   }, 120_000);
 });

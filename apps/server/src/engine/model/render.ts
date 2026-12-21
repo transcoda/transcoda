@@ -6,12 +6,14 @@ import { dolbyVisionFile, dolbyVisionProblem, dolbyVisionStreams } from './dolby
 import { encoderFlags, opt, profileName, RenderError, yuv420Depth } from './encoders.ts';
 import {
   cpuFilterChain,
+  cpuOnly,
   cudaFilter,
   cudaFiltersNeeded,
   filterProblem,
   type GpuFormat,
   hasFilters,
   qsvFilter,
+  type ShaderChain,
   type Size,
   vaapiFilter,
   vaapiFiltersNeeded,
@@ -31,6 +33,14 @@ import {
   type RenderedArgs,
   resolveArgs,
 } from './placeholders.ts';
+import {
+  isShaderUpscaler,
+  type ShaderSetup,
+  shaderChainOf,
+  shaderChains,
+  withVulkan,
+  withVulkanUploads,
+} from './shaders.ts';
 import { containerCanHold, coverFile, isExtraStream, isMkvCover, kept } from './streams.ts';
 
 export { RenderError };
@@ -89,11 +99,11 @@ function loudnessArgs(s: StreamPlan, i: number, measured?: LoudnessMeasurements)
  * or VA-API frames from the GPU decode, or (`vaapi-upload`) frames decoded on the CPU and uploaded
  * to the VA-API device after the CPU filters.
  */
-type GpuFrame =
+export type GpuFrame =
   | { kind: 'qsv'; format: 'nv12' | 'p010' }
   | { kind: 'cuda'; format: GpuFormat; source: Size }
   | { kind: 'vaapi'; format: GpuFormat; source: Size }
-  | { kind: 'vaapi-upload'; format: GpuFormat | null };
+  | { kind: 'vaapi-upload'; format: GpuFormat | null; vulkan?: true };
 
 function codecArgs(
   s: StreamPlan,
@@ -101,6 +111,7 @@ function codecArgs(
   device?: RenderDevice,
   gpu?: GpuFrame,
   loudness?: LoudnessMeasurements,
+  shader?: ShaderChain,
 ): string[] {
   // Checked first: a copied stream that asks for normalization is refused, never copied as it is.
   const normalize = loudnessArgs(s, i, loudness);
@@ -131,9 +142,10 @@ function codecArgs(
     return [...args, `-filter:${i}`, vaapiFilter(s.videoFilters, gpu.format, gpu.source)];
   }
   if (gpu?.kind === 'vaapi-upload') {
-    return [...args, `-filter:${i}`, vaapiUploadChain(s.videoFilters, gpu.format)];
+    const chain = vaapiUploadChain(s.videoFilters, gpu.format, shader, gpu.vulkan === true);
+    return [...args, `-filter:${i}`, chain];
   }
-  const chain = s.type === 'video' ? cpuFilterChain(s.videoFilters) : null;
+  const chain = s.type === 'video' ? cpuFilterChain(s.videoFilters, shader) : null;
   if (chain !== null) args.push(`-filter:${i}`, chain);
   args.push(...opt('pix_fmt', i, s.pixelFormat));
   return args;
@@ -142,10 +154,13 @@ function codecArgs(
 /**
  * The codec flags of one planned stream as the encode writes them at output index `i`, on the
  * default device: `-c:i <encoder>`, its rate control, filters and pixel format. What a measured
- * result's command line can be compared by (the likely-savings estimate).
+ * result's command line can be compared by (the likely-savings estimate). A shader upscale's
+ * chain names its file without the shaders folder, which the comparison never reads.
  */
 export function streamCodecArgs(s: StreamPlan, i: number): string[] {
-  return codecArgs(s, i);
+  const upscaler = s.type === 'video' ? s.videoFilters?.upscaler : undefined;
+  if (!isShaderUpscaler(upscaler) || s.mode !== 'convert') return codecArgs(s, i);
+  return codecArgs(s, i, undefined, undefined, undefined, shaderChainOf(s, upscaler, '/'));
 }
 
 function metadataArgs(s: StreamPlan, i: number): string[] {
@@ -224,6 +239,11 @@ export interface RenderInput {
    * Absent: the whole file.
    */
   seek?: { start: number; duration: number };
+  /**
+   * The shaders folder and where libplacebo runs (shaders.ts), for a stream with a shader
+   * upscaler. Absent: such a stream is a RenderError.
+   */
+  shaders?: ShaderSetup;
 }
 
 /** ffmpeg demuxer for a sidecar subtitle codec (`ssa` is read by the ass demuxer). */
@@ -285,7 +305,7 @@ function coverArgs(
 }
 
 /** Per GPU-encoded stream, how its frames stay on the GPU (replacing its `-pix_fmt`). */
-type GpuFrames = Map<StreamPlan, GpuFrame>;
+export type GpuFrames = Map<StreamPlan, GpuFrame>;
 
 /** The model's own args set up a device or hwaccel: the render then adds none of its own. */
 function ownsDevice(model: BuildModel): boolean {
@@ -302,8 +322,8 @@ function ownsDevice(model: BuildModel): boolean {
 /**
  * When the source can decode on the Intel GPU and stay there: a QSV device, no device or hwaccel
  * of the model's own, and every converted video stream encoded with QSV from the source at a known
- * 8- or 10-bit 4:2:0 format. GPU frames reach no CPU filter, so the format conversion is
- * `vpp_qsv=format=nv12|p010` on the GPU. Null keeps the CPU decode (measured on an Arc A310: the CPU
+ * 8- or 10-bit 4:2:0 format, with no filter that runs only on the CPU (`cpuOnly`). GPU frames
+ * reach no CPU filter, so the format conversion is `vpp_qsv=format=nv12|p010` on the GPU. Null keeps the CPU decode (measured on an Arc A310: the CPU
  * decode starved a parallel NVENC job on a 4-core box). A source the GPU cannot decode (4:2:2, say)
  * fails as a GPU failure, which tries another GPU, then this GPU with `gpuDecode: false`, then
  * software.
@@ -320,6 +340,7 @@ function qsvFrames(
   const frames: GpuFrames = new Map();
   for (const s of videos) {
     if (!s.encoder?.endsWith('_qsv') || (s.input ?? 0) !== 0 || s.pixelFormat === null) return null;
+    if (cpuOnly(s.videoFilters)) return null;
     const depth = yuv420Depth(s.pixelFormat);
     if (depth !== 8 && depth !== 10) return null;
     frames.set(s, { kind: 'qsv', format: depth === 8 ? 'nv12' : 'p010' });
@@ -331,9 +352,9 @@ function qsvFrames(
  * When NVENC's frames stay on the GPU from decode to encode (`-hwaccel_output_format cuda`), with
  * the picture changes on the GPU (filters.ts `cudaFilter`): no QSV device, no device or hwaccel of
  * the model's own, a picture change on some stream, and every converted video stream encoded with
- * NVENC from the source at a known 8- or 10-bit 4:2:0 format, from a probed stream of known size
- * that is not rotated (ffmpeg turns only system-memory frames upright, and the plan's sizes are
- * the upright picture's). This ffmpeg must have every filter the chains use. Null keeps the CPU
+ * NVENC from the source at a known 8- or 10-bit 4:2:0 format and no CPU-only filter (`cpuOnly`: a
+ * denoise or an upscaler), from a probed stream of known size that is not rotated (ffmpeg turns
+ * only system-memory frames upright, and the plan's sizes are the upright picture's). This ffmpeg must have every filter the chains use. Null keeps the CPU
  * filters (frames back in system memory, as before), which is also the retry when the GPU path
  * fails (`gpuDecode: false`). A source the GPU cannot decode needs no retry: ffmpeg decodes it on
  * the CPU and the chain's hwupload takes its frames to the GPU.
@@ -348,6 +369,7 @@ function cudaFrames(model: BuildModel, streams: StreamPlan[], r: RenderInput): G
   for (const s of videos) {
     if (!s.encoder?.endsWith('_nvenc') || (s.input ?? 0) !== 0 || s.pixelFormat === null)
       return null;
+    if (cpuOnly(s.videoFilters)) return null;
     const depth = yuv420Depth(s.pixelFormat);
     if (depth !== 8 && depth !== 10) return null;
     const src = sourceStreams.find((p) => p.index === s.sourceIndex);
@@ -371,7 +393,8 @@ const isVaapi = (s: StreamPlan) =>
  *
  * GPU frames (`-hwaccel_output_format vaapi`, the picture changes in `vaapiFilter`) when the
  * source can decode into them: decode not turned off (`gpuDecode: false`, the retry), every
- * converted video stream encoded with VA-API from the source at a known 8- or 10-bit 4:2:0 format,
+ * converted video stream encoded with VA-API from the source at a known 8- or 10-bit 4:2:0 format
+ * and no CPU-only filter (`cpuOnly`),
  * from a probed stream of known size that is not rotated (ffmpeg turns only system-memory frames
  * upright), and this ffmpeg has every filter the chain uses. A source the GPU cannot decode needs
  * no retry for that: ffmpeg decodes it on the CPU and the chain's hwupload takes its frames up.
@@ -403,7 +426,7 @@ function vaapiFrames(model: BuildModel, streams: StreamPlan[], r: RenderInput): 
   const frames: GpuFrames = new Map();
   for (const s of videos) {
     const format = formats.get(s);
-    if (!format || (s.input ?? 0) !== 0) return upload();
+    if (!format || (s.input ?? 0) !== 0 || cpuOnly(s.videoFilters)) return upload();
     const src = sourceStreams.find((p) => p.index === s.sourceIndex);
     if (src?.width == null || src.height == null) return upload();
     if (Math.round(src.rotation ?? 0) % 360 !== 0) return upload();
@@ -629,7 +652,8 @@ export function renderEncodeArgs(r: RenderInput): RenderedArgs {
   // Covers in mkv become attachments after every mapped stream (see outputOrder).
   const streams = all.filter((s) => !isMkvCover(model, s));
   const covers = all.filter((s) => isMkvCover(model, s));
-  const frames = gpuFrames(model, streams, r);
+  const shaders = shaderChains(streams, r);
+  const frames = withVulkanUploads(gpuFrames(model, streams, r), shaders !== null);
   // A converted Dolby Vision stream is read from the file the pass before the encode leaves next
   // to the output, as stream 0 of an input after the extra inputs.
   const converted = dolbyVisionStreams(model);
@@ -652,7 +676,7 @@ export function renderEncodeArgs(r: RenderInput): RenderedArgs {
     'pipe:1',
     ...model.globalArgs,
     ...model.inputArgs,
-    ...gpuDeviceArgs(model, streams, r.device, frames),
+    ...withVulkan(gpuDeviceArgs(model, streams, r.device, frames), shaders, frames),
     ...(r.seek === undefined
       ? []
       : ['-ss', r.seek.start.toFixed(3), '-t', r.seek.duration.toFixed(3)]),
@@ -674,7 +698,7 @@ export function renderEncodeArgs(r: RenderInput): RenderedArgs {
     // An extra stream is stream 0 of its own input.
     ...streams.flatMap((s) => ['-map', inputOf(s)]),
     ...streams.flatMap((s, i) => [
-      ...codecArgs(s, i, r.device, frames?.get(s), r.loudness),
+      ...codecArgs(s, i, r.device, frames?.get(s), r.loudness, shaders?.chains.get(s)),
       ...metadataArgs(s, i),
     ]),
     ...coverArgs(covers, streams.length, r.coverFiles, ref),

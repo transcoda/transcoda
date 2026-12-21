@@ -39,6 +39,7 @@ const ACRONYMS = new Set([
   'HDR',
   'HEVC',
   'HTTP',
+  'HTTPS',
   'JSON',
   'MCP',
   'MKV',

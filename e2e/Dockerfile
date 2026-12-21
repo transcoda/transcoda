@@ -8,7 +8,8 @@ FROM mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b56
 # pins; the script passes them. Also the ffmpeg that only scores VMAF (the ffmpeg_vmaf build
 # context: docker/ffmpeg-vmaf), with docker/Dockerfile's pins. And Convert Dolby Vision's tools:
 # dovi_tool (the dovi_tool build context: docker/dovi-tool) at docker/Dockerfile's pins, and this
-# Ubuntu's mkvtoolnix (the image pins Debian's, which this base cannot install).
+# Ubuntu's mkvtoolnix (the image pins Debian's, which this base cannot install). And the upscaling
+# shaders (the shaders build context: docker/shaders) at docker/Dockerfile's pins.
 ARG JELLYFIN_FFMPEG_VERSION
 ARG TARGETARCH
 ARG FFMPEG_VMAF_BRANCH
@@ -16,8 +17,11 @@ ARG FFMPEG_VMAF_AMD64
 ARG FFMPEG_VMAF_ARM64
 ARG DOVI_TOOL_AMD64
 ARG DOVI_TOOL_ARM64
+ARG FSRCNNX
+ARG ANIME4K
 COPY --from=ffmpeg_vmaf install.sh /tmp/install-ffmpeg-vmaf.sh
 COPY --from=dovi_tool install.sh /tmp/install-dovi-tool.sh
+COPY --from=shaders install.sh /tmp/install-shaders.sh
 COPY --from=node_image /usr/local/bin/node /usr/local/bin/node
 COPY --from=node_image /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 COPY --from=corepack package.json package-lock.json /opt/corepack/
@@ -28,7 +32,7 @@ RUN set -eux; \
     ln -sf /opt/corepack/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack; \
     corepack enable; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates curl gnupg rsync xz-utils; \
+    apt-get install -y --no-install-recommends ca-certificates curl gnupg rsync unzip xz-utils; \
     # Jellyfin's repository key, trusted only when it is the one key with the pinned fingerprint
     # ("Jellyfin Team <team@jellyfin.org>"); keep it the same in docker/Dockerfile and e2e/Dockerfile.
     curl -fsSL https://repo.jellyfin.org/jellyfin_team.gpg.key -o /tmp/jellyfin.asc; \
@@ -46,7 +50,9 @@ RUN set -eux; \
     sh /tmp/install-ffmpeg-vmaf.sh /usr/lib/transcoda/ffmpeg-vmaf "$TARGETARCH" \
       "$FFMPEG_VMAF_AMD64" "$FFMPEG_VMAF_ARM64" "$FFMPEG_VMAF_BRANCH"; \
     sh /tmp/install-dovi-tool.sh /usr/local/bin "$TARGETARCH" "$DOVI_TOOL_AMD64" "$DOVI_TOOL_ARM64"; \
-    rm -rf /var/lib/apt/lists/* /tmp/install-ffmpeg-vmaf.sh /tmp/install-dovi-tool.sh
+    sh /tmp/install-shaders.sh /usr/share/transcoda/shaders "$FSRCNNX" "$ANIME4K"; \
+    rm -rf /var/lib/apt/lists/* /tmp/install-ffmpeg-vmaf.sh /tmp/install-dovi-tool.sh \
+      /tmp/install-shaders.sh
 ENV PATH="/usr/lib/jellyfin-ffmpeg:${PATH}" \
     TRANSCODA_VMAF_FFMPEG_PATH=/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg \
     TRANSCODA_E2E_CONTAINER=1 \

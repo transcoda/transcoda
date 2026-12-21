@@ -4,8 +4,11 @@
 import type { VmafCapability } from '@transcoda/contract';
 import { defaultExec, type Exec, parseFilters, parseVersion } from './ffmpeg.ts';
 
-/** The built-in libvmaf models the scorer uses: HD and below, and 4K. */
-export const VMAF_MODELS = ['vmaf_v0.6.1', 'vmaf_4k_v0.6.1'] as const;
+/**
+ * The built-in libvmaf models the scorer uses: HD and below, 4K, and the NEG ("no enhancement
+ * gain") model for an upscale's round trip, which does not reward sharpening.
+ */
+export const VMAF_MODELS = ['vmaf_v0.6.1', 'vmaf_4k_v0.6.1', 'vmaf_v0.6.1neg'] as const;
 export type VmafModel = (typeof VMAF_MODELS)[number];
 
 /** One second of two grey frames scored with `model`: proves the model is built in and loads. */

@@ -47,6 +47,8 @@ const fakeDockerfile = [
   `ARG FFMPEG_VMAF_ARM64=autobuild-2026-10-31-12-59@sha256:${'b'.repeat(64)}`,
   `ARG DOVI_TOOL_AMD64=2.3.4@sha256:${'d'.repeat(64)}`,
   `ARG DOVI_TOOL_ARM64=2.3.4@sha256:${'e'.repeat(64)}`,
+  `ARG FSRCNNX=1.1@sha256:${'1'.repeat(64)}`,
+  `ARG ANIME4K=v4.0.1@sha256:${'2'.repeat(64)}`,
   'ARG MKVTOOLNIX_VERSION=74.0.0-1+deb12u1',
 ].join('\n');
 
@@ -185,6 +187,8 @@ it('imageEntries reads both ARGs from the real Dockerfile', () => {
     ['jellyfin-ffmpeg', 'image'],
     ['FFmpeg for VMAF scoring', 'image'],
     ['dovi_tool', 'image'],
+    ['FSRCNNX shader', 'image'],
+    ['Anime4K', 'image'],
     ['MKVToolNix', 'image'],
     ['Node.js', 'image'],
     [
@@ -259,4 +263,17 @@ it('the real overrides file has a reason for every entry and its texts exist', (
     if (o.text)
       expect(readFileSync(join(root, 'scripts', 'licences', o.text), 'utf8'), key).toBeTruthy();
   }
+});
+
+it('imageEntries reads the shaders from their pins', () => {
+  const entries = imageEntries(fakeDockerfile, handTexts);
+  const fsrcnnx = entries.find((e) => e.name === 'FSRCNNX shader');
+  expect(fsrcnnx).toMatchObject({ version: '1.1', licence: 'LGPL-3.0-or-later' });
+  expect(fsrcnnx?.text ?? '').toMatch(/hand text LGPL-3\.0\.txt/);
+  const anime4k = entries.find((e) => e.name === 'Anime4K');
+  expect(anime4k).toMatchObject({ version: 'v4.0.1', licence: 'MIT' });
+  expect(anime4k?.text ?? '').toMatch(/hand text Anime4K-MIT\.txt/);
+  expect(() =>
+    imageEntries(fakeDockerfile.replace(/^ARG ANIME4K=.*$/m, 'ARG ANIME4K=v4.0.1'), handTexts),
+  ).toThrow(/ANIME4K v4.0.1 is not <tag>@sha256:<hex>/);
 });

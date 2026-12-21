@@ -54,6 +54,9 @@ describe('fieldsFor over the node catalogue', () => {
       'neverIncreaseBitrate',
       'preset',
       'maxResolution',
+      'upscaleTo',
+      'upscaleMethod',
+      'denoise',
       'deinterlace',
       'crop',
       'cropTop',
@@ -122,6 +125,47 @@ describe('fieldsFor over the node catalogue', () => {
     expect(bitrate).toEqual(
       expect.arrayContaining(['codec', 'rateControl', 'neverIncreaseBitrate']),
     );
+  });
+
+  it('fieldShown with a list of values: shown while the setting has any of them', () => {
+    const fields = fieldsFor(def('core:encode-video').settingsSchema);
+    expect(field('core:encode-video', 'denoise').showWhen).toEqual({
+      upscaleTo: ['720p', '1080p', '1440p', '2160p'],
+    });
+    const shown = (settings: Record<string, JsonValue>) =>
+      fields.filter((f) => fieldShown(f, settings, fields)).map((f) => f.key);
+    expect(shown({})).toContain('upscaleTo');
+    expect(shown({})).not.toContain('upscaleMethod');
+    expect(shown({ upscaleTo: 'off' })).not.toContain('denoise');
+    expect(shown({ upscaleTo: '1080p' })).toEqual(
+      expect.arrayContaining(['upscaleTo', 'upscaleMethod', 'denoise']),
+    );
+    // A list holding anything but strings, numbers and booleans, or an empty one, is ignored.
+    const odd = fieldsFor({
+      type: 'object',
+      properties: {
+        a: { type: 'string', 'x-transcoda-show-when': { b: [] } },
+        c: { type: 'string', 'x-transcoda-show-when': { b: ['x', { y: 1 }] } },
+      },
+    });
+    expect(odd.map((f) => f.showWhen)).toEqual([undefined, undefined]);
+  });
+
+  it('optionNeeds: the enum options that need something the server may lack', () => {
+    expect(field('core:encode-video', 'upscaleMethod').optionNeeds).toEqual({
+      fsrcnnx: 'vulkan',
+      anime4k: 'vulkan',
+    });
+    expect(field('core:encode-video', 'upscaleTo').optionNeeds).toBeUndefined();
+    // Only string needs count; none left is none at all.
+    const odd = fieldsFor({
+      type: 'object',
+      properties: {
+        a: { type: 'string', enum: ['x'], 'x-transcoda-option-needs': { x: 1 } },
+        b: { type: 'string', enum: ['x', 'y'], 'x-transcoda-option-needs': { x: 1, y: 'vulkan' } },
+      },
+    });
+    expect(odd.map((f) => f.optionNeeds)).toEqual([undefined, { y: 'vulkan' }]);
   });
 
   it('keep-languages: languages → languages field with default ["en"]; keepOriginal → boolean', () => {
