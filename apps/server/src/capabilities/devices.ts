@@ -366,20 +366,46 @@ const VENDOR_HARDWARE: Record<'nvidia' | 'intel' | 'amd', [string, string]> = {
  * The capabilities Encode video and validation see under the setting: CPU only (or a missing GPU)
  * drops every hardware encoder and hwaccel; an NVIDIA GPU keeps NVENC and CUDA only, an Intel GPU
  * QSV only, an AMD GPU VA-API only (which `auto` never picks: a node names the encoder). Auto: as
- * is.
+ * is. The shader upscalers' Vulkan devices follow the same rule: none under CPU only, only the
+ * pinned GPU's (or ffmpeg's default device, when no GPU was listed) under a pinned GPU.
  */
 export function effectiveCapabilities(caps: Capabilities, setting: EncodeDevice): Capabilities {
   if (!caps.available || setting.kind === 'auto') return caps;
   const software = caps.encoders.filter((e) => !isHardwareEncoder(e));
-  if (setting.kind === 'cpu' || devicePlan(caps, setting).missing) {
-    return { ...caps, encoders: software, hwaccels: [] };
+  const cpu = setting.kind === 'cpu';
+  if (cpu || devicePlan(caps, setting).missing) {
+    const why = cpu ? 'the Encoding device setting is CPU only' : 'the pinned GPU was not found';
+    return { ...caps, encoders: software, hwaccels: [], ...vulkanOnly(caps, null, why) };
   }
   const [suffix, hwaccel] = VENDOR_HARDWARE[setting.kind];
+  const pinned = (caps.gpus ?? []).find((g) =>
+    setting.kind === 'nvidia'
+      ? g.vendor === 'nvidia' && g.index === setting.index
+      : g.vendor === setting.kind && g.pci === setting.pci,
+  );
   return {
     ...caps,
     encoders: caps.encoders.filter((e) => !isHardwareEncoder(e) || e.endsWith(suffix)),
     hwaccels: caps.hwaccels.filter((h) => h === hwaccel),
+    ...vulkanOnly(caps, pinned?.id ?? null, 'the Encoding device setting pins another GPU'),
   };
+}
+
+/**
+ * The probe's Vulkan devices with every one but `gpuId`'s (and the default device's, when a GPU
+ * is pinned) unavailable for `why`; with no `gpuId`, all of them. Never one more than the probe's.
+ */
+function vulkanOnly(
+  caps: Capabilities & { available: true },
+  gpuId: string | null,
+  why: string,
+): Pick<Capabilities & { available: true }, 'vulkan'> {
+  if (caps.vulkan === undefined) return {};
+  const keep = (id: string | null) => gpuId !== null && (id === gpuId || id === null);
+  const vulkan = caps.vulkan.map((v) =>
+    keep(v.gpuId) ? v : { gpuId: v.gpuId, available: false as const, error: why },
+  );
+  return { vulkan };
 }
 
 /** Where an encode job can run: its own job at a time, on `device` when it encodes on that GPU. */

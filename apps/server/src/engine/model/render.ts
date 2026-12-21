@@ -1,5 +1,5 @@
 // Renders a BuildModel to an ffmpeg argv. Version-specific encoder flags live in encoders.ts.
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute } from 'node:path';
 import type { BuildModel, StreamPlan } from '@transcoda/sdk';
 import type { ProbeStream } from '@transcoda/shared';
 import { dolbyVisionFile, dolbyVisionProblem, dolbyVisionStreams } from './dolby-vision.ts';
@@ -35,12 +35,11 @@ import {
 } from './placeholders.ts';
 import {
   isShaderUpscaler,
-  SHADER_FILES,
-  SHADER_NAMES,
-  type ShaderGpu,
   type ShaderSetup,
-  shaderGpu,
-  vulkanInitArgs,
+  shaderChainOf,
+  shaderChains,
+  withVulkan,
+  withVulkanUploads,
 } from './shaders.ts';
 import { containerCanHold, coverFile, isExtraStream, isMkvCover, kept } from './streams.ts';
 
@@ -100,11 +99,11 @@ function loudnessArgs(s: StreamPlan, i: number, measured?: LoudnessMeasurements)
  * or VA-API frames from the GPU decode, or (`vaapi-upload`) frames decoded on the CPU and uploaded
  * to the VA-API device after the CPU filters.
  */
-type GpuFrame =
+export type GpuFrame =
   | { kind: 'qsv'; format: 'nv12' | 'p010' }
   | { kind: 'cuda'; format: GpuFormat; source: Size }
   | { kind: 'vaapi'; format: GpuFormat; source: Size }
-  | { kind: 'vaapi-upload'; format: GpuFormat | null };
+  | { kind: 'vaapi-upload'; format: GpuFormat | null; vulkan?: true };
 
 function codecArgs(
   s: StreamPlan,
@@ -143,7 +142,8 @@ function codecArgs(
     return [...args, `-filter:${i}`, vaapiFilter(s.videoFilters, gpu.format, gpu.source)];
   }
   if (gpu?.kind === 'vaapi-upload') {
-    return [...args, `-filter:${i}`, vaapiUploadChain(s.videoFilters, gpu.format, shader)];
+    const chain = vaapiUploadChain(s.videoFilters, gpu.format, shader, gpu.vulkan === true);
+    return [...args, `-filter:${i}`, chain];
   }
   const chain = s.type === 'video' ? cpuFilterChain(s.videoFilters, shader) : null;
   if (chain !== null) args.push(`-filter:${i}`, chain);
@@ -154,10 +154,13 @@ function codecArgs(
 /**
  * The codec flags of one planned stream as the encode writes them at output index `i`, on the
  * default device: `-c:i <encoder>`, its rate control, filters and pixel format. What a measured
- * result's command line can be compared by (the likely-savings estimate).
+ * result's command line can be compared by (the likely-savings estimate). A shader upscale's
+ * chain names its file without the shaders folder, which the comparison never reads.
  */
 export function streamCodecArgs(s: StreamPlan, i: number): string[] {
-  return codecArgs(s, i);
+  const upscaler = s.type === 'video' ? s.videoFilters?.upscaler : undefined;
+  if (!isShaderUpscaler(upscaler) || s.mode !== 'convert') return codecArgs(s, i);
+  return codecArgs(s, i, undefined, undefined, undefined, shaderChainOf(s, upscaler, '/'));
 }
 
 function metadataArgs(s: StreamPlan, i: number): string[] {
@@ -302,7 +305,7 @@ function coverArgs(
 }
 
 /** Per GPU-encoded stream, how its frames stay on the GPU (replacing its `-pix_fmt`). */
-type GpuFrames = Map<StreamPlan, GpuFrame>;
+export type GpuFrames = Map<StreamPlan, GpuFrame>;
 
 /** The model's own args set up a device or hwaccel: the render then adds none of its own. */
 function ownsDevice(model: BuildModel): boolean {
@@ -542,56 +545,6 @@ function gpuDeviceArgs(
   return ['-hwaccel', 'cuda', ...index];
 }
 
-/**
- * Each shader-upscaled video stream's chain (its shader file, and nv12 or p010 by the encode's
- * bit depth), and the GPU whose Vulkan device runs them (shaders.ts shaderGpu). Null when no
- * stream upscales with a shader. A RenderError without the shader setup, or where libplacebo does
- * not run on the encode's GPU.
- */
-function shaderChains(
-  streams: StreamPlan[],
-  r: RenderInput,
-): { gpu: ShaderGpu; chains: Map<StreamPlan, ShaderChain> } | null {
-  const chains = new Map<StreamPlan, ShaderChain>();
-  let name = '';
-  for (const s of streams) {
-    const upscaler =
-      s.type === 'video' && s.mode === 'convert' ? s.videoFilters?.upscaler : undefined;
-    if (!isShaderUpscaler(upscaler)) continue;
-    name ||= SHADER_NAMES[upscaler];
-    if (!r.shaders) throw new RenderError(`${name} upscaling needs the shaders and a Vulkan GPU`);
-    const depth = s.pixelFormat === null ? 8 : yuv420Depth(s.pixelFormat);
-    chains.set(s, {
-      path: join(r.shaders.dir, SHADER_FILES[upscaler]),
-      format: depth === 10 ? 'p010' : 'nv12',
-    });
-  }
-  if (chains.size === 0 || !r.shaders) return null;
-  const at = shaderGpu(r.shaders, r.device);
-  if ('error' in at) throw new RenderError(`${name} upscaling needs a Vulkan GPU: ${at.error}`);
-  return { gpu: at.gpu, chains };
-}
-
-/**
- * The device args with the Vulkan device a shader upscale runs on (shaders.ts vulkanInitArgs) as
- * the filters' device: hwupload sends the frames to it. Any other `-filter_hw_device` goes; the
- * frames reach the encoder from system memory, which finds its own device by type. A VA-API
- * upload derives Vulkan from its device, and its hwupload takes that device back (filters.ts
- * vaapiUploadChain).
- */
-function withVulkan(
-  args: string[],
-  shaders: ReturnType<typeof shaderChains>,
-  frames: GpuFrames | null,
-): string[] {
-  if (shaders === null) return args;
-  const rest = args.filter(
-    (a, n) => a !== '-filter_hw_device' && args[n - 1] !== '-filter_hw_device',
-  );
-  const vaapi = [...(frames?.values() ?? [])].some((f) => f.kind === 'vaapi-upload');
-  return [...rest, ...vulkanInitArgs(shaders.gpu, vaapi), '-filter_hw_device', 'vk'];
-}
-
 /** ffmpeg global/input options that take no value; a token after one cannot be its value. */
 const BOOLEAN_FLAGS = new Set([
   '-y',
@@ -699,8 +652,8 @@ export function renderEncodeArgs(r: RenderInput): RenderedArgs {
   // Covers in mkv become attachments after every mapped stream (see outputOrder).
   const streams = all.filter((s) => !isMkvCover(model, s));
   const covers = all.filter((s) => isMkvCover(model, s));
-  const frames = gpuFrames(model, streams, r);
   const shaders = shaderChains(streams, r);
+  const frames = withVulkanUploads(gpuFrames(model, streams, r), shaders !== null);
   // A converted Dolby Vision stream is read from the file the pass before the encode leaves next
   // to the output, as stream 0 of an input after the extra inputs.
   const converted = dolbyVisionStreams(model);

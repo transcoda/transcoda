@@ -4,7 +4,7 @@ import type { BuildModel, VideoFilters } from '@transcoda/sdk';
 import { describe, expect, it } from 'vitest';
 import { probeOf, withStream } from '../testing/builders.ts';
 import { modelFromProbe } from './model.ts';
-import { RenderError, type RenderInput, renderArgs } from './render.ts';
+import { RenderError, type RenderInput, renderArgs, streamCodecArgs } from './render.ts';
 import type { ShaderSetup } from './shaders.ts';
 
 const probe = probeOf([
@@ -110,6 +110,38 @@ describe('renderArgs: shader upscale', () => {
     expect(all(args, '-init_hw_device')).toEqual([`vaapi=va:${NODE}`, 'vulkan=vk@va']);
     expect(all(args, '-filter_hw_device')).toEqual(['vk']);
     expect(after(args, '-filter:0')).toBe(`${CHAIN},format=nv12,hwupload=derive_device=vaapi`);
+  });
+
+  it("software: the slot's GPU where libplacebo runs there, else the first where it does", () => {
+    const on = (device: NonNullable<RenderInput['device']>) =>
+      all(render(encode('libx265', 'yuv420p'), { device }), '-init_hw_device');
+    expect(on({ kind: 'vaapi', renderNode: NODE })).toEqual([`drm=dr:${NODE}`, 'vulkan=vk@dr']);
+    expect(on({ kind: 'cuda', index: 1 })).toEqual(['cuda=cu:0', 'vulkan=vk@cu']);
+  });
+
+  it('the savings estimate reads the chain without the shaders folder', () => {
+    const [video] = encode('libx265', 'yuv420p').streams;
+    if (video === undefined) throw new Error('no video stream');
+    expect(after(streamCodecArgs(video, 0), '-filter:0')).toBe(
+      CHAIN.replace(SHADER, '/FSRCNNX_x2_8-0-4-1.glsl'),
+    );
+  });
+
+  it('VA-API: a second stream without the shader also uploads to the VA-API device', () => {
+    const two = probeOf([
+      { type: 'video', codec: 'mpeg2video', default: true, width: 720, height: 480 },
+      { type: 'video', codec: 'mpeg2video', width: 720, height: 480 },
+    ]);
+    const plain = {
+      mode: 'convert',
+      codec: 'hevc',
+      encoder: 'hevc_vaapi',
+      pixelFormat: 'nv12',
+    } as const;
+    let model = withStream(modelFromProbe(two), 0, { ...plain, videoFilters: UP });
+    model = withStream(model, 1, plain);
+    const args = render(model, { device: { kind: 'vaapi', renderNode: NODE } });
+    expect(after(args, '-filter:1')).toBe('format=nv12,hwupload=derive_device=vaapi');
   });
 
   it("refuses where libplacebo does not run on the slot's GPU, with the probe's reason", () => {

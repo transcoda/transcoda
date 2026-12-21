@@ -283,16 +283,18 @@ export function vaapiFilter(f: VideoFilters | undefined, format: GpuFormat, sour
 /**
  * The chain for a VA-API encode whose frames are in system memory (decoded on the CPU): the CPU
  * filters, then the encoder's surface format (when known) and the upload to the VA-API device.
- * With a shader upscale the filter device is Vulkan (derived from the VA-API one), so the upload
- * names VA-API: deriving it from Vulkan gives back the device Vulkan came from.
+ * When a shader upscale runs in the encode (`derive`, on this stream or another) the filter device
+ * is Vulkan (derived from the VA-API one), so the upload names VA-API: deriving it from Vulkan
+ * gives back the device Vulkan came from.
  */
 export function vaapiUploadChain(
   f: VideoFilters | undefined,
   format: GpuFormat | null,
   shader?: ShaderChain,
+  derive = shader !== undefined,
 ): string {
   const cpu = cpuFilterChain(f, shader);
-  const upload = shader ? 'hwupload=derive_device=vaapi' : 'hwupload';
+  const upload = derive ? 'hwupload=derive_device=vaapi' : 'hwupload';
   return [...(cpu === null ? [] : [cpu]), ...(format ? [`format=${format}`] : []), upload].join(
     ',',
   );

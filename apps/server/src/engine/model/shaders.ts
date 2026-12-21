@@ -1,9 +1,13 @@
 // Shader upscaling (#468): Encode video's FSRCNNX and Anime4K methods run a GLSL shader in
 // libplacebo on a Vulkan device. The files are the server's own (TRANSCODA_SHADERS_DIR, never a
 // setting); the device is the encode's GPU, where the startup probe (capabilities/vulkan.ts) found
-// libplacebo working. Internal to model/: code outside imports it through model.ts.
-import type { VideoUpscaler } from '@transcoda/sdk';
-import type { RenderDevice } from './render.ts';
+// libplacebo working. Also the render's shader steps (render.ts calls them). Internal to model/:
+// code outside imports it through model.ts.
+import { join } from 'node:path';
+import type { StreamPlan, VideoUpscaler } from '@transcoda/sdk';
+import { RenderError, yuv420Depth } from './encoders.ts';
+import type { ShaderChain } from './filters.ts';
+import type { GpuFrames, RenderDevice, RenderInput } from './render.ts';
 
 /** The upscalers that run a shader rather than ffmpeg's `scale`. */
 export type ShaderUpscaler = Exclude<VideoUpscaler, 'lanczos'>;
@@ -95,3 +99,81 @@ export function vulkanInitArgs(gpu: ShaderGpu, fromVaapi = false): string[] {
  * filter graph would read as syntax.
  */
 export const SAFE_SHADER_PATH = /^\/[A-Za-z0-9_\-./+@]+$/;
+
+/** A shader-upscaled stream's chain: its shader file in `dir`, nv12 or p010 by bit depth. */
+export function shaderChainOf(s: StreamPlan, upscaler: ShaderUpscaler, dir: string): ShaderChain {
+  const depth = s.pixelFormat === null ? 8 : yuv420Depth(s.pixelFormat);
+  return { path: join(dir, SHADER_FILES[upscaler]), format: depth === 10 ? 'p010' : 'nv12' };
+}
+
+/** Some converted video stream encodes on a GPU (NVENC, QSV or VA-API). */
+const encodesOnGpu = (streams: StreamPlan[]) =>
+  streams.some(
+    (s) =>
+      s.type === 'video' && s.mode === 'convert' && /_(nvenc|qsv|vaapi)$/.test(s.encoder ?? ''),
+  );
+
+/** Where an encode's shader upscales run, and each shader-upscaled stream's chain. */
+export interface ShaderPlan {
+  gpu: ShaderGpu;
+  chains: Map<StreamPlan, ShaderChain>;
+}
+
+/**
+ * Each shader-upscaled video stream's chain (its shader file, and nv12 or p010 by the encode's
+ * bit depth), and the GPU whose Vulkan device runs them (shaders.ts shaderGpu). Null when no
+ * stream upscales with a shader. A RenderError without the shader setup, or where libplacebo does
+ * not run on the GPU that encodes (on no GPU at all, for a software encode).
+ */
+export function shaderChains(streams: StreamPlan[], r: RenderInput): ShaderPlan | null {
+  const chains = new Map<StreamPlan, ShaderChain>();
+  let name = '';
+  for (const s of streams) {
+    const upscaler =
+      s.type === 'video' && s.mode === 'convert' ? s.videoFilters?.upscaler : undefined;
+    if (!isShaderUpscaler(upscaler)) continue;
+    name ||= SHADER_NAMES[upscaler];
+    if (!r.shaders) throw new RenderError(`${name} upscaling needs the shaders and a Vulkan GPU`);
+    chains.set(s, shaderChainOf(s, upscaler, r.shaders.dir));
+  }
+  if (chains.size === 0 || !r.shaders) return null;
+  let at = shaderGpu(r.shaders, r.device);
+  // A software encode holds its slot's GPU only for scheduling: where libplacebo does not run
+  // there, the shader runs on the default device or the first GPU where it does.
+  if ('error' in at && r.device !== undefined && !encodesOnGpu(streams)) {
+    at = shaderGpu(r.shaders, undefined);
+  }
+  if ('error' in at) throw new RenderError(`${name} upscaling needs a Vulkan GPU: ${at.error}`);
+  return { gpu: at.gpu, chains };
+}
+
+/**
+ * The device args with the Vulkan device a shader upscale runs on (shaders.ts vulkanInitArgs) as
+ * the filters' device: hwupload sends the frames to it. Any other `-filter_hw_device` goes; the
+ * frames reach the encoder from system memory, which finds its own device by type. A VA-API
+ * upload derives Vulkan from its device, and its hwupload takes that device back (filters.ts
+ * vaapiUploadChain).
+ */
+export function withVulkan(
+  args: string[],
+  shaders: ShaderPlan | null,
+  frames: GpuFrames | null,
+): string[] {
+  if (shaders === null) return args;
+  const rest = args.filter(
+    (a, n) => a !== '-filter_hw_device' && args[n - 1] !== '-filter_hw_device',
+  );
+  const vaapi = [...(frames?.values() ?? [])].some((f) => f.kind === 'vaapi-upload');
+  return [...rest, ...vulkanInitArgs(shaders.gpu, vaapi), '-filter_hw_device', 'vk'];
+}
+
+/**
+ * With a shader upscale in the encode, every VA-API upload names the VA-API device (the filter
+ * device is Vulkan then), whether or not its own stream runs the shader.
+ */
+export function withVulkanUploads(frames: GpuFrames | null, vulkan: boolean): GpuFrames | null {
+  if (!vulkan || frames === null) return frames;
+  return new Map(
+    [...frames].map(([s, f]) => [s, f.kind === 'vaapi-upload' ? { ...f, vulkan: true } : f]),
+  );
+}

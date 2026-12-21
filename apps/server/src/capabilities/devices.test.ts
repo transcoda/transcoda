@@ -381,6 +381,30 @@ describe('devicePlan / effectiveCapabilities', () => {
     expect(devicePlan(caps(), d)).toEqual({ device: { kind: 'cuda', index: 0 }, missing: false });
   });
 
+  it("the shader upscalers' Vulkan devices: none under CPU only, the pinned GPU's only", () => {
+    const vulkan = [
+      { gpuId: 'nvidia:0', available: true as const, device: 'RTX 3060' },
+      { gpuId: 'nvidia:1', available: true as const, device: 'RTX A2000' },
+    ];
+    const c = { ...caps([rtx, a2000]), vulkan };
+    const cpu = effectiveCapabilities(c, { kind: 'cpu' });
+    expect(cpu.available && cpu.vulkan).toEqual([
+      { gpuId: 'nvidia:0', available: false, error: 'the Encoding device setting is CPU only' },
+      { gpuId: 'nvidia:1', available: false, error: 'the Encoding device setting is CPU only' },
+    ]);
+    const pinned = effectiveCapabilities(c, { kind: 'nvidia', index: 1 });
+    expect(pinned.available && pinned.vulkan).toEqual([
+      {
+        gpuId: 'nvidia:0',
+        available: false,
+        error: 'the Encoding device setting pins another GPU',
+      },
+      vulkan[1],
+    ]);
+    const missing = effectiveCapabilities(c, { kind: 'nvidia', index: 3 });
+    expect(missing.available && missing.vulkan?.map((v) => v.available)).toEqual([false, false]);
+  });
+
   it('ffmpeg missing: nothing to filter', () => {
     const none: Capabilities = { available: false, path: 'ffmpeg', error: 'ENOENT' };
     expect(effectiveCapabilities(none, { kind: 'cpu' })).toBe(none);

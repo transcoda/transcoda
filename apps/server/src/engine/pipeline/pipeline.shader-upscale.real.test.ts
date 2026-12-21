@@ -140,7 +140,8 @@ describe.skipIf(!fixturesAvailable() || !inContainer)('shader upscale with real 
 
   it('SwiftShader counts as a software device, so the probe calls it unusable', async () => {
     const icd = swiftShader();
-    if (icd === null) return;
+    // The test image ships Chromium's SwiftShader: without it these tests would pass unchecked.
+    if (icd === null) throw new Error('no SwiftShader Vulkan driver in the test image');
     process.env.VK_ICD_FILENAMES = icd;
     const real = await realCapabilities();
     if (!real.available) throw new Error('ffmpeg');
@@ -163,7 +164,8 @@ describe.skipIf(!fixturesAvailable() || !inContainer)('shader upscale with real 
 
   it('upscales with FSRCNNX on the Vulkan device, and the result verifies', async () => {
     const icd = swiftShader();
-    if (icd === null) return;
+    // The test image ships Chromium's SwiftShader: without it these tests would pass unchecked.
+    if (icd === null) throw new Error('no SwiftShader Vulkan driver in the test image');
     process.env.VK_ICD_FILENAMES = icd;
     const real = await realCapabilities();
     if (!real.available) throw new Error('ffmpeg');

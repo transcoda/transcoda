@@ -45,7 +45,7 @@ At start Transcoda runs one tiny upscale with the FSRCNNX shader on each GPU and
 - **NVIDIA.** Add `graphics` to the driver capabilities: `NVIDIA_DRIVER_CAPABILITIES=compute,video,utility,graphics` (the value replaces the default list, so keep the others). Without `graphics` the NVIDIA container toolkit leaves out the Vulkan driver, and the probe says `VK_ERROR_INCOMPATIBLE_DRIVER` or that no device was found. The image ships the NVIDIA Vulkan and EGL manifests the driver needs.
 - **Intel and AMD.** Pass the GPU's render node (`/dev/dri/renderD*`, or all of `/dev/dri`), as for Quick Sync or VA-API. The image's ffmpeg brings its own Vulkan drivers for both.
 
-A job runs the shader on the GPU of the encode slot it gets. When that GPU has no working Vulkan, the job fails with the probe's reason and the original is kept; a software encode uses the first GPU where the shaders run. The workflow is refused when no GPU here runs them.
+A job runs the shader on the GPU of the encode slot it gets. When the GPU that encodes has no working Vulkan, the job fails with the probe's reason and the original is kept. A software encode runs the shader on its slot's GPU when the shaders run there, and on the first GPU where they do otherwise. The same holds after a GPU encode fails and the file is encoded in software. The workflow is refused when no GPU here runs them. Settings → Queue → Encoding device applies too: CPU only runs no shader, and a pinned GPU runs them only there.
 
 ## When the video is encoded
 
