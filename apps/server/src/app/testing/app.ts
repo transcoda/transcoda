@@ -108,6 +108,8 @@ export interface TestAppOptions {
   thirdPartyFile?: string;
   /** Single sign-on's fetch to the provider: an in-process issuer (`auth/oidc/testing.ts`). */
   oidcFetch?: OidcFetch;
+  /** How long a worker's lease request waits for an offer (default LEASE_POLL_MS). */
+  workerPollMs?: number;
 }
 
 export interface TestApp {
@@ -171,6 +173,7 @@ export function createTestApp(opts: TestAppOptions = {}): TestApp {
     discoveryDeps: opts.plugins?.discovery ?? NO_NETWORK,
     ...(opts.thirdPartyFile !== undefined ? { thirdPartyFile: opts.thirdPartyFile } : {}),
     ...(opts.oidcFetch ? { oidcFetch: opts.oidcFetch } : {}),
+    ...(opts.workerPollMs !== undefined ? { workerPollMs: opts.workerPollMs } : {}),
   });
   const app = createApp({
     deps,

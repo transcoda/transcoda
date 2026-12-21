@@ -31,3 +31,46 @@ Each change is recorded in the [audit log](audit-log.md). For each worker the se
 | Slots | How many encodes it runs at once; "1 of 2" when you set a lower limit, "GPU only" when it takes no CPU encodes |
 | Jobs | The jobs it is encoding now |
 | Last seen | When it last called |
+
+## Running a worker
+
+This version has the worker program, but the server does not hand it jobs yet: the scheduler learns about workers in a later version. A worker you start now says hello, shows as online, and waits.
+
+A worker is the same image as the server with `TRANSCODA_MODE=worker`, the server's address and the worker's token ([env.md](env.md#remote-workers)). It has no database, no web UI, no listening port and no plugins; it needs only a scratch folder (`/transcode`). The image's own health check asks the server's web port, which a worker does not have, so give the worker this one instead:
+
+```yaml
+    healthcheck:
+      test: ["CMD", "node", "/app/server/main.js", "--worker-health"]
+      interval: 30s
+```
+
+It reports healthy while the worker's last call to the server got through in the last two minutes.
+
+## How a worker talks to the server
+
+Everything goes over the server's own port, under `/api/workers/`, with the worker's token. The server's allowed hosts apply, as for every API call.
+
+- **Hello.** At start the worker sends its version, its ffmpeg and what that ffmpeg can do (the same probe the server makes of its own). On another version than the server, or while disabled, it gets no jobs.
+- **A lease.** The worker asks for work and waits up to 25 seconds for an answer. A job's encode comes as a *lease*: the ffmpeg arguments, with the files they name replaced by placeholders, and the size of each input. The lease lives for 60 seconds and each heartbeat renews it.
+- **Inputs.** The worker downloads each input into the lease's own folder in its scratch space. The server sends only the files of a live lease it gave that worker, and only from a library or the job's own scratch folder. Both ends compute a SHA-256 of what was sent; when they differ the worker downloads again, then gives up.
+- **The encode.** The worker runs its own ffmpeg with the server's arguments, the placeholders replaced by its files, and with only local files allowed as inputs (`-protocol_whitelist file`). It refuses arguments that would name a file any other way, or make ffmpeg read or write a file of its own choosing.
+- **Heartbeats.** Every 10 seconds the worker sends ffmpeg's progress and its log lines, in order. The server writes the lines to the job's log, as it does for its own encodes, so the job page and its checks read them as usual. The answer tells the worker to go on, pause, resume or cancel.
+- **The output.** After a clean exit the worker uploads the result with its length and SHA-256. The server writes it beside the job's other scratch files, checks both, and only then hands it to verify. A cut or wrong upload leaves nothing behind, and the worker sends it again. The server refuses an output larger than twice the inputs (at least 100 MB allowed), or larger than its free scratch space.
+
+A lease ends early when:
+
+| What happened | The worker | The job |
+| --- | --- | --- |
+| You cancel or pause the job | Kills (or stops) its ffmpeg at the next heartbeat; a cancelled lease's folder is removed | As for a job on the server |
+| The worker stops answering for 60 seconds | When none of its heartbeats got through for 60 seconds, kills its ffmpeg and removes the lease's folder | The attempt fails and is retried as any failed encode; the library is untouched |
+| The server restarts | Hears that the lease is gone, kills its ffmpeg and removes the folder | As for any job interrupted by a restart |
+| You remove the worker | Its token stops working; it kills its ffmpeg after 60 seconds | The attempt fails and is retried |
+| ffmpeg fails on the worker | Sends the log lines and the exit, removes the folder | Fails with the same reason as on the server |
+
+Text a worker sends (log lines, reasons) is outside text: the server cuts each line to 4 KB, replaces control characters, and stops adding a lease's lines to the log after 64 MB.
+
+## What is not there yet
+
+- The scheduler does not offer jobs to workers yet, so workers do not take part in the queue.
+- A download that breaks starts over from the beginning; it does not resume.
+- The stall guard (`TRANSCODA_ENCODE_STALL_MINUTES`) counts from the start of the download, so a very slow download or upload counts toward it.

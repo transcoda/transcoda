@@ -182,6 +182,8 @@ export async function createDeps(
   deps.gpuLoad.start();
   // Asks GitHub for a newer release a minute after start, then every 6 h (off with TRANSCODA_UPDATE_CHECK=false).
   deps.appUpdate.start();
+  // Loses the leases of remote workers that stopped answering.
+  deps.workers.start();
   // Audit log entries older than `audit.retentionDays`: at start, then with the maintenance below.
   deps.audit.prune();
   const timer = setInterval(() => {
@@ -218,6 +220,7 @@ export async function createDeps(
     close() {
       deps.gpuLoad.stop();
       deps.appUpdate.stop();
+      deps.workers.stop();
       deps.engine.catchUp.stop();
       deps.savings.stop();
       clearInterval(timer);

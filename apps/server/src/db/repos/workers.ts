@@ -88,6 +88,38 @@ export function findWorkerByTokenId(db: Database, tokenId: string): WorkerRow | 
   return r ? fromRaw(r) : null;
 }
 
+/**
+ * What a worker said at its hello (docs/workers.md): its version, ffmpeg, probed capabilities
+ * (stored as JSON, checked again when read) and encode slots; also counts as a call.
+ */
+export function recordWorkerHello(
+  db: Database,
+  id: string,
+  hello: {
+    appVersion: string;
+    ffmpegVersion: string | null;
+    capabilities: Capabilities;
+    encodeSlots: number;
+    at: string;
+  },
+): void {
+  db.prepare(
+    `UPDATE workers SET app_version = ?, ffmpeg_version = ?, capabilities = ?, encode_slots = ?, last_seen_at = ? WHERE id = ?`,
+  ).run(
+    hello.appVersion,
+    hello.ffmpegVersion,
+    JSON.stringify(hello.capabilities),
+    hello.encodeSlots,
+    hello.at,
+    id,
+  );
+}
+
+/** The time of a worker's latest call. */
+export function touchWorker(db: Database, id: string, at: string): void {
+  db.prepare('UPDATE workers SET last_seen_at = ? WHERE id = ?').run(at, id);
+}
+
 /** Worker id → its live leases (the jobs it is encoding now); a worker with none is absent. */
 export function liveLeaseCounts(db: Database): Map<string, number> {
   const rows = db

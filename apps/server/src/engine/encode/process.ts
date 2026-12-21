@@ -5,6 +5,7 @@ import { createWriteStream, rmSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { wrapChild } from '../../platform/child-caps.ts';
 import type { Logger } from '../../platform/logger.ts';
+import type { EncodeFiles } from '../model/model.ts';
 import { type ProgressSample, parseProgressBlock } from './progress.ts';
 
 export interface ProcessResult {
@@ -12,6 +13,24 @@ export interface ProcessResult {
   signal: string | null;
   /** Set when the job log could not be written (stderr was still drained). */
   logError?: string;
+  /**
+   * Set when a remote worker ran it and was lost before an answer (it stopped answering, the
+   * server restarted under it, or it was removed): why, in words. `code` and `signal` are null.
+   */
+  lost?: string;
+}
+
+/**
+ * A job's encode, for a spawner that may run it elsewhere (engine/remote/; docs/workers.md): the
+ * argv with its files as placeholders, and the local files they stand for.
+ */
+export interface EncodeSpawn {
+  jobId: string;
+  attempt: number;
+  /** The encode slot's id. */
+  slot: string;
+  args: readonly string[];
+  files: EncodeFiles;
 }
 
 export interface RunnerProcess {
@@ -33,6 +52,8 @@ export interface SpawnOptions {
   log?: Logger;
   /** How long `done` waits for stdout/stderr to close after the exit (default 2000 ms). */
   exitGraceMs?: number;
+  /** Set for a job's encode (not the loudness pass): what a remote worker needs to run it. */
+  encode?: EncodeSpawn;
 }
 
 export interface ProcessSpawner {

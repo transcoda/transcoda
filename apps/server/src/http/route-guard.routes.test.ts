@@ -10,6 +10,7 @@ import {
   type Session,
   secondUser,
 } from '../app/testing/http.ts';
+import { WORKER_PATHS } from '../engine/remote/protocol.ts';
 import { BACKUP_DOWNLOAD_PATH, BACKUP_DOWNLOAD_RULE } from './backup-download.ts';
 import { CLIENT_ERRORS_RULE } from './client-errors/client-errors.ts';
 import { JOB_LOG_PATH, JOB_LOG_RULE } from './job-log.ts';
@@ -19,6 +20,7 @@ import { SSO_CALLBACK_RULE, SSO_START_RULE } from './oidc.ts';
 import type { RouteRule } from './route-guard.ts';
 import { TEST_OUTPUT_PATH, TEST_OUTPUT_RULE } from './test-output.ts';
 import { TRIGGER_PATH, TRIGGER_RULE } from './trigger.ts';
+import { WORKER_RULE } from './workers.ts';
 
 /**
  * The plain routes beside the contract and what each needs (docs/dev/server-api.md, "Auth"). The
@@ -35,6 +37,7 @@ const RULES: Record<string, RouteRule> = {
   [CLIENT_ERRORS_PATH]: CLIENT_ERRORS_RULE,
   [SSO_START_PATH]: SSO_START_RULE,
   [SSO_CALLBACK_PATH]: SSO_CALLBACK_RULE,
+  ...Object.fromEntries(Object.values(WORKER_PATHS).map((p) => [p, WORKER_RULE])),
 };
 
 /**
@@ -42,6 +45,12 @@ const RULES: Record<string, RouteRule> = {
  * their session. A new public route is a line here, in review.
  */
 const PUBLIC = [SSO_START_PATH, SSO_CALLBACK_PATH];
+
+/**
+ * The only plain routes that take a remote worker's token, and nothing else (docs/workers.md). A
+ * new one is a line here, in review.
+ */
+const WORKER_ONLY: string[] = Object.values(WORKER_PATHS);
 
 /** Mounted by the app itself: middleware, the contract's handlers, MCP and the spec. */
 const NOT_PLAIN = new Set(['/*', '/api/*', '/rpc/*', '/mcp', '/api/v1/*', '/api/openapi.json']);
@@ -68,6 +77,22 @@ describe('plain HTTP routes declare what they need', () => {
       .filter(([, rule]) => rule.public)
       .map(([path]) => path);
     expect(open.sort()).toEqual([...PUBLIC].sort());
+  });
+
+  it('only the listed routes take a worker token, and they take nothing else', async () => {
+    const worker = Object.entries(RULES)
+      .filter(([, rule]) => rule.worker)
+      .map(([path]) => path);
+    expect(worker.sort()).toEqual([...WORKER_ONLY].sort());
+    const { token } = await createToken(t, admin, { name: 'm', scopes: ['read', 'metrics'] });
+    for (const headers of [asSession(admin, true), bearer(token)]) {
+      const res = await t.app.request('/api/workers/hello', {
+        method: 'POST',
+        headers: { host: HOST, 'content-type': 'application/json', ...headers },
+        body: '{}',
+      });
+      expect(res.status).toBe(401);
+    }
   });
 
   it('a session gets the route its role grants and a clear refusal for the rest', async () => {
