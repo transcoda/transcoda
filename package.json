@@ -35,7 +35,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@playwright/test": "1.66.1",
-    "@transcoda/dev-config": "github:transcoda/.github#v1.3.1",
+    "@transcoda/dev-config": "github:transcoda/.github#v1.4.0",
     "@types/node": "26.6.12",
     "knip": "6.56.2",
     "tsdown": "0.23.10",
