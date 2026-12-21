@@ -14,15 +14,7 @@ import {
 } from '../../db/repos/jobs/jobs.ts';
 import { isWithin, MAX_SIDECAR_BYTES } from '../files/paths.ts';
 import { APPROVAL_RESTART_TRACE, approvalRestartReason } from '../files/sweep.ts';
-import {
-  coverExtractArgs,
-  deviceVendor,
-  encoderUsable,
-  kept,
-  renderArgs,
-  renderCommandLine,
-  retarget,
-} from '../model/model.ts';
+import { coverExtractArgs, deviceVendor, encoderUsable, kept, retarget } from '../model/model.ts';
 import type { ExecuteOutcome, JobControl, JobExecutor, SlotFit } from '../queue/scheduler.ts';
 import { actionNode } from '../walk/walk.ts';
 import { awaitApproval } from './approval.ts';
@@ -60,12 +52,12 @@ import {
 import { trackChangesFor, trackChangesReason, writeTrackChanges } from './track-changes.ts';
 import {
   type End,
+  encodeArgsOf,
   type Failure,
   fail,
   final,
   message,
   NEVER_WRITES,
-  PASS_LOG_ARGS,
   type PipelineDeps,
   type Prepared,
   renderInputOf,
@@ -74,6 +66,7 @@ import {
   SETTLED,
   Stop,
   savingPercent,
+  setArgs,
   stoppedBefore,
   type Written,
 } from './types.ts';
@@ -137,10 +130,11 @@ export class Pipeline implements JobExecutor {
             ? p.model
             : (retarget(p.model, p.autoStreams, vendor, usable) ?? p.model);
         const moved = target === p.model ? null : this.core.renderFor(p, target, device);
+        const { ffmpegPath } = this.core.deps.config;
         if (moved) {
           p.model = target;
           p.plan = p.replan(target);
-          p.args = moved;
+          setArgs(p, moved, ffmpegPath);
         } else {
           if (target !== p.model) {
             this.core.deps.log.warn({
@@ -148,9 +142,8 @@ export class Pipeline implements JobExecutor {
               job: job.id,
             });
           }
-          p.args = [...PASS_LOG_ARGS, ...renderArgs({ ...renderInputOf(p), device })];
+          setArgs(p, encodeArgsOf({ ...renderInputOf(p), device }), ffmpegPath);
         }
-        p.command = renderCommandLine(this.core.deps.config.ffmpegPath, p.args);
         // Only a job that encodes on that GPU names it: not a software encode, not the other
         // vendor's encoder. VA-API runs on an Intel GPU's render node too.
         const suffix =

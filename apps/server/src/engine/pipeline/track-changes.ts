@@ -13,13 +13,12 @@ import {
   normalizeDefaults,
   outputExtension,
   planIssues,
-  renderCommandLine,
 } from '../model/model.ts';
 import type { JobControl } from '../queue/scheduler.ts';
 import type { PipelineCore } from './core.ts';
 import { encode } from './encode.ts';
 import { verifyEncoded } from './output.ts';
-import type { End, Prepared } from './types.ts';
+import { type End, type Prepared, setArgs } from './types.ts';
 
 /** What a stream becomes when it is copied as the source has it. */
 const AS_COPY = {
@@ -175,6 +174,7 @@ export async function writeTrackChanges(
     model: p.model,
     plan: p.plan,
     args: p.args,
+    files: p.files,
     command: p.command,
     outputPath: p.outputPath,
     outputProbe: p.outputProbe,
@@ -194,14 +194,13 @@ export async function writeTrackChanges(
   p.outputPath = join(p.tempDir, `tracks${outputExtension(tc.model.container)}`);
   p.outputProbe = null;
   p.trackChanges = { reason: trackChangesReason(why) };
-  const args = core.renderFor(p, tc.model);
-  if (args === null) {
+  const rendered = core.renderFor(p, tc.model);
+  if (rendered === null) {
     restore();
     const note = cannot('they cannot be rendered');
     return { kind: 'kept', job, note, warnings: [note] };
   }
-  p.args = args;
-  p.command = renderCommandLine(config.ffmpegPath, args);
+  setArgs(p, rendered, config.ffmpegPath);
   const failed = (end: End): TrackChangesEnd => {
     if (end.kind === 'settled') return { kind: 'end', end };
     const detail = end.kind === 'fail' ? end.failure.reason : end.reason;

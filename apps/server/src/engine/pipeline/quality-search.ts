@@ -20,7 +20,6 @@ import {
   type RenderDevice,
   RenderError,
   renderArgs,
-  renderCommandLine,
   shownSize,
 } from '../model/model.ts';
 import type { JobControl } from '../queue/scheduler.ts';
@@ -28,13 +27,14 @@ import type { PipelineCore } from './core.ts';
 import { vmafText } from './quality-gate.ts';
 import {
   type End,
+  encodeArgsOf,
   fail,
   final,
   message,
-  PASS_LOG_ARGS,
   type Prepared,
   renderInputOf,
   retryable,
+  setArgs,
 } from './types.ts';
 
 /** One sample encode may take this long (a few seconds of video, even 4K in software). */
@@ -242,15 +242,12 @@ async function searchOne(
   p.model = model;
   p.plan = p.replan(model);
   try {
-    p.args = [
-      ...PASS_LOG_ARGS,
-      ...renderArgs({ ...renderInputOf(p), ...(device ? { device } : {}) }),
-    ];
+    const rendered = encodeArgsOf({ ...renderInputOf(p), ...(device ? { device } : {}) });
+    setArgs(p, rendered, config.ffmpegPath);
   } catch (err) {
     if (!(err instanceof RenderError)) throw err;
     return fail(final('encode', `render: ${err.message}`));
   }
-  p.command = renderCommandLine(config.ffmpegPath, p.args);
   core.update(job, ctl, { progress: null });
   return null;
 }

@@ -23,8 +23,8 @@ import {
   kept,
   looksLikeGpuFailure,
   outputOrder,
-  renderCommandLine,
   renderEncoders,
+  resolveArgs,
   softwareFallback,
 } from '../model/model.ts';
 import type { JobControl } from '../queue/scheduler.ts';
@@ -40,6 +40,7 @@ import {
   PROGRESS_INTERVAL_MS,
   type Prepared,
   retryable,
+  setArgs,
   TRYING_ANOTHER_GPU,
 } from './types.ts';
 
@@ -135,7 +136,8 @@ export async function encode(
   const stallMs = config.encodeStallMinutes * 60_000;
   const guard = stallMs > 0 ? new OutputStallGuard(stallMs, () => core.deps.now().getTime()) : null;
   let stalled = false;
-  const proc = core.deps.spawner.spawn(config.ffmpegPath, p.args, {
+  // The files are resolved here, at the spawn: the argv itself names them by placeholder.
+  const proc = core.deps.spawner.spawn(config.ffmpegPath, resolveArgs(p.args, p.files), {
     logPath: p.logPath,
     pidFile: join(p.tempDir, 'ffmpeg.pid'),
     log: core.deps.log,
@@ -229,12 +231,11 @@ export async function encode(
         !gpuStalled &&
         p.args.includes('-hwaccel_output_format')
       ) {
-        const args = core.renderFor({ ...p, cpuDecode: true }, p.model, device);
+        const again = core.renderFor({ ...p, cpuDecode: true }, p.model, device);
         // Unchanged: the GPU frames were the model's own, so the same argv would fail again.
-        if (args && args.join('\0') !== p.args.join('\0')) {
+        if (again && again.args.join('\0') !== p.args.join('\0')) {
           p.cpuDecode = true;
-          p.args = args;
-          p.command = renderCommandLine(config.ffmpegPath, args);
+          setArgs(p, again, config.ffmpegPath);
           core.renderWarn(
             job,
             p,
@@ -252,12 +253,11 @@ export async function encode(
         }
       }
       const soft = softwareFallback(p.model, core.capabilitiesOf().encoders);
-      const args = soft && core.renderFor(p, soft);
-      if (soft && args) {
+      const rendered = soft && core.renderFor(p, soft);
+      if (soft && rendered) {
         p.model = soft;
         p.plan = p.replan(soft);
-        p.args = args;
-        p.command = renderCommandLine(config.ffmpegPath, args);
+        setArgs(p, rendered, config.ffmpegPath);
         p.softwareFallback = true;
         core.renderWarn(
           job,

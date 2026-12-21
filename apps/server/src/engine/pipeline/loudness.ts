@@ -14,21 +14,20 @@ import {
   loudnessMeasureArgs,
   loudnessStreams,
   RenderError,
-  renderArgs,
-  renderCommandLine,
 } from '../model/model.ts';
 import type { JobControl } from '../queue/scheduler.ts';
 import type { PipelineCore } from './core.ts';
 import {
   type End,
+  encodeArgsOf,
   fail,
   final,
   message,
-  PASS_LOG_ARGS,
   PROGRESS_INTERVAL_MS,
   type Prepared,
   renderInputOf,
   retryable,
+  setArgs,
 } from './types.ts';
 
 /** stderr lines kept from a measure pass: loudnorm's JSON block and what ffmpeg says after it. */
@@ -131,15 +130,12 @@ export async function measureLoudness(
   // Rendered again on the device the argv had: the slot's GPU, else the Encoding device setting.
   const device = p.slot?.device ?? core.renderDevice().device;
   try {
-    p.args = [
-      ...PASS_LOG_ARGS,
-      ...renderArgs({ ...renderInputOf(p), ...(device ? { device } : {}) }),
-    ];
+    const rendered = encodeArgsOf({ ...renderInputOf(p), ...(device ? { device } : {}) });
+    setArgs(p, rendered, core.deps.config.ffmpegPath);
   } catch (err) {
     if (!(err instanceof RenderError)) throw err;
     return fail(final('encode', `render: ${err.message}`));
   }
-  p.command = renderCommandLine(core.deps.config.ffmpegPath, p.args);
   core.update(job, ctl, { progress: null });
   return null;
 }

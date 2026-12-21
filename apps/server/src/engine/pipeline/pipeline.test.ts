@@ -16,7 +16,7 @@ import { edge, mainGraph, node } from '../../workflows/testing.ts';
 import type { RunnerProcess, SpawnOptions } from '../encode/process.ts';
 import { fingerprintOf } from '../files/fingerprint.ts';
 import { contentHash } from '../media/content-hash.ts';
-import { modelFromProbe } from '../model/model.ts';
+import { isPlaceholder, modelFromProbe } from '../model/model.ts';
 import { probeOf, withStream } from '../testing/builders.ts';
 import { laneFor } from './plan.ts';
 import {
@@ -245,6 +245,11 @@ describe('pipeline', () => {
     await until('spawn', () => spawner.calls.length === 1);
     expect(spawner.calls[0]?.args.slice(0, 2)).toEqual(['-loglevel', 'level+warning']);
     expect(spawner.calls[0]?.logPath).toBe(join(configDir, 'logs', 'jobs', `${id}.attempt-1.log`));
+    // The argv names its files by placeholder; ffmpeg gets them resolved at the spawn.
+    const spawned = spawner.calls[0]?.args ?? [];
+    expect(spawned.filter(isPlaceholder)).toEqual([]);
+    expect(spawned[spawned.indexOf('-i') + 1]).toMatch(/\/lib\/Show\/a\.mkv$/);
+    expect(spawned.at(-1)?.startsWith(join(transcodeDir, id))).toBe(true);
     expect(row(id)).toMatchObject({ state: 'encoding', lane: 'encode' });
     spawner.emitProgress({ outTimeSeconds: 30, speed: 2, fps: 50, sizeBytes: 300 });
     expect(row(id).progress).toMatchObject({ percent: 50, etaSeconds: 15 });

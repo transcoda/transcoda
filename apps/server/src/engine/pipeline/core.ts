@@ -19,16 +19,16 @@ import { type HookName, hookJobOf } from '../../plugins/runtime/hooks.ts';
 import type { EngineEvents } from '../events.ts';
 import { SETTLE_MINUTES } from '../files/paths.ts';
 import { contentHash } from '../media/content-hash.ts';
-import { type RenderDevice, RenderError, renderArgs } from '../model/model.ts';
+import { type RenderDevice, RenderError, type RenderedArgs } from '../model/model.ts';
 import { ApprovalRoom } from '../queue/approval-room.ts';
 import type { JobControl } from '../queue/scheduler.ts';
 import type { ActionNode } from '../walk/walk.ts';
 import { jobUrl } from '../walk/walk.ts';
 import {
   type End,
+  encodeArgsOf,
   type FinishResult,
   message,
-  PASS_LOG_ARGS,
   type PipelineDeps,
   type Prepared,
   type ResultInput,
@@ -280,13 +280,10 @@ export class PipelineCore {
       : { encoders: [], filters: [], hwaccels: [] };
   }
 
-  /** The ffmpeg arguments for another plan of the same prepared job; null when it cannot render. */
-  renderFor(p: Prepared, model: BuildModel, device?: RenderDevice): string[] | null {
+  /** The encode argv for another plan of the same prepared job; null when it cannot render. */
+  renderFor(p: Prepared, model: BuildModel, device?: RenderDevice): RenderedArgs | null {
     try {
-      return [
-        ...PASS_LOG_ARGS,
-        ...renderArgs({ ...renderInputOf(p), model, ...(device ? { device } : {}) }),
-      ];
+      return encodeArgsOf({ ...renderInputOf(p), model, ...(device ? { device } : {}) });
     } catch (err) {
       if (err instanceof RenderError) return null;
       throw err;
