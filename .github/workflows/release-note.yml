@@ -14,6 +14,6 @@ jobs:
     steps:
       # The shared checker (@transcoda/dev-config's transcoda-release-note); notes sit directly in
       # .changes/. Format: .changes/README.md.
-      - uses: transcoda/.github/actions/release-note@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
+      - uses: transcoda/.github/actions/release-note@19b48e2889950b88f6cfa9a58bde98d33bcef63b # v1.4.0
         with:
           layout: flat
