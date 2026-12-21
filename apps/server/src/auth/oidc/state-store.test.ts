@@ -8,6 +8,7 @@ const pending = (returnTo = '/'): PendingSignIn => ({
   codeVerifier: 'v',
   returnTo,
   userId: null,
+  linkToken: null,
 });
 
 function store(max?: number) {

@@ -86,6 +86,39 @@ describe('audit words', () => {
     expect(
       detailText(entry({ action: 'user.role_changed', details: { from: 'gone', to: 'admin' } })),
     ).toBe('gone → Admin');
+    // Single sign-on: links, accounts at first sign-in, roles from groups.
+    expect(
+      detailText(entry({ action: 'user.invited', details: { role: 'viewer', method: 'sso' } })),
+    ).toBe('Role: Viewer, single sign-on');
+    expect(
+      detailText(entry({ action: 'user.link_issued', details: { kind: 'reset', method: 'sso' } })),
+    ).toBe('Single sign-on');
+    expect(detailText(entry({ action: 'user.created_via_sso', details: { role: 'editor' } }))).toBe(
+      'Role: Editor',
+    );
+    expect(
+      detailText(
+        entry({ action: 'user.role_synced', details: { from: 'viewer', to: 'operator' } }),
+      ),
+    ).toBe('Viewer → Operator');
+    expect(
+      detailText(
+        entry({
+          action: 'user.role_synced',
+          details: { from: 'admin', to: 'admin', wanted: 'viewer', reason: 'last_admin' },
+        }),
+      ),
+    ).toBe('Kept Admin: the last admin (groups say Viewer)');
+    expect(
+      detailText(
+        entry({ action: 'user.role_source_changed', details: { from: 'manual', to: 'idp' } }),
+      ),
+    ).toBe('From the identity provider');
+    expect(
+      detailText(
+        entry({ action: 'user.tokens_revoked', details: { count: 2, reason: 'sso_link' } }),
+      ),
+    ).toBe('2 tokens, with the single sign-on link');
     expect(
       detailText(entry({ action: 'user.reset_via_cli', details: { restoredAdmin: true } })),
     ).toBe('Made an admin');

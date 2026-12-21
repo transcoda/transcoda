@@ -41,6 +41,11 @@ export const errorDefs = {
     message: 'Single sign-on is the only way this account signs in. Set a password first.',
   },
   /**
+   * Single sign-on is not set up here (or, for roles from groups, has no role map), or the
+   * provider could not be reached to start a sign-in.
+   */
+  SSO_UNAVAILABLE: { status: 409, message: 'Single sign-on is not available on this server' },
+  /**
    * An invite or password-reset link that is unknown, used, expired, replaced by a newer link, or
    * for an account that is disabled: one answer for all, so a link reveals nothing else.
    */

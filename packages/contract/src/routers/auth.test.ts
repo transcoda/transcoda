@@ -106,6 +106,17 @@ describe('auth router', () => {
     for (const p of [contract.auth.linkInfo, contract.auth.acceptLink]) {
       expect(errorsOf(p).sort()).toEqual(['CSRF_FAILED', 'LINK_INVALID', 'RATE_LIMITED']);
     }
+    // Taking up an invite with single sign-on: the secret goes in the body, never a URL.
+    expect(route(contract.auth.ssoInvite)).toMatchObject({
+      method: 'POST',
+      path: '/auth/link/sso',
+    });
+    expect(errorsOf(contract.auth.ssoInvite).sort()).toEqual([
+      'CSRF_FAILED',
+      'LINK_INVALID',
+      'RATE_LIMITED',
+      'SSO_UNAVAILABLE',
+    ]);
   });
 
   it('the single sign-on link is read and removed on your own account', () => {

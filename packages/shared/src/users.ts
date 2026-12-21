@@ -25,8 +25,12 @@ export const SSO_ERROR_CODES = [
   'expired',
   /** Refused at the provider (the person cancelled, or the provider said no). */
   'denied',
-  /** No account here is linked to this identity. */
+  /** No account here is linked to this identity (and none is made at first sign-in). */
   'no_account',
+  /** Roles come from the provider's groups, and none of this person's groups gives one. */
+  'no_role',
+  /** Signing in from an invite link that is unknown, used, expired or replaced. */
+  'link_invalid',
   /** The account is disabled. */
   'disabled',
   /** The provider could not be reached or answered something Transcoda does not accept. */
@@ -42,10 +46,20 @@ export function isSsoErrorCode(value: unknown): value is SsoErrorCode {
   return typeof value === 'string' && (SSO_ERROR_CODES as readonly string[]).includes(value);
 }
 
-/** Signing in from the sign-in page, or linking the signed-in person's own account (Settings → Account). */
-export type SsoIntent = 'signin' | 'link';
+/**
+ * Signing in from the sign-in page, linking the signed-in person's own account (Settings →
+ * Account), or taking up an invite link that binds the identity to the invited account.
+ */
+export type SsoIntent = 'signin' | 'link' | 'invite';
 
-/** The path that starts a single sign-on. */
-export function ssoStartPath(intent: SsoIntent): string {
+/**
+ * How an invite or reset link is taken up: `password` sets a password; `sso` binds the person's
+ * single sign-on identity to the account and sets no password.
+ */
+export const USER_LINK_METHODS = ['password', 'sso'] as const;
+export type UserLinkMethod = (typeof USER_LINK_METHODS)[number];
+
+/** The path that starts a single sign-on from a page (an invite starts through `auth.ssoInvite`). */
+export function ssoStartPath(intent: Exclude<SsoIntent, 'invite'>): string {
   return `${SSO_START_PATH}?intent=${intent}`;
 }

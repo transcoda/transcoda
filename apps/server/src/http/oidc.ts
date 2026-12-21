@@ -1,3 +1,4 @@
+import type { User } from '@transcoda/contract';
 import type { SsoErrorCode } from '@transcoda/shared';
 import type { Context } from 'hono';
 import { userActor } from '../auth/audit.ts';
@@ -9,6 +10,7 @@ import {
   SESSION_COOKIE,
   sessionCookie,
 } from '../auth/cookies.ts';
+import type { RoleSync } from '../auth/oidc/accounts.ts';
 import { OidcFlowError } from '../auth/oidc/provider.ts';
 import { withSsoParam } from '../auth/oidc/return-to.ts';
 import { STATE_TTL_MS } from '../auth/oidc/state-store.ts';
@@ -154,17 +156,62 @@ export async function oidcCallbackResponse(
     });
     return redirect(withSsoParam(result.returnTo, 'linked'), [clearBinding]);
   }
+  const target = { kind: 'user', id: user.id, name: user.username };
+  const actor = userActor(user);
+  if (result.intent === 'invite') {
+    recordAudit(context, 'user.identity_linked', {
+      actor,
+      target,
+      details: { provider: 'oidc', via: 'link' },
+    });
+    if (result.kind === 'invite') {
+      recordAudit(context, 'user.invite_used', { actor, target, details: { method: 'sso' } });
+    }
+    if (result.revokeTokens) {
+      recordAudit(context, 'user.tokens_revoked', {
+        actor,
+        target,
+        details: { count: result.tokensRevoked, reason: 'sso_link' },
+      });
+    }
+  } else if (result.created) {
+    recordAudit(context, 'user.created_via_sso', { actor, target, details: { role: user.role } });
+  }
+  recordRoleSync(context, user, result.sync);
   // Whoever this browser was signed in as before, that session ends and a new id starts.
   const previous = readCookie(cookies, SESSION_COOKIE);
   if (previous) deps.sessions.revoke(previous);
   const session = deps.sessions.create(user.id, 'oidc');
   setLastSignIn(deps.db, user.id, deps.now());
-  recordAudit(context, 'auth.signed_in', {
-    actor: userActor(user),
-    details: { method: 'oidc' },
-  });
+  recordAudit(context, 'auth.signed_in', { actor, details: { method: 'oidc' } });
   return redirect(result.returnTo, [
     clearBinding,
     sessionCookie(session.id, { secure, expires: session.expiresAt }),
   ]);
+}
+
+/**
+ * The audit entry (and, for the last admin, the warning in the log) for a role set from the
+ * provider's groups at sign-in.
+ */
+function recordRoleSync(context: ServerContext, user: User, sync: RoleSync): void {
+  const target = { kind: 'user', id: user.id, name: user.username };
+  if (sync.kind === 'changed') {
+    recordAudit(context, 'user.role_synced', {
+      actor: userActor(user),
+      target,
+      details: { from: sync.from, to: sync.to },
+    });
+  } else if (sync.kind === 'kept_admin') {
+    context.deps.log.warn({
+      msg: 'single sign-on: the groups would demote the last active admin; the account stays admin',
+      user: user.username,
+      wanted: sync.wanted,
+    });
+    recordAudit(context, 'user.role_synced', {
+      actor: userActor(user),
+      target,
+      details: { from: 'admin', to: 'admin', wanted: sync.wanted, reason: 'last_admin' },
+    });
+  }
 }

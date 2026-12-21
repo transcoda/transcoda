@@ -12,6 +12,10 @@ export function ssoErrorText(code: SsoErrorCode, provider: string): string {
       return `The sign-in was cancelled at ${provider}.`;
     case 'no_account':
       return `No account here is linked to your ${provider} identity. Sign in with your password and link it under Settings → Account, or ask an admin.`;
+    case 'no_role':
+      return `None of your ${provider} groups gives a role on this server. Ask an admin.`;
+    case 'link_invalid':
+      return 'That invite link is no longer valid. Ask an admin for a new one.';
     case 'disabled':
       return 'This account is disabled. Ask an admin to enable it.';
     case 'provider':

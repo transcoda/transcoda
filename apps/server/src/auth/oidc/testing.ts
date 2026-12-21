@@ -13,12 +13,16 @@ export const OIDC_CONFIG: OidcConfig = {
   clientSecret: CLIENT_SECRET,
   name: 'Home SSO',
   scopes: ['openid', 'profile', 'email'],
+  groupsClaim: 'groups',
+  roleMap: null,
+  autoCreate: false,
 };
 
 interface IssuedCode {
   redirectUri: string;
   codeChallenge: string;
   claims: Record<string, unknown>;
+  userinfo: Record<string, unknown> | null;
   used: boolean;
 }
 
@@ -29,6 +33,8 @@ export interface AuthorizeOptions {
   claims?: Record<string, unknown>;
   /** The person refuses: the callback gets `error=access_denied`. */
   deny?: boolean;
+  /** Claims the userinfo endpoint answers (its `sub` is the token's unless given). */
+  userinfo?: Record<string, unknown>;
 }
 
 /**
@@ -39,6 +45,7 @@ export interface AuthorizeOptions {
  */
 export class FakeIssuer {
   private readonly codes = new Map<string, IssuedCode>();
+  private readonly accessTokens = new Map<string, Record<string, unknown>>();
   /** Requests the issuer answered, by path, for tests that count them. */
   readonly requests: string[] = [];
   /** Set false to make discovery fail, as a provider that is down. */
@@ -72,6 +79,7 @@ export class FakeIssuer {
       redirectUri: q.get('redirect_uri') ?? '',
       codeChallenge: q.get('code_challenge') ?? '',
       used: false,
+      userinfo: opts.userinfo ?? null,
       claims: {
         iss: this.issuer,
         sub: opts.sub ?? 'subject-1',
@@ -98,6 +106,7 @@ export class FakeIssuer {
     if (path === '/.well-known/openid-configuration') return Response.json(this.metadata());
     if (path === '/jwks') return Response.json({ keys: [this.jwk] });
     if (path === '/token' && request.method === 'POST') return this.token(request);
+    if (path === '/userinfo') return this.userinfo(request);
     return new Response('not found', { status: 404 });
   };
 
@@ -108,6 +117,7 @@ export class FakeIssuer {
       authorization_endpoint: `${base}/authorize`,
       token_endpoint: `${base}/token`,
       jwks_uri: `${base}/jwks`,
+      userinfo_endpoint: `${base}/userinfo`,
       end_session_endpoint: `${base}/logout`,
       response_types_supported: ['code'],
       subject_types_supported: ['public'],
@@ -144,11 +154,20 @@ export class FakeIssuer {
     const idToken = await new SignJWT({ iat: now, exp: now + 300, ...issued.claims })
       .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
       .sign(this.key);
+    const accessToken = crypto.randomBytes(16).toString('base64url');
+    this.accessTokens.set(accessToken, { sub: issued.claims.sub, ...issued.userinfo });
     return Response.json({
-      access_token: crypto.randomBytes(16).toString('base64url'),
+      access_token: accessToken,
       token_type: 'Bearer',
       expires_in: 300,
       id_token: idToken,
     });
+  }
+
+  private userinfo(request: Request): Response {
+    const token = /^Bearer (.+)$/.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';
+    const claims = this.accessTokens.get(token);
+    if (claims === undefined) return Response.json({ error: 'invalid_token' }, { status: 401 });
+    return Response.json(claims);
   }
 }

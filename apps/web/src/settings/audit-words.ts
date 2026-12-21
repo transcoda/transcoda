@@ -27,6 +27,9 @@ export const AUDIT_ACTION_WORDS: Record<AuditAction, string> = {
   'user.tokens_revoked': "Revoked an account's API tokens",
   'user.identity_linked': 'Linked single sign-on',
   'user.identity_unlinked': 'Removed the single sign-on link',
+  'user.created_via_sso': 'Created an account at first sign-in',
+  'user.role_synced': 'Set a role from single sign-on groups',
+  'user.role_source_changed': 'Changed where a role comes from',
   'workflow.created': 'Created a workflow',
   'workflow.saved': 'Saved a workflow',
   'workflow.duplicated': 'Duplicated a workflow',
@@ -130,6 +133,13 @@ const SSO_FAILURE_WORDS: Record<string, string> = {
   provider: 'The provider failed',
   rate_limited: 'Too many attempts',
   taken: 'Linked to another account',
+  no_role: 'No group gives a role',
+  link_invalid: 'The invite link was not valid',
+};
+
+const SOURCE_WORDS: Record<string, string> = {
+  manual: 'Set by hand',
+  idp: 'From the identity provider',
 };
 
 /** The details line under the action: "v4", "Scopes: read, plan", "Fields: apiKey". */
@@ -158,10 +168,22 @@ export function detailText(entry: AuditEntry): string | null {
       return typeof d.code === 'string' ? (SSO_FAILURE_WORDS[d.code] ?? d.code) : null;
     case 'user.invited': {
       const role = roleWord(d.role);
+      if (role === null) return null;
+      return d.method === 'sso' ? `Role: ${role}, single sign-on` : `Role: ${role}`;
+    }
+    case 'user.created_via_sso': {
+      const role = roleWord(d.role);
       return role === null ? null : `Role: ${role}`;
     }
     case 'user.link_issued': {
-      const kind = d.kind === 'invite' ? 'Invite' : d.kind === 'reset' ? 'Password reset' : null;
+      const kind =
+        d.method === 'sso'
+          ? 'Single sign-on'
+          : d.kind === 'invite'
+            ? 'Invite'
+            : d.kind === 'reset'
+              ? 'Password reset'
+              : null;
       return kind !== null && d.revokeTokens === true ? `${kind}, revokes API tokens` : kind;
     }
     case 'user.role_changed': {
@@ -169,15 +191,28 @@ export function detailText(entry: AuditEntry): string | null {
       const to = roleWord(d.to);
       return from === null || to === null ? null : `${from} → ${to}`;
     }
+    case 'user.role_synced': {
+      if (d.reason === 'last_admin') {
+        const wanted = roleWord(d.wanted);
+        return `Kept Admin: the last admin${wanted === null ? '' : ` (groups say ${wanted})`}`;
+      }
+      const from = roleWord(d.from);
+      const to = roleWord(d.to);
+      return from === null || to === null ? null : `${from} → ${to}`;
+    }
+    case 'user.role_source_changed': {
+      const to = typeof d.to === 'string' ? SOURCE_WORDS[d.to] : undefined;
+      return to ?? null;
+    }
     case 'user.reset_via_cli':
       return d.restoredAdmin === true ? 'Made an admin' : null;
     case 'user.tokens_revoked': {
       const n = num(d.count);
       if (n === null) return null;
       const what = n === 1 ? '1 token' : `${n} tokens`;
-      return d.reason === 'reset_via_cli'
-        ? `${what}, from the command line`
-        : `${what}, with the password reset`;
+      if (d.reason === 'reset_via_cli') return `${what}, from the command line`;
+      if (d.reason === 'sso_link') return `${what}, with the single sign-on link`;
+      return `${what}, with the password reset`;
     }
     case 'plugin.installed':
       return typeof d.version === 'string' ? `Version ${d.version}` : null;

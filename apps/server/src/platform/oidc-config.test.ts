@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLoopbackHost, type OidcEnv, parseOidcConfig } from './oidc-config.ts';
+import { isLoopbackHost, type OidcEnv, parseOidcConfig, parseRoleMap } from './oidc-config.ts';
 
 const env = (over: Partial<OidcEnv>): OidcEnv => ({
   issuer: 'https://sso.example.com',
@@ -8,6 +8,9 @@ const env = (over: Partial<OidcEnv>): OidcEnv => ({
   clientSecretFile: undefined,
   name: undefined,
   scopes: undefined,
+  groupsClaim: undefined,
+  roleMap: undefined,
+  autoCreate: undefined,
   ...over,
 });
 const noFile = () => {
@@ -67,6 +70,57 @@ describe('parseOidcConfig', () => {
       'email',
     ]);
     expect(() => parseOidcConfig(env({ scopes: 'openid "x"' }), noFile)).toThrow(/SCOPES/);
+  });
+});
+
+describe('roles from groups', () => {
+  it('reads the groups claim, defaulting to groups', () => {
+    expect(parseOidcConfig(env({}), noFile)?.groupsClaim).toBe('groups');
+    expect(
+      parseOidcConfig(env({ groupsClaim: ' https://example.com/groups ' }), noFile),
+    ).toMatchObject({ groupsClaim: 'https://example.com/groups' });
+    expect(() => parseOidcConfig(env({ groupsClaim: 'a b' }), noFile)).toThrow(/GROUPS_CLAIM/);
+  });
+
+  it('keeps roles manual and accounts invite-only by default', () => {
+    expect(parseOidcConfig(env({}), noFile)).toMatchObject({ roleMap: null, autoCreate: false });
+  });
+
+  it('makes accounts at first sign-in only with a role map', () => {
+    expect(() => parseOidcConfig(env({ autoCreate: 'true' }), noFile)).toThrow(
+      'TRANSCODA_OIDC_AUTO_CREATE needs TRANSCODA_OIDC_ROLE_MAP',
+    );
+    expect(
+      parseOidcConfig(env({ autoCreate: 'TRUE', roleMap: 'viewer=all' }), noFile)?.autoCreate,
+    ).toBe(true);
+    expect(parseOidcConfig(env({ autoCreate: 'false' }), noFile)?.autoCreate).toBe(false);
+    expect(() => parseOidcConfig(env({ autoCreate: 'yes' }), noFile)).toThrow(/AUTO_CREATE/);
+  });
+
+  it('parses the role map', () => {
+    expect(
+      parseRoleMap(' admin = tc-admins ; Editor=tc-editors, media ,tc-editors;viewer=everyone; '),
+    ).toEqual({
+      admin: ['tc-admins'],
+      editor: ['tc-editors', 'media'],
+      viewer: ['everyone'],
+    });
+    // Group names are kept as the provider sends them: case and inner spaces count.
+    expect(parseRoleMap('operator=/Home/Media Team')).toEqual({ operator: ['/Home/Media Team'] });
+  });
+
+  it.each([
+    ['', /names no role/],
+    [';;', /names no role/],
+    ['tc-admins', /role=group/],
+    ['=tc-admins', /role=group/],
+    ['owner=tc-admins', /unknown role/],
+    ['admin=a;admin=b', /admin twice/],
+    ['viewer=', /gives viewer no group/],
+    ['viewer= , ', /gives viewer no group/],
+    [`viewer=${'g'.repeat(257)}`, /too long/],
+  ])('refuses %j', (value, why) => {
+    expect(() => parseRoleMap(value)).toThrow(why);
   });
 });
 

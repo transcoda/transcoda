@@ -93,7 +93,7 @@ function useNarrow(): boolean {
 /** In the phone sheet the inspector and the issues scroll in their own region below the Close row,
  *  so nothing scrolls under that row (issue 522). The desktop column has no such wrapper. */
 function SheetScroll({ sheet, children }: { sheet: boolean; children: ReactNode }) {
-  return sheet ? <div className="sheet-scroll">{children}</div> : <>{children}</>;
+  return sheet ? <div className="sheet-scroll">{children}</div> : children;
 }
 
 function Editor({

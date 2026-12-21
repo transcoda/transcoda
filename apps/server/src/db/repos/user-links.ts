@@ -1,3 +1,4 @@
+import type { UserLinkMethod } from '@transcoda/shared';
 import type { Database } from '../open.ts';
 
 /** `invite`: sets an invited account's first password. `reset`: replaces an account's password. */
@@ -7,6 +8,8 @@ export type UserLinkKind = 'invite' | 'reset';
 export interface UserLinkRow {
   userId: string;
   kind: UserLinkKind;
+  /** `password`: using it sets a password. `sso`: it binds a single sign-on identity instead. */
+  method: UserLinkMethod;
   createdAt: string;
   expiresAt: string;
   /** Using the link also revokes the account's API tokens. */
@@ -16,6 +19,7 @@ export interface UserLinkRow {
 interface RawLink {
   user_id: string;
   kind: UserLinkKind;
+  method: string;
   created_at: string;
   expires_at: string;
   revoke_tokens: number;
@@ -24,12 +28,13 @@ interface RawLink {
 const toLink = (r: RawLink): UserLinkRow => ({
   userId: r.user_id,
   kind: r.kind,
+  method: r.method === 'sso' ? 'sso' : 'password',
   createdAt: r.created_at,
   expiresAt: r.expires_at,
   revokeTokens: r.revoke_tokens === 1,
 });
 
-const COLUMNS = 'user_id, kind, created_at, expires_at, revoke_tokens';
+const COLUMNS = 'user_id, kind, method, created_at, expires_at, revoke_tokens';
 
 /** A new link for `userId`; every other link of the account is deleted, so only this one works. */
 export function replaceUserLink(
@@ -39,12 +44,13 @@ export function replaceUserLink(
   db.transaction(() => {
     deleteUserLinks(db, link.userId);
     db.prepare(
-      `INSERT INTO user_links (token_hash, user_id, kind, created_at, created_by, expires_at, revoke_tokens)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO user_links (token_hash, user_id, kind, method, created_at, created_by, expires_at, revoke_tokens)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       link.tokenHash,
       link.userId,
       link.kind,
+      link.method,
       link.createdAt,
       link.createdBy,
       link.expiresAt,

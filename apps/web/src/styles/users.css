@@ -72,6 +72,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.users-table td.users-methods {
+  white-space: nowrap;
+}
+
 .users-table td.faint {
   color: var(--faint);
 }
@@ -91,6 +95,14 @@
 
 .users-action .users-sub {
   margin-top: 0;
+  white-space: nowrap;
+}
+
+/* Short labels that read wrong when broken: "You", "From Home SSO". */
+.users-table td.users-name .new-tag,
+.users-table td.users-role .users-sub {
+  overflow-wrap: normal;
+  white-space: nowrap;
 }
 
 /* The links' lifetime under the table, set apart by a rule. */
@@ -149,6 +161,16 @@
   display: block;
   color: var(--faint);
   font-size: var(--fs-small);
+}
+
+/* The role dialog when the provider's groups set the role: what stands in for the picker. */
+.role-from-provider {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
 }
 
 /* Phone: each account is a card of lines in reading order, its menu at the top right. */

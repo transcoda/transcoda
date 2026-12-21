@@ -7,6 +7,7 @@ import {
   CredentialsSchema,
   MeOutputSchema,
   OkOutputSchema,
+  SsoInviteOutputSchema,
   SsoLinkOutputSchema,
   UserLinkCheckInputSchema,
   UserLinkCheckOutputSchema,
@@ -85,6 +86,23 @@ export const auth = {
     .errors(pickErrors('LINK_INVALID', 'RATE_LIMITED', 'CSRF_FAILED'))
     .input(UserLinkUseInputSchema)
     .output(AuthUserOutputSchema),
+  /**
+   * Starts taking up an `sso` invite link: keeps the link's secret in the server's pending sign-in,
+   * sets the sign-in's binding cookie and answers the provider URL to go to. The link is used up at
+   * the callback, which binds the identity to the invited account and signs it in. Same-origin and
+   * rate-limited like the other link procedures.
+   */
+  ssoInvite: oc
+    .route({
+      method: 'POST',
+      path: '/auth/link/sso',
+      tags: ['auth'],
+      summary: 'Take up an invite link with single sign-on',
+      spec: publicSpec,
+    })
+    .errors(pickErrors('LINK_INVALID', 'RATE_LIMITED', 'CSRF_FAILED', 'SSO_UNAVAILABLE'))
+    .input(UserLinkCheckInputSchema)
+    .output(SsoInviteOutputSchema),
   /** The signed-in person's own single sign-on link, for Settings → Account. */
   ssoLink: oc
     .route({

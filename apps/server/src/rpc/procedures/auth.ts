@@ -3,9 +3,11 @@ import type { User } from '@transcoda/contract';
 import { z } from 'zod';
 import { openLinkFor, useUserLink } from '../../auth/accounts.ts';
 import { userActor } from '../../auth/audit.ts';
-import { clearSessionCookie, sessionCookie } from '../../auth/cookies.ts';
+import { clearSessionCookie, oidcCookie, sessionCookie } from '../../auth/cookies.ts';
 import { csrfTokenFor } from '../../auth/csrf.ts';
 import { ALWAYS_ALLOWED_HOSTS, hostnameOf } from '../../auth/host-check.ts';
+import { OidcFlowError } from '../../auth/oidc/provider.ts';
+import { STATE_TTL_MS } from '../../auth/oidc/state-store.ts';
 import { hashPassword, needsRehash, verifyPassword } from '../../auth/password.ts';
 import { clientIp, isHttps, requestHost } from '../../auth/request-info.ts';
 import type { Database } from '../../db/open.ts';
@@ -328,12 +330,59 @@ export const linkInfo = os.auth.linkInfo
       context.deps.limiter.recordFailure(gate.keys);
       throw errors.LINK_INVALID();
     }
+    const { oidc } = context.deps;
     return {
       username: found.account.user.username,
       kind: found.link.kind,
+      method: found.link.method,
       revokeTokens: found.link.revokeTokens,
       expiresAt: found.link.expiresAt,
+      sso: found.link.method === 'sso' && oidc !== null ? { name: oidc.name } : null,
     };
+  });
+
+/**
+ * Starts taking up a single sign-on invite link: the link's secret goes into the pending sign-in
+ * (server memory, never a URL), the browser gets the sign-in's binding cookie, and the answer is
+ * the provider URL to go to. The callback uses the link up (`useSsoLink`). Same-origin and
+ * rate-limited like the other link procedures; a password link is refused like a bad one.
+ */
+export const ssoInvite = os.auth.ssoInvite
+  .use(requireSameOrigin)
+  .handler(async ({ input, context, errors }) => {
+    const { limiter, oidc } = context.deps;
+    const gate = linkGate(context);
+    if (gate.retryAfterSeconds !== null) {
+      throw errors.RATE_LIMITED({ data: { retryAfterSeconds: gate.retryAfterSeconds } });
+    }
+    const found = openLinkFor(context.deps.db, input.token, context.deps.now());
+    if (found?.link.method !== 'sso') {
+      limiter.recordFailure(gate.keys);
+      throw errors.LINK_INVALID();
+    }
+    if (oidc === null) throw errors.SSO_UNAVAILABLE();
+    let started: { url: URL; binding: string };
+    try {
+      started = await oidc.start({
+        intent: 'invite',
+        returnTo: null,
+        userId: null,
+        linkToken: input.token,
+      });
+    } catch (err) {
+      if (err instanceof OidcFlowError) {
+        limiter.recordFailure(gate.keys);
+        throw errors.SSO_UNAVAILABLE({
+          message: `Couldn't reach ${oidc.name}. Try again in a moment.`,
+        });
+      }
+      throw err;
+    }
+    appendSetCookie(
+      context,
+      oidcCookie(started.binding, { secure: secure(context), maxAgeSeconds: STATE_TTL_MS / 1000 }),
+    );
+    return { url: started.url.href };
   });
 
 /**
@@ -353,8 +402,11 @@ export const acceptLink = os.auth.acceptLink
     // Every attempt counts before the first await, as at login, so a burst of parallel requests
     // cannot all pass the gate and each run the (slow) hash. Cleared again when the link is used.
     limiter.recordFailure(gate.keys);
-    // A bad link fails before the hash; a good one is checked again when it is used.
-    if (!openLinkFor(db, input.token, context.deps.now())) throw errors.LINK_INVALID();
+    // A bad link fails before the hash; a good one is checked again when it is used. A single
+    // sign-on link never sets a password.
+    if (openLinkFor(db, input.token, context.deps.now())?.link.method !== 'password') {
+      throw errors.LINK_INVALID();
+    }
     const passwordHash = await hashPassword(input.password);
     const used = useUserLink(db, { token: input.token, passwordHash, now: context.deps.now() });
     if (!used) throw errors.LINK_INVALID();

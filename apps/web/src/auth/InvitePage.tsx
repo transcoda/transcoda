@@ -5,6 +5,7 @@ import { api, isDefinedError, safe } from '../api/client.ts';
 import { CredentialsForm } from '../components/CredentialsForm.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Loading } from '../components/Loading.tsx';
+import { leaveTo } from '../lib/leave.ts';
 import { usePageTitle } from '../lib/page-title.ts';
 import { fmtWhen } from '../lib/time.ts';
 import { AuthLayout } from '../shell/AuthLayout.tsx';
@@ -32,12 +33,78 @@ type Check =
   | { kind: 'accepted'; loadFailed: boolean };
 
 /**
+ * A single sign-on link: the account it is for, and the button that goes to the provider. The
+ * secret goes to the server in a request body; the provider never sees it.
+ */
+function SsoLink({
+  token,
+  info,
+  onInvalid,
+}: {
+  token: string;
+  info: UserLinkCheckOutput;
+  onInvalid(): void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const provider = info.sso?.name ?? null;
+
+  async function go() {
+    setError(null);
+    setBusy(true);
+    const [err, out] = await safe(api.auth.ssoInvite({ token }));
+    if (!err && out) {
+      // Leaves the page for the provider; the callback signs the account in.
+      leaveTo(out.url);
+      return;
+    }
+    setBusy(false);
+    if (isDefinedError(err) && err.code === 'LINK_INVALID') onInvalid();
+    else if (isDefinedError(err) && err.code === 'RATE_LIMITED') {
+      setError('Too many attempts. Try again shortly.');
+    } else if (isDefinedError(err) && err.code === 'SSO_UNAVAILABLE') {
+      setError(err.message);
+    } else setError("Couldn't start the sign-in. Try again.");
+  }
+
+  return (
+    <div className="credentials">
+      <div className="credentials-head">
+        <div className="eyebrow">{info.kind === 'reset' ? 'Single sign-on' : 'Invite'}</div>
+        <h1>Sign in to accept</h1>
+        <p className="lead">
+          {provider === null
+            ? `This link is for ${info.username}, but single sign-on is not set up on this server any more. Ask an admin for a new link.`
+            : `Your account on this server is ${info.username}. Sign in with ${provider} to link it; you won't need a password here. The link works once, until ${fmtWhen(info.expiresAt)}.`}
+        </p>
+      </div>
+      {error ? (
+        <div className="alert alert-danger" role="alert">
+          <Icon name="cross" round />
+          <span>{error}</span>
+        </div>
+      ) : null}
+      {provider !== null ? (
+        <button
+          type="button"
+          className="btn btn-primary btn-lg sso-button"
+          disabled={busy}
+          onClick={() => void go()}
+        >
+          Sign in with {provider}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * An invite or password-reset link (`/invite#<token>`): it names the account, then sets its
- * password and signs it in. Open to anyone, signed in or not; a link that can't be used says so
- * the same way whatever the reason.
+ * password and signs it in, or, for a single sign-on link, sends the person to the provider to
+ * link and sign in. Open to anyone, signed in or not; a link that can't be used says so the same
+ * way whatever the reason.
  */
 export function InvitePage() {
-  usePageTitle('Choose a password');
   const { refresh } = useAuth();
   const [, navigate] = useLocation();
   const [token] = useState(() => tokenOf(window.location.hash));
@@ -50,6 +117,8 @@ export function InvitePage() {
   const [check, setCheck] = useState<Check>(() =>
     token === null ? { kind: 'invalid' } : { kind: 'checking' },
   );
+  const ssoLink = check.kind === 'ok' && check.info.method === 'sso';
+  usePageTitle(ssoLink ? 'Sign in to accept' : 'Choose a password');
   const [error, setError] = useState<string | null>(null);
   // Seconds left while rate limited after a submit; the form is locked until it reaches 0.
   const [wait, setWait] = useState(0);
@@ -99,6 +168,14 @@ export function InvitePage() {
     } else {
       setError("Couldn't set the password. Try again.");
     }
+  }
+
+  if (check.kind === 'ok' && token !== null && check.info.method === 'sso') {
+    return (
+      <AuthLayout>
+        <SsoLink token={token} info={check.info} onInvalid={() => setCheck({ kind: 'invalid' })} />
+      </AuthLayout>
+    );
   }
 
   if (check.kind === 'ok') {

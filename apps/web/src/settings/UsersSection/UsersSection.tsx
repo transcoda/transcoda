@@ -24,6 +24,7 @@ import {
   InviteDialog,
   ResetLinkDialog,
   RoleDialog,
+  UnlinkSsoDialog,
   userErrorText,
 } from './UserDialogs.tsx';
 import { UsersTable } from './UsersTable.tsx';
@@ -82,26 +83,35 @@ function LinkDaysForm() {
 }
 
 /**
- * Settings → Users (admins only): the accounts with their role and status; invite, change a
- * role, issue a new invite or password-reset link, disable and enable. A link is shown once.
+ * Settings → Users (admins only): the accounts with their role, status and sign-in methods;
+ * invite (with a password link or single sign-on), change a role or where it comes from, issue a
+ * new invite, password-reset or single sign-on link, remove an SSO link, disable and enable. A
+ * link is shown once.
  * Your own account has no actions here: another admin changes your role, and your password is
  * under Account.
  */
 export function UsersSection() {
   const { data, error: loadError, loading, reload } = useAsync(() => api.users.list(), []);
+  // Single sign-on, when set up: the provider's name, roles from groups, accounts at first sign-in.
+  // Without it (or while it loads) the page offers what it always did.
+  const { data: sso } = useAsync(() => api.users.sso(), []);
+  const provider = sso?.provider ?? null;
   const me = useCurrentUser();
   const [inviting, setInviting] = useState(false);
   const [issued, setIssued] = useState<UserLinkIssued | null>(null);
   const [roleOf, setRoleOf] = useState<ManagedUser | null>(null);
   const [disabling, setDisabling] = useState<ManagedUser | null>(null);
   const [resetting, setResetting] = useState<ManagedUser | null>(null);
+  const [unlinking, setUnlinking] = useState<ManagedUser | null>(null);
   const [menuButton, setMenuButton] = useState<HTMLButtonElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const now = new Date();
 
-  async function issueLink(user: ManagedUser) {
+  async function issueLink(user: ManagedUser, method: 'password' | 'sso' = 'password') {
     setError(null);
-    const [err, out] = await safe(api.users.issueLink({ id: user.id }));
+    const [err, out] = await safe(
+      api.users.issueLink({ id: user.id, ...(method === 'sso' ? { method } : {}) }),
+    );
     if (err || !out) setError(`Could not make a link for ${user.username}: ${userErrorText(err)}`);
     else setIssued(out);
     reload();
@@ -119,6 +129,9 @@ export function UsersSection() {
       <p className="section-intro">
         Everyone who signs in to this server. A role decides what an account may do; an API token
         never does more than its owner's role. Disabling an account keeps its name on what it did.
+        {provider !== null && sso?.autoCreate
+          ? ` Anyone whose ${provider} groups give a role gets an account at their first sign-in.`
+          : ''}
       </p>
 
       <div className="users-head">
@@ -166,6 +179,7 @@ export function UsersSection() {
           users={data ?? []}
           meId={me?.id ?? null}
           now={now}
+          provider={provider}
           actions={{
             changeRole: (u, b) => {
               setMenuButton(b);
@@ -181,6 +195,12 @@ export function UsersSection() {
               setMenuButton(b);
               setResetting(u);
             },
+            issueSsoLink: (u) => void issueLink(u, 'sso'),
+            unlinkSso: (u, b) => {
+              setError(null);
+              setMenuButton(b);
+              setUnlinking(u);
+            },
             disable: (u, b) => {
               setMenuButton(b);
               setDisabling(u);
@@ -194,6 +214,7 @@ export function UsersSection() {
 
       <InviteDialog
         open={inviting}
+        provider={provider}
         onClose={() => setInviting(false)}
         onInvited={(out) => {
           setInviting(false);
@@ -203,6 +224,8 @@ export function UsersSection() {
       />
       <RoleDialog
         user={roleOf}
+        provider={provider}
+        rolesFromGroups={sso?.rolesFromGroups ?? false}
         returnFocusTo={menuButton}
         onClose={() => setRoleOf(null)}
         onChanged={() => {
@@ -217,6 +240,16 @@ export function UsersSection() {
         onIssued={(out) => {
           setResetting(null);
           setIssued(out);
+          reload();
+        }}
+      />
+      <UnlinkSsoDialog
+        user={unlinking}
+        provider={provider}
+        returnFocusTo={menuButton}
+        onClose={() => setUnlinking(null)}
+        onRemoved={() => {
+          setUnlinking(null);
           reload();
         }}
       />
