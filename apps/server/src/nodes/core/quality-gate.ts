@@ -25,10 +25,9 @@ const QualityGateSettingsSchema = z.object({
     .min(0)
     .max(100)
     .default(DEFAULT_MIN_UPSCALE_VMAF)
-    .describe('VMAF at least, for an upscale')
-    .meta({
-      help: 'An upscaled result is scaled back to the source size and scored against it with VMAF NEG, which does not reward sharpening. It reads lower than a direct score: about 95 for a good encode, about 85 for a blurred one.',
-    }),
+    .describe(
+      'Upscale VMAF at least; an upscaled result is scaled back to the source size and scored there, which reads lower than a direct score',
+    ),
   measure: z
     .enum(['sampled', 'full'])
     .default('sampled')

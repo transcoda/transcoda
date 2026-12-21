@@ -392,7 +392,7 @@ The **Quality gate** asks "VMAF at least n?" and works like the Size gate: **Yes
 | Setting | Default | What it does |
 | --- | --- | --- |
 | **VMAF at least** | 93 | The lowest score that still goes on to Yes. |
-| **VMAF at least, for an upscale** | 90 | The same for a result larger than its source, scored by round trip (below). |
+| **Upscale VMAF at least** | 90 | The same for a result larger than its source, scored by round trip (below). |
 | **Measure** | Sampled | **Sampled** scores six 4-second parts spread through the file (a short file whole), which takes seconds to a minute. **Every frame** scores the whole file, which can take as long as the encode. |
 
 Put it after Render, like the Size gate; with both, either order works. The score is on the job page: in the reason ("VMAF 88.4, below 93"), in the gate's step ("The result scored only VMAF 88.4 (at least 93 needed), so the original was kept") and in the trace. While it scores, the job shows **Verifying · VMAF n%**. A test encode scores its own result and says what a real run would do. When the video is not encoded (copied as it is, or only subtitle files are written) there is nothing to score and the file goes on to Yes. If the score cannot be taken, the job fails with the original untouched and is tried once more; it never lets an unscored result through.

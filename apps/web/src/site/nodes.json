@@ -1521,8 +1521,7 @@
           },
           "minVmafUpscaled": {
             "default": 90,
-            "description": "VMAF at least, for an upscale",
-            "help": "An upscaled result is scaled back to the source size and scored against it with VMAF NEG, which does not reward sharpening. It reads lower than a direct score: about 95 for a good encode, about 85 for a blurred one.",
+            "description": "Upscale VMAF at least; an upscaled result is scaled back to the source size and scored there, which reads lower than a direct score",
             "type": "number",
             "minimum": 0,
             "maximum": 100
