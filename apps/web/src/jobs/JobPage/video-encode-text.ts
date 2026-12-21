@@ -44,9 +44,10 @@ export const bitDepthOf = (pixelFormat: string | null): number | null => {
 /**
  * The picture the encode makes, for the step's after side: its height (`size`, "1080p", from the
  * scale or else the crop), what was done to it (`done`: "deinterlaced", "cropped", "denoised
- * (light)", "upscaled (lanczos)") and the sentence's verb (`encoded`: "re-encoded", or "upscaled
- * to 1080p and re-encoded"). Size and done are empty when the trace has no picture changes (the
- * source's picture, or a trace from before them).
+ * (light)", "upscaled (lanczos)") and the sentence's verb (`encoded`: "re-encoded", "upscaled
+ * to 1080p and re-encoded", or "upscaled to 1080p with FSRCNNX and re-encoded" for a shader).
+ * Size and done are empty when the trace has no picture changes (the source's picture, or a trace
+ * from before them).
  */
 export function pictureOf(v: Converted): {
   size: string[];
@@ -61,12 +62,19 @@ export function pictureOf(v: Converted): {
       ...(f?.deinterlace ? ['deinterlaced'] : []),
       ...(f?.crop ? ['cropped'] : []),
       ...(f?.denoise ? [`denoised (${f.denoise})`] : []),
-      ...(f?.scale && f.upscaler ? [`upscaled (${f.upscaler})`] : []),
+      ...(f?.scale && f.upscaler ? [`upscaled (${upscalerName(f.upscaler)})`] : []),
     ],
     encoded:
-      f?.scale && f.upscaler ? `upscaled to ${f.scale.height}p and re-encoded` : 're-encoded',
+      f?.scale && f.upscaler
+        ? `upscaled to ${f.scale.height}p${SHADERS[f.upscaler] ? ` with ${SHADERS[f.upscaler]}` : ''} and re-encoded`
+        : 're-encoded',
   };
 }
+
+/** The shader upscalers, by the names they go by; the sentence says which one ran. */
+const SHADERS: Readonly<Record<string, string>> = { fsrcnnx: 'FSRCNNX', anime4k: 'Anime4K' };
+
+const upscalerName = (u: string): string => SHADERS[u] ?? u;
 
 /**
  * The trace's video conversion with the encoder that really ran, when the plan says another one

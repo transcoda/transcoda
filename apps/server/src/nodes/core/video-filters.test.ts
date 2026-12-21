@@ -256,6 +256,18 @@ describe('planVideoFilters: Upscale to', () => {
     });
   });
 
+  it('plans a shader upscale with its method; the render runs it', async () => {
+    const r = await planVideoFilters(
+      { ...OFF, upscaleTo: '1080p', upscaleMethod: 'anime4k' },
+      dvd.streams[0],
+      undefined,
+    );
+    expect(r).toEqual({
+      filters: { scale: { width: 1440, height: 1080 }, upscaler: 'anime4k' },
+      notes: ['720x480 → upscale to 1440x1080 (anime4k)'],
+    });
+  });
+
   it('no upscale: no denoise either, and the note says why', async () => {
     const r = await planVideoFilters(
       { ...OFF, upscaleTo: '720p', denoise: 'light' },

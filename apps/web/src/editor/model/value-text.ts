@@ -42,6 +42,8 @@ const OPTION_LABELS: Record<string, string> = {
   sampled: 'Sampled',
   full: 'Every frame',
   lanczos: 'Lanczos',
+  fsrcnnx: 'FSRCNNX',
+  anime4k: 'Anime4K',
   light: 'Light',
   medium: 'Medium',
 };

@@ -593,6 +593,58 @@ describe('validateWorkflow', () => {
     ).toEqual([]);
   });
 
+  it('a shader upscale method needs a GPU where libplacebo runs, and its filters', () => {
+    const up = (upscaleMethod: string, more: Record<string, JsonValue> = {}) =>
+      mainWith(node('ev', 'core:encode-video', { upscaleTo: '1080p', upscaleMethod, ...more }));
+    const filters = ['scale', 'setsar', 'hwupload', 'libplacebo', 'hwdownload'];
+    const ok = { gpuId: 'nvidia:0', available: true as const, device: 'NVIDIA GeForce RTX 3060' };
+    const bad = { gpuId: null, available: false as const, error: 'only a software Vulkan device' };
+    const issues = (g: WorkflowGraph, more: object) =>
+      validateWorkflow(g, ctx({ capabilities: { ...caps, filters, ...more } })).map((i) => [
+        i.code,
+        i.settingPath,
+        i.message,
+      ]);
+    expect(issues(up('fsrcnnx'), { vulkan: [bad, ok] })).toEqual([]);
+    expect(issues(up('anime4k'), { vulkan: [bad] })).toEqual([
+      [
+        'INVALID_SETTINGS',
+        'upscaleMethod',
+        'Encode video: Anime4K upscaling needs a Vulkan GPU (only a software Vulkan device)',
+      ],
+    ]);
+    expect(issues(up('fsrcnnx'), {})).toEqual([
+      [
+        'INVALID_SETTINGS',
+        'upscaleMethod',
+        'Encode video: FSRCNNX upscaling needs a Vulkan GPU (no Vulkan GPU was found)',
+      ],
+    ]);
+    // lanczos needs none, nor a shader method while Upscale to is off.
+    expect(issues(up('lanczos'), {})).toEqual([]);
+    expect(issues(up('fsrcnnx', { upscaleTo: 'off' }), {})).toEqual([]);
+    // Without the filters the Vulkan error alone says why.
+    expect(
+      validateWorkflow(
+        up('fsrcnnx'),
+        ctx({ capabilities: { ...caps, filters: ['scale', 'setsar'], vulkan: [bad] } }),
+      ).map((i) => i.message),
+    ).toEqual([
+      'Encode video: FSRCNNX upscaling needs a Vulkan GPU (only a software Vulkan device)',
+    ]);
+    // libplacebo itself is a filter this ffmpeg must have.
+    expect(
+      validateWorkflow(
+        up('fsrcnnx'),
+        ctx({ capabilities: { ...caps, filters: ['scale', 'setsar'], vulkan: [ok] } }),
+      ).map((i) => i.message),
+    ).toEqual([
+      'Encode video: this ffmpeg has no hwupload filter, needed to upscale with FSRCNNX',
+      'Encode video: this ffmpeg has no libplacebo filter, needed to upscale with FSRCNNX',
+      'Encode video: this ffmpeg has no hwdownload filter, needed to upscale with FSRCNNX',
+    ]);
+  });
+
   it('the VMAF mode needs the scoring ffmpeg: an error on the rate control without it', () => {
     const g = mainWith(node('ev', 'core:encode-video', { rateControl: 'vmaf' }));
     const vmaf = {

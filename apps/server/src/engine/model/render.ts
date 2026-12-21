@@ -13,6 +13,7 @@ import {
   type GpuFormat,
   hasFilters,
   qsvFilter,
+  type ShaderChain,
   type Size,
   vaapiFilter,
   vaapiFiltersNeeded,
@@ -32,6 +33,14 @@ import {
   type RenderedArgs,
   resolveArgs,
 } from './placeholders.ts';
+import {
+  isShaderUpscaler,
+  type ShaderSetup,
+  shaderChainOf,
+  shaderChains,
+  withVulkan,
+  withVulkanUploads,
+} from './shaders.ts';
 import { containerCanHold, coverFile, isExtraStream, isMkvCover, kept } from './streams.ts';
 
 export { RenderError };
@@ -90,11 +99,11 @@ function loudnessArgs(s: StreamPlan, i: number, measured?: LoudnessMeasurements)
  * or VA-API frames from the GPU decode, or (`vaapi-upload`) frames decoded on the CPU and uploaded
  * to the VA-API device after the CPU filters.
  */
-type GpuFrame =
+export type GpuFrame =
   | { kind: 'qsv'; format: 'nv12' | 'p010' }
   | { kind: 'cuda'; format: GpuFormat; source: Size }
   | { kind: 'vaapi'; format: GpuFormat; source: Size }
-  | { kind: 'vaapi-upload'; format: GpuFormat | null };
+  | { kind: 'vaapi-upload'; format: GpuFormat | null; vulkan?: true };
 
 function codecArgs(
   s: StreamPlan,
@@ -102,6 +111,7 @@ function codecArgs(
   device?: RenderDevice,
   gpu?: GpuFrame,
   loudness?: LoudnessMeasurements,
+  shader?: ShaderChain,
 ): string[] {
   // Checked first: a copied stream that asks for normalization is refused, never copied as it is.
   const normalize = loudnessArgs(s, i, loudness);
@@ -132,9 +142,10 @@ function codecArgs(
     return [...args, `-filter:${i}`, vaapiFilter(s.videoFilters, gpu.format, gpu.source)];
   }
   if (gpu?.kind === 'vaapi-upload') {
-    return [...args, `-filter:${i}`, vaapiUploadChain(s.videoFilters, gpu.format)];
+    const chain = vaapiUploadChain(s.videoFilters, gpu.format, shader, gpu.vulkan === true);
+    return [...args, `-filter:${i}`, chain];
   }
-  const chain = s.type === 'video' ? cpuFilterChain(s.videoFilters) : null;
+  const chain = s.type === 'video' ? cpuFilterChain(s.videoFilters, shader) : null;
   if (chain !== null) args.push(`-filter:${i}`, chain);
   args.push(...opt('pix_fmt', i, s.pixelFormat));
   return args;
@@ -143,10 +154,13 @@ function codecArgs(
 /**
  * The codec flags of one planned stream as the encode writes them at output index `i`, on the
  * default device: `-c:i <encoder>`, its rate control, filters and pixel format. What a measured
- * result's command line can be compared by (the likely-savings estimate).
+ * result's command line can be compared by (the likely-savings estimate). A shader upscale's
+ * chain names its file without the shaders folder, which the comparison never reads.
  */
 export function streamCodecArgs(s: StreamPlan, i: number): string[] {
-  return codecArgs(s, i);
+  const upscaler = s.type === 'video' ? s.videoFilters?.upscaler : undefined;
+  if (!isShaderUpscaler(upscaler) || s.mode !== 'convert') return codecArgs(s, i);
+  return codecArgs(s, i, undefined, undefined, undefined, shaderChainOf(s, upscaler, '/'));
 }
 
 function metadataArgs(s: StreamPlan, i: number): string[] {
@@ -225,6 +239,11 @@ export interface RenderInput {
    * Absent: the whole file.
    */
   seek?: { start: number; duration: number };
+  /**
+   * The shaders folder and where libplacebo runs (shaders.ts), for a stream with a shader
+   * upscaler. Absent: such a stream is a RenderError.
+   */
+  shaders?: ShaderSetup;
 }
 
 /** ffmpeg demuxer for a sidecar subtitle codec (`ssa` is read by the ass demuxer). */
@@ -286,7 +305,7 @@ function coverArgs(
 }
 
 /** Per GPU-encoded stream, how its frames stay on the GPU (replacing its `-pix_fmt`). */
-type GpuFrames = Map<StreamPlan, GpuFrame>;
+export type GpuFrames = Map<StreamPlan, GpuFrame>;
 
 /** The model's own args set up a device or hwaccel: the render then adds none of its own. */
 function ownsDevice(model: BuildModel): boolean {
@@ -633,7 +652,8 @@ export function renderEncodeArgs(r: RenderInput): RenderedArgs {
   // Covers in mkv become attachments after every mapped stream (see outputOrder).
   const streams = all.filter((s) => !isMkvCover(model, s));
   const covers = all.filter((s) => isMkvCover(model, s));
-  const frames = gpuFrames(model, streams, r);
+  const shaders = shaderChains(streams, r);
+  const frames = withVulkanUploads(gpuFrames(model, streams, r), shaders !== null);
   // A converted Dolby Vision stream is read from the file the pass before the encode leaves next
   // to the output, as stream 0 of an input after the extra inputs.
   const converted = dolbyVisionStreams(model);
@@ -656,7 +676,7 @@ export function renderEncodeArgs(r: RenderInput): RenderedArgs {
     'pipe:1',
     ...model.globalArgs,
     ...model.inputArgs,
-    ...gpuDeviceArgs(model, streams, r.device, frames),
+    ...withVulkan(gpuDeviceArgs(model, streams, r.device, frames), shaders, frames),
     ...(r.seek === undefined
       ? []
       : ['-ss', r.seek.start.toFixed(3), '-t', r.seek.duration.toFixed(3)]),
@@ -678,7 +698,7 @@ export function renderEncodeArgs(r: RenderInput): RenderedArgs {
     // An extra stream is stream 0 of its own input.
     ...streams.flatMap((s) => ['-map', inputOf(s)]),
     ...streams.flatMap((s, i) => [
-      ...codecArgs(s, i, r.device, frames?.get(s), r.loudness),
+      ...codecArgs(s, i, r.device, frames?.get(s), r.loudness, shaders?.chains.get(s)),
       ...metadataArgs(s, i),
     ]),
     ...coverArgs(covers, streams.length, r.coverFiles, ref),

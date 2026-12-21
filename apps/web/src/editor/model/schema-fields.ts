@@ -78,6 +78,11 @@ export interface FieldDef {
   nullable?: true;
   /** Under the form's closed "Advanced" (`x-transcoda-advanced: true`, set with `.meta()`). */
   advanced?: true;
+  /**
+   * Enum options that need something the server may lack (`x-transcoda-option-needs`), as option
+   * → need: Encode video's shader upscale methods need `vulkan`. See `fields/option-needs.ts`.
+   */
+  optionNeeds?: Record<string, string>;
 }
 
 /**
@@ -93,6 +98,17 @@ type ShowWhenValue = string | number | boolean;
 
 const SHOW_WHEN = 'x-transcoda-show-when';
 const ADVANCED = 'x-transcoda-advanced';
+const OPTION_NEEDS = 'x-transcoda-option-needs';
+
+/** A property's `x-transcoda-option-needs`: option → need, string values only. */
+function optionNeedsOf(schema: JsonValue): Record<string, string> | undefined {
+  const needs = isObject(schema) ? schema[OPTION_NEEDS] : undefined;
+  if (!isObject(needs)) return undefined;
+  const entries = Object.entries(needs).filter(
+    (e): e is [string, string] => typeof e[1] === 'string',
+  );
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
 
 const isShowWhenValue = (v: JsonValue | undefined): v is ShowWhenValue =>
   typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
@@ -458,9 +474,11 @@ export function fieldsFor(settingsSchema: JsonValue): FieldDef[] {
     const named = splitUnit(head);
     const spec = specFor(schema);
     const showWhen = showWhenOf(schema);
+    const optionNeeds = optionNeedsOf(schema);
     return {
       key,
       ...(showWhen === undefined ? {} : { showWhen }),
+      ...(optionNeeds === undefined ? {} : { optionNeeds }),
       ...(allowsNull(schema) ? { nullable: true as const } : {}),
       ...(isObject(schema) && schema[ADVANCED] === true ? { advanced: true as const } : {}),
       ...named,

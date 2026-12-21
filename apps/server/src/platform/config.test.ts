@@ -282,6 +282,11 @@ describe('loadConfig', () => {
     });
   });
 
+  it('reads the shaders folder, the image path by default', () => {
+    expect(loadConfig({}).shadersDir).toBe('/usr/share/transcoda/shaders');
+    expect(loadConfig({ TRANSCODA_SHADERS_DIR: '/opt/shaders' }).shadersDir).toBe('/opt/shaders');
+  });
+
   it('parses output roots', () => {
     expect(loadConfig({}).outputRoots).toEqual([]);
     expect(loadConfig({ TRANSCODA_OUTPUT_ROOTS: '/out, /mnt/x' }).outputRoots).toEqual([

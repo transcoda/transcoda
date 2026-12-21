@@ -33,6 +33,7 @@ import {
   renderCommandLine,
   renderEncodeArgs,
   resolveArgs,
+  type ShaderSetup,
 } from '../model/model.ts';
 import type { ApprovalRoom } from '../queue/approval-room.ts';
 import type { JobControl, SlotFit } from '../queue/scheduler.ts';
@@ -168,6 +169,8 @@ export interface Prepared {
   cpuDecode?: boolean;
   /** The filters this ffmpeg has, as prepare saw them: the render's CUDA path needs them. */
   ffmpegFilters?: readonly string[];
+  /** The shaders folder and where libplacebo runs, as prepare saw them: a shader upscale needs them. */
+  shaders?: ShaderSetup;
   /**
    * What the measure pass found for each normalized audio track, set before the encode (see
    * measureLoudness); absent before it, and for a plan without one.
@@ -343,6 +346,7 @@ export function renderInputOf(p: Prepared): RenderInput {
     extraInputFiles: p.extraInputFiles,
     sourceStreams: p.probe.streams,
     ...(p.ffmpegFilters ? { filters: p.ffmpegFilters } : {}),
+    ...(p.shaders ? { shaders: p.shaders } : {}),
     ...(p.cpuDecode ? { gpuDecode: false } : {}),
     ...(p.loudness ? { loudness: p.loudness } : {}),
   };

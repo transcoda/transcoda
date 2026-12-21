@@ -253,7 +253,8 @@ export async function encode(
         }
       }
       const soft = softwareFallback(p.model, core.capabilitiesOf().encoders);
-      const rendered = soft && core.renderFor(p, soft);
+      // The slot's GPU still runs a shader upscale where it can (render.ts shaderChains).
+      const rendered = soft && core.renderFor(p, soft, device);
       if (soft && rendered) {
         p.model = soft;
         p.plan = p.replan(soft);

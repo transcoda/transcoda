@@ -4,6 +4,7 @@ import type { BuildModel } from '@transcoda/sdk';
 import type { FailureCode, JobState, NodeProblem } from '@transcoda/shared';
 import { devicePlan, readEncodeDevice } from '../../capabilities/devices.ts';
 import { type Exec, makeExec } from '../../capabilities/ffmpeg.ts';
+import { shaderSetup } from '../../capabilities/vulkan.ts';
 import type { Database } from '../../db/open.ts';
 import { type Fingerprint, fingerprintKey } from '../../db/repos/files.ts';
 import {
@@ -19,7 +20,12 @@ import { type HookName, hookJobOf } from '../../plugins/runtime/hooks.ts';
 import type { EngineEvents } from '../events.ts';
 import { SETTLE_MINUTES } from '../files/paths.ts';
 import { contentHash } from '../media/content-hash.ts';
-import { type RenderDevice, RenderError, type RenderedArgs } from '../model/model.ts';
+import {
+  type RenderDevice,
+  RenderError,
+  type RenderedArgs,
+  type ShaderSetup,
+} from '../model/model.ts';
 import { ApprovalRoom } from '../queue/approval-room.ts';
 import type { JobControl } from '../queue/scheduler.ts';
 import type { ActionNode } from '../walk/walk.ts';
@@ -270,6 +276,11 @@ export class PipelineCore {
   renderDevice(): { device?: RenderDevice } {
     const { device } = devicePlan(this.deps.capabilities(), readEncodeDevice(this.deps.db));
     return device ? { device } : {};
+  }
+
+  /** The shaders folder and the Vulkan probe, for a shader upscale's render. */
+  shaderSetup(): ShaderSetup {
+    return shaderSetup(this.deps.capabilities(), this.deps.config.shadersDir);
   }
 
   /** What hook contexts report: the probed ffmpeg's encoders, filters and hwaccels (none when unprobed). */

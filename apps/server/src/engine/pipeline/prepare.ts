@@ -312,6 +312,7 @@ export async function runPrepare(
     extraInputFiles.set(n + 1, join(tempDir, `sidecar-${n + 1}${ext}`));
   }
   const ffmpegFilters = core.capabilitiesOf().filters;
+  const shaders = core.shaderSetup();
   let rendered: RenderedArgs;
   try {
     // Only subtitle files to write: the one ffmpeg run is their extraction, which is what the job
@@ -333,6 +334,7 @@ export async function runPrepare(
           extraInputFiles,
           sourceStreams: probe.streams,
           filters: ffmpegFilters,
+          shaders,
           ...core.renderDevice(),
         });
   } catch (err) {
@@ -459,6 +461,7 @@ export async function runPrepare(
     coverFiles,
     extraInputFiles,
     ffmpegFilters,
+    shaders,
     lastBuildNode,
     runningNode: null,
     args,

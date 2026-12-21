@@ -6,6 +6,7 @@ import { probeGpus, usableHardware } from '../capabilities/devices.ts';
 import { probeDolbyVisionTools } from '../capabilities/dolby-vision.ts';
 import { probeFfmpeg } from '../capabilities/ffmpeg.ts';
 import { probeVmaf } from '../capabilities/vmaf.ts';
+import { probeVulkan } from '../capabilities/vulkan.ts';
 import { backupDirOf } from '../db/backup.ts';
 import { backupOnBuildChange, hashBuildFile } from '../db/build-backup.ts';
 import { migrate } from '../db/migrate.ts';
@@ -97,7 +98,26 @@ export async function createDeps(
     doviTool: config.doviToolPath,
     mkvmerge: config.mkvmergePath,
   });
-  const capabilities = { ...hardware.capabilities, vmaf, dolbyVision };
+  // Shader upscaling (libplacebo on Vulkan), per GPU; without it only lanczos upscales.
+  const vulkan = hardware.capabilities.available
+    ? await probeVulkan({
+        ffmpeg: hardware.capabilities.path,
+        filters: hardware.capabilities.filters,
+        gpus: hardware.capabilities.gpus ?? [],
+        shadersDir: config.shadersDir,
+      })
+    : undefined;
+  const capabilities = hardware.capabilities.available
+    ? { ...hardware.capabilities, vmaf, dolbyVision, vulkan }
+    : { ...hardware.capabilities, vmaf, dolbyVision };
+  for (const v of vulkan ?? []) {
+    const on = v.gpuId ?? 'the default Vulkan device';
+    log.info(
+      v.available
+        ? `shader upscaling on ${on} (${v.device})`
+        : `shader upscaling unavailable on ${on} (${v.error}); upscales use lanczos`,
+    );
+  }
   if (dolbyVision.available) {
     log.info(
       `Dolby Vision conversion with dovi_tool ${dolbyVision.doviTool.version} and mkvmerge ${dolbyVision.mkvmerge.version}`,

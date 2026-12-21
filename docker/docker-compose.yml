@@ -19,8 +19,10 @@ services:
       PLUGIN_GID: "65001"
       # Host names (no port) the UI is reached by, besides the one recorded at setup:
       # TRANSCODA_ALLOWED_HOSTS: "transcoda.example.lan,192.168.1.10"
-      # NVIDIA: also uncomment the deploy block below.
-      # NVIDIA_DRIVER_CAPABILITIES: "video,compute,utility"
+      # NVIDIA: also uncomment the deploy block below. "graphics" lets Encode video's shader
+      # upscale methods (FSRCNNX, Anime4K) use the GPU's Vulkan driver; without it they are
+      # unavailable and everything else works.
+      # NVIDIA_DRIVER_CAPABILITIES: "compute,video,utility,graphics"
     volumes:
       - ./config:/config
       - /mnt/ssd/transcode:/transcode

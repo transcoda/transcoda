@@ -65,6 +65,14 @@ export {
 } from './render.ts';
 export { type AutoPick, autoStreams, retarget } from './retarget.ts';
 export {
+  isShaderUpscaler,
+  SHADER_FILES,
+  SHADER_NAMES,
+  type ShaderGpu,
+  type ShaderSetup,
+  vulkanInitArgs,
+} from './shaders.ts';
+export {
   isPlainFileName,
   sidecarExtractArgs,
   sidecarFormatOf,

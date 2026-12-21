@@ -262,9 +262,12 @@ export interface VideoFilters {
   /** The output size, after the crop. */
   scale?: { width: number; height: number } | undefined;
   /**
-   * How `scale` enlarges the picture (since 1.14.0): `lanczos` on the CPU. Needs `scale`. The
-   * output has square pixels, so `scale` is the shape a player shows (an anamorphic DVD's 720x480
-   * at 4:3 upscales to 1440x1080). Absent: ffmpeg's default scaler, keeping the pixel shape.
+   * How `scale` enlarges the picture (since 1.14.0): `lanczos` on the CPU, or a shader run by
+   * libplacebo on a Vulkan GPU: `fsrcnnx` (sharp, for live action) or `anime4k` (for animation).
+   * The shader files are the server's; a server without a usable Vulkan device refuses the shader
+   * methods. Needs `scale`. The output has square pixels, so `scale` is the shape a player shows
+   * (an anamorphic DVD's 720x480 at 4:3 upscales to 1440x1080). Absent: ffmpeg's default scaler,
+   * keeping the pixel shape.
    */
   upscaler?: VideoUpscaler | undefined;
 }
@@ -273,7 +276,7 @@ export interface VideoFilters {
 export type VideoDenoise = 'light' | 'medium';
 
 /** {@link VideoFilters.upscaler}'s methods (since 1.14.0). */
-export type VideoUpscaler = 'lanczos';
+export type VideoUpscaler = 'lanczos' | 'fsrcnnx' | 'anime4k';
 
 /**
  * Loudness normalization targets (since 1.6.0): integrated loudness (LUFS), true peak (dBTP),

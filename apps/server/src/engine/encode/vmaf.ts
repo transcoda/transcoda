@@ -95,6 +95,14 @@ export function modelOf(input: Pick<VmafInput, 'size' | 'roundtrip'>): VmafModel
 }
 
 /**
+ * The encode's filters as the reference runs them: the scoring ffmpeg has no Vulkan device, so a
+ * shader upscale is lanczos there (the plain upscale it is measured against).
+ */
+function referenceFilters(f: VideoFilters | undefined): VideoFilters | undefined {
+  return f?.upscaler === undefined || f.upscaler === 'lanczos' ? f : { ...f, upscaler: 'lanczos' };
+}
+
+/**
  * The filter graph: both pictures from their first timestamp, both as 8-bit 4:2:0 (what the
  * models were trained on), then libvmaf with the distorted picture first. Directly, the reference
  * goes through the encode's filters and is scaled to the output size. In a round trip, the
@@ -111,7 +119,10 @@ export function vmafGraph(input: VmafInput, model: VmafModel): string {
         cpuFilterChain(input.filters ? { ...input.filters, scale: undefined } : undefined),
         'setsar=1',
       ]
-    : [cpuFilterChain(input.filters), `scale=w=${width}:h=${height}:flags=bicubic`];
+    : [
+        cpuFilterChain(referenceFilters(input.filters)),
+        `scale=w=${width}:h=${height}:flags=bicubic`,
+      ];
   const distChain = rt ? [`scale=w=${rt.width}:h=${rt.height}:flags=lanczos`, 'setsar=1'] : [];
   return [
     `[0:${input.distortedStream}]${[...distChain, ...tail].join(',')}[dist]`,
