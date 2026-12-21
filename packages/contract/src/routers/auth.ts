@@ -5,6 +5,7 @@ import {
   AuthUserOutputSchema,
   ChangePasswordInputSchema,
   CredentialsSchema,
+  LogoutOutputSchema,
   MeOutputSchema,
   OkOutputSchema,
   SsoInviteOutputSchema,
@@ -37,10 +38,14 @@ export const auth = {
     .errors(pickErrors('INVALID_CREDENTIALS', 'RATE_LIMITED', 'CSRF_FAILED'))
     .input(CredentialsSchema)
     .output(AuthUserOutputSchema),
+  /**
+   * Ends the caller's session. A single sign-on session with `TRANSCODA_OIDC_LOGOUT=idp` also
+   * answers the provider's end-session URL to send the browser to.
+   */
   logout: oc
     .route({ method: 'POST', path: '/auth/logout', tags: ['auth'], summary: 'Log out' })
     .errors(mutationErrors)
-    .output(OkOutputSchema),
+    .output(LogoutOutputSchema),
   me: oc
     .route({
       method: 'GET',

@@ -24,5 +24,8 @@ describe('sourceText', () => {
     expect(envDocsUrl('TRANSCODA_PLUGIN_ISOLATION')).toBe(
       'https://github.com/transcoda/transcoda/blob/main/docs/env.md#plugins',
     );
+    expect(envDocsUrl('TRANSCODA_OIDC_LOGOUT')).toBe(
+      'https://github.com/transcoda/transcoda/blob/main/docs/env.md#single-sign-on',
+    );
   });
 });

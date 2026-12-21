@@ -9,13 +9,10 @@ import {
   type SessionMethod,
   touchSession,
 } from '../db/repos/sessions.ts';
+import { OIDC_DEFAULT_SESSION_DAYS } from '../platform/oidc-config.ts';
 
-export const SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
-/**
- * A single sign-on session lasts this long and never slides, so disabling someone at the provider
- * takes effect within a week (docs/users.md, "Single sign-on"); signing in again is one click.
- */
-export const SSO_SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
+const DAY_MS = 24 * 3600 * 1000;
+export const SESSION_TTL_MS = 30 * DAY_MS;
 export const SESSION_TOUCH_INTERVAL_MS = 3600 * 1000;
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -25,19 +22,30 @@ export function hashSessionId(id: string): string {
 }
 
 export class SessionService {
+  /**
+   * How long a single sign-on session lasts. It never slides, so disabling someone at the
+   * provider takes effect within that time (docs/users.md, "Single sign-on"); signing in again is
+   * one click.
+   */
+  readonly ssoTtlMs: number;
+
   constructor(
     private readonly db: Database,
     private readonly now: () => Date = () => new Date(),
-  ) {}
+    /** TRANSCODA_OIDC_SESSION_DAYS (default 7). */
+    ssoSessionDays: number = OIDC_DEFAULT_SESSION_DAYS,
+  ) {
+    this.ssoTtlMs = ssoSessionDays * DAY_MS;
+  }
 
   /**
    * A new session: 30 days and sliding after a password, an invite or a reset (`local`); a fixed
-   * `SSO_SESSION_TTL_MS` after single sign-on (`oidc`).
+   * `ssoTtlMs` after single sign-on (`oidc`).
    */
   create(userId: string, method: SessionMethod = 'local'): { id: string; expiresAt: Date } {
     const id = crypto.randomBytes(32).toString('base64url');
     const now = this.now();
-    const ttl = method === 'oidc' ? SSO_SESSION_TTL_MS : SESSION_TTL_MS;
+    const ttl = method === 'oidc' ? this.ssoTtlMs : SESSION_TTL_MS;
     const expiresAt = new Date(now.getTime() + ttl);
     insertSession(this.db, {
       idHash: hashSessionId(id),

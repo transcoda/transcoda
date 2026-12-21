@@ -15,6 +15,7 @@ import {
   deleteOtherSessions,
   deleteOtherSessionsByMethod,
   deleteSession,
+  findSession,
 } from '../../db/repos/sessions.ts';
 import { getSetting, setSetting } from '../../db/repos/settings.ts';
 import {
@@ -188,11 +189,19 @@ export const login = os.auth.login
     return { user: publicUser(user) };
   });
 
-export const logout = os.auth.logout.use(requireSession).handler(({ context }) => {
-  deleteSession(context.deps.db, context.auth.sessionIdHash);
+/**
+ * Ends the session, always. A single sign-on session with `TRANSCODA_OIDC_LOGOUT=idp` also gets
+ * the provider's end-session URL, so the browser ends the provider's session too; a password
+ * session never goes to the provider.
+ */
+export const logout = os.auth.logout.use(requireSession).handler(async ({ context }) => {
+  const { db, oidc } = context.deps;
+  const method = findSession(db, context.auth.sessionIdHash)?.method ?? 'local';
+  deleteSession(db, context.auth.sessionIdHash);
   appendSetCookie(context, clearSessionCookie({ secure: secure(context) }));
   recordAudit(context, 'auth.signed_out');
-  return { ok: true as const };
+  const redirectTo = method === 'oidc' && oidc !== null ? await oidc.signOutUrl() : null;
+  return { ok: true as const, redirectTo: redirectTo?.href ?? null };
 });
 
 export const me = os.auth.me.use(publicProcedure).handler(({ context }) => {

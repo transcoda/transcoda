@@ -360,7 +360,7 @@ describe('auth procedures', () => {
       headers: { origin: ORIGIN, 'x-csrf-token': csrf },
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
+    expect(await res.json()).toEqual({ ok: true, redirectTo: null });
     expect(extractCookie(res)).toBe('');
     expect(sessionSetCookie(res)).toContain('Max-Age=0');
     expect((await me(t, cookie)).body.user).toBeNull();

@@ -336,6 +336,8 @@ describe('loadConfig', () => {
         groupsClaim: 'groups',
         roleMap: null,
         autoCreate: false,
+        logout: 'local',
+        sessionDays: 7,
       });
       const c = loadConfig({
         TRANSCODA_OIDC_ISSUER: ISSUER,
@@ -346,6 +348,8 @@ describe('loadConfig', () => {
         TRANSCODA_OIDC_GROUPS_CLAIM: 'roles',
         TRANSCODA_OIDC_ROLE_MAP: 'admin=tc-admins;viewer=everyone',
         TRANSCODA_OIDC_AUTO_CREATE: 'true',
+        TRANSCODA_OIDC_LOGOUT: 'idp',
+        TRANSCODA_OIDC_SESSION_DAYS: '14',
       }).oidc;
       expect(c).toMatchObject({
         clientSecret: 's3cret',
@@ -354,6 +358,8 @@ describe('loadConfig', () => {
         groupsClaim: 'roles',
         roleMap: { admin: ['tc-admins'], viewer: ['everyone'] },
         autoCreate: true,
+        logout: 'idp',
+        sessionDays: 14,
       });
     });
 
@@ -367,6 +373,18 @@ describe('loadConfig', () => {
       );
       expect(() => loadConfig({ ...base, TRANSCODA_OIDC_AUTO_CREATE: 'true' })).toThrow(
         new ConfigError('TRANSCODA_OIDC_AUTO_CREATE needs TRANSCODA_OIDC_ROLE_MAP'),
+      );
+      expect(() => loadConfig({ TRANSCODA_OIDC_LOGOUT: 'idp' })).toThrow(
+        new ConfigError('TRANSCODA_OIDC_LOGOUT needs TRANSCODA_OIDC_ISSUER'),
+      );
+      expect(() => loadConfig({ TRANSCODA_OIDC_SESSION_DAYS: '3' })).toThrow(
+        new ConfigError('TRANSCODA_OIDC_SESSION_DAYS needs TRANSCODA_OIDC_ISSUER'),
+      );
+      expect(() => loadConfig({ ...base, TRANSCODA_OIDC_LOGOUT: 'provider' })).toThrow(
+        new ConfigError('TRANSCODA_OIDC_LOGOUT must be local or idp'),
+      );
+      expect(() => loadConfig({ ...base, TRANSCODA_OIDC_SESSION_DAYS: '0' })).toThrow(
+        /TRANSCODA_OIDC_SESSION_DAYS must be a whole number of days from 1 to 30/,
       );
       expect(() => loadConfig({ TRANSCODA_OIDC_ISSUER: ISSUER })).toThrow(
         new ConfigError('TRANSCODA_OIDC_ISSUER needs TRANSCODA_OIDC_CLIENT_ID'),

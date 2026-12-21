@@ -11,6 +11,8 @@ const env = (over: Partial<OidcEnv>): OidcEnv => ({
   groupsClaim: undefined,
   roleMap: undefined,
   autoCreate: undefined,
+  logout: undefined,
+  sessionDays: undefined,
   ...over,
 });
 const noFile = () => {
@@ -121,6 +123,32 @@ describe('roles from groups', () => {
     [`viewer=${'g'.repeat(257)}`, /too long/],
   ])('refuses %j', (value, why) => {
     expect(() => parseRoleMap(value)).toThrow(why);
+  });
+});
+
+describe('signing out and session lifetime', () => {
+  it('signs out locally and keeps a session 7 days by default', () => {
+    expect(parseOidcConfig(env({}), noFile)).toMatchObject({ logout: 'local', sessionDays: 7 });
+  });
+
+  it('reads the logout mode', () => {
+    expect(parseOidcConfig(env({ logout: ' IDP ' }), noFile)?.logout).toBe('idp');
+    expect(parseOidcConfig(env({ logout: 'local' }), noFile)?.logout).toBe('local');
+    for (const bad of ['provider', 'both', 'true']) {
+      expect(() => parseOidcConfig(env({ logout: bad }), noFile)).toThrow(
+        'TRANSCODA_OIDC_LOGOUT must be local or idp',
+      );
+    }
+  });
+
+  it('takes 1 to 30 whole days', () => {
+    expect(parseOidcConfig(env({ sessionDays: '1' }), noFile)?.sessionDays).toBe(1);
+    expect(parseOidcConfig(env({ sessionDays: ' 30 ' }), noFile)?.sessionDays).toBe(30);
+    for (const bad of ['0', '31', '1.5', '-2', '7d', 'week', '1e1', '0x7']) {
+      expect(() => parseOidcConfig(env({ sessionDays: bad }), noFile)).toThrow(
+        /TRANSCODA_OIDC_SESSION_DAYS must be a whole number of days from 1 to 30/,
+      );
+    }
   });
 });
 

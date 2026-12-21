@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { findSession } from '../db/repos/sessions.ts';
 import { createUser } from '../db/repos/users.ts';
 import { createTestDb } from '../db/testing.ts';
-import { hashSessionId, SESSION_TTL_MS, SessionService, SSO_SESSION_TTL_MS } from './sessions.ts';
+import { hashSessionId, SESSION_TTL_MS, SessionService } from './sessions.ts';
 
-function setup() {
+const DAY_MS = 24 * 3600 * 1000;
+
+function setup(ssoSessionDays?: number) {
   const db = createTestDb();
   let t = new Date('2026-01-01T00:00:00.000Z');
   const clock = {
@@ -13,7 +15,7 @@ function setup() {
     },
   };
   const user = createUser(db, { username: 'admin', passwordHash: 'h', role: 'admin' }, t);
-  const svc = new SessionService(db, () => t);
+  const svc = new SessionService(db, () => t, ssoSessionDays);
   return { db, svc, user, clock };
 }
 
@@ -77,13 +79,26 @@ describe('SessionService', () => {
     const h = hashSessionId(id);
     expect(findSession(db, h)?.method).toBe('oidc');
     expect(expiresAt.toISOString()).toBe(
-      new Date(Date.parse('2026-01-01T00:00:00.000Z') + SSO_SESSION_TTL_MS).toISOString(),
+      new Date(Date.parse('2026-01-01T00:00:00.000Z') + 7 * DAY_MS).toISOString(),
     );
     clock.advance(2 * 3600 * 1000);
     expect(svc.verify(id)).toEqual({ userId: user.id, idHash: h });
     expect(findSession(db, h)?.expiresAt).toBe(expiresAt.toISOString());
-    clock.advance(SSO_SESSION_TTL_MS);
+    clock.advance(7 * DAY_MS);
     expect(svc.verify(id)).toBeNull();
+  });
+
+  it('an SSO session lasts TRANSCODA_OIDC_SESSION_DAYS, and a password session is unchanged', () => {
+    const { svc, user, clock } = setup(2);
+    const sso = svc.create(user.id, 'oidc');
+    const local = svc.create(user.id);
+    expect(sso.expiresAt.getTime()).toBe(Date.parse('2026-01-01T00:00:00.000Z') + 2 * DAY_MS);
+    expect(local.expiresAt.getTime()).toBe(Date.parse('2026-01-01T00:00:00.000Z') + SESSION_TTL_MS);
+    clock.advance(2 * DAY_MS - 1);
+    expect(svc.verify(sso.id)).not.toBeNull();
+    clock.advance(1);
+    expect(svc.verify(sso.id)).toBeNull();
+    expect(svc.verify(local.id)).not.toBeNull();
   });
 
   it('revoke makes verify return null', () => {

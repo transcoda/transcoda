@@ -42,6 +42,17 @@ export type ChangePasswordInput = z.infer<typeof ChangePasswordInputSchema>;
 export const OkOutputSchema = z.object({ ok: z.literal(true) });
 export type OkOutput = z.infer<typeof OkOutputSchema>;
 
+/**
+ * Signing out: the session has ended. `redirectTo` is the provider's end-session URL when a single
+ * sign-on session signs out with `TRANSCODA_OIDC_LOGOUT=idp` (the browser goes there and comes
+ * back to the sign-in page), else null.
+ */
+export const LogoutOutputSchema = z.object({
+  ok: z.literal(true),
+  redirectTo: z.url({ protocol: /^https?$/ }).nullable(),
+});
+export type LogoutOutput = z.infer<typeof LogoutOutputSchema>;
+
 export const AuthUserOutputSchema = z.object({ user: UserSchema });
 export type AuthUserOutput = z.infer<typeof AuthUserOutputSchema>;
 

@@ -4,6 +4,7 @@ import { createContext, type ReactNode, useCallback, useEffect, useMemo, useStat
 import { api } from '../api/client.ts';
 import { setCsrfToken } from '../api/csrf.ts';
 import { blockedHost as blockedHostOf, onHostNotAllowed } from '../api/host-guard.ts';
+import { leaveTo } from '../lib/leave.ts';
 import { setServerTitle } from '../lib/page-title.ts';
 import { applyTheme, cachedTheme } from '../lib/theme.ts';
 
@@ -28,6 +29,7 @@ export interface AuthValue {
   /** After a settings save: the new appearance, applied at once. */
   setAppearance(a: Appearance): void;
   refresh(): Promise<void>;
+  /** Signs out; a single sign-on session may then leave for the provider to sign out there too. */
   logout(): Promise<void>;
 }
 
@@ -64,7 +66,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [setAppearance]);
 
   const logout = useCallback(async () => {
-    await api.auth.logout();
+    const { redirectTo } = await api.auth.logout();
+    // A single sign-on session signing out at the provider too (TRANSCODA_OIDC_LOGOUT=idp): the
+    // session here has ended; the provider ends its own and sends the browser back to /login.
+    if (redirectTo) {
+      leaveTo(redirectTo);
+      return;
+    }
     await refresh();
   }, [refresh]);
 

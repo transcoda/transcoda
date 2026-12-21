@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { settingsFixture } from '../testing.ts';
+import { SSO_ON, settingsFixture } from '../testing.ts';
 import { issuedLink, managedUser, usersFixture } from './testing.ts';
 
 const mocks = vi.hoisted(() => ({
@@ -443,5 +443,17 @@ describe('UsersSection', () => {
         ),
       ).toBeTruthy();
     });
+  });
+
+  it('shows single sign-on read-only under "Set on the server", below the link days', async () => {
+    const settings = settingsFixture();
+    mocks.settings.get.mockResolvedValue({
+      ...settings,
+      users: { ...settings.users, sso: SSO_ON },
+    });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: /Set on the server/ }));
+    expect(screen.getByText('On: Sign in with Example SSO')).toBeTruthy();
+    expect(screen.getByText('https://sso.example.com/realms/home')).toBeTruthy();
   });
 });

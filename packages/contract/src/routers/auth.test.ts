@@ -4,6 +4,7 @@ import {
   ChangePasswordInputSchema,
   CredentialsSchema,
   contract,
+  LogoutOutputSchema,
   MeOutputSchema,
   UserLinkUseInputSchema,
 } from '../index.ts';
@@ -64,6 +65,21 @@ describe('auth router', () => {
       false,
     );
     expect(MeOutputSchema.safeParse({ ...me, permissions: ['everything'] }).success).toBe(false);
+  });
+
+  it('logout may answer where to sign out at the provider, over http(s) only', () => {
+    expect(LogoutOutputSchema.safeParse({ ok: true, redirectTo: null }).success).toBe(true);
+    expect(
+      LogoutOutputSchema.safeParse({
+        ok: true,
+        redirectTo: 'https://sso.example.com/logout?client_id=transcoda',
+      }).success,
+    ).toBe(true);
+    expect(LogoutOutputSchema.safeParse({ ok: true }).success).toBe(false);
+    for (const bad of ['javascript:alert(1)', '/login', 'data:text/html,x']) {
+      expect(LogoutOutputSchema.safeParse({ ok: true, redirectTo: bad }).success).toBe(false);
+    }
+    expect(contract.auth.logout['~orpc'].outputSchema).toBe(LogoutOutputSchema);
   });
 
   it('a new password follows the setup rule', () => {

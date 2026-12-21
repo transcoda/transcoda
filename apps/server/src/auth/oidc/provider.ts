@@ -39,6 +39,11 @@ export interface OidcProviderDeps {
   config: OidcConfig;
   /** `<TRANSCODA_PUBLIC_URL>/api/auth/oidc/callback`: from config only, never from a request's Host. */
   redirectUri: string;
+  /**
+   * `<TRANSCODA_PUBLIC_URL>/login`: where the provider sends the browser after signing out there
+   * (`TRANSCODA_OIDC_LOGOUT=idp`). From config only, like `redirectUri`.
+   */
+  postLogoutRedirectUri: string;
   log: Logger;
   /** The HTTP client for discovery, the token and the signing keys (tests: an in-process issuer). */
   fetch?: OidcFetch;
@@ -202,6 +207,33 @@ export class OidcProvider {
       }
     }
     return { issuer: claims.iss, subject: claims.sub, claims: read };
+  }
+
+  /**
+   * Where to send the browser to end the person's session at the provider too (OpenID Connect
+   * RP-Initiated Logout): its `end_session_endpoint` with `client_id` and the configured
+   * `post_logout_redirect_uri`. No `id_token_hint`: no ID token is kept, so a provider may ask the
+   * person to confirm. Null, logged, when the provider has no such endpoint or can't be reached:
+   * the Transcoda session has ended anyway.
+   */
+  async endSessionUrl(): Promise<URL | null> {
+    let configuration: client.Configuration;
+    try {
+      configuration = await this.discover();
+    } catch (err) {
+      this.failure('discovery failed while signing out', err);
+      return null;
+    }
+    if (configuration.serverMetadata().end_session_endpoint === undefined) {
+      this.deps.log.warn({
+        msg: 'single sign-on: the provider has no end_session_endpoint, so signing out ends the Transcoda session only',
+      });
+      return null;
+    }
+    return client.buildEndSessionUrl(configuration, {
+      client_id: this.deps.config.clientId,
+      post_logout_redirect_uri: this.deps.postLogoutRedirectUri,
+    });
   }
 
   /**

@@ -24,7 +24,9 @@ export function envSourceText(variable: string, set: boolean): string {
   return set ? `From ${variable}` : `Default · set ${variable} to change`;
 }
 
-/** The docs/env.md section that describes `variable` (plugin variables have their own table). */
+/** The docs/env.md section that describes `variable` (plugin and single sign-on variables have their own tables). */
 export function envDocsUrl(variable: string): string {
-  return `${ENV_DOCS}#${variable.startsWith('TRANSCODA_PLUGIN') ? 'plugins' : 'server'}`;
+  if (variable.startsWith('TRANSCODA_PLUGIN')) return `${ENV_DOCS}#plugins`;
+  if (variable.startsWith('TRANSCODA_OIDC_')) return `${ENV_DOCS}#single-sign-on`;
+  return `${ENV_DOCS}#server`;
 }

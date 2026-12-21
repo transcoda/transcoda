@@ -15,7 +15,7 @@ import {
 } from '../app/testing/http.ts';
 import { OIDC_COOKIE, SESSION_COOKIE } from '../auth/cookies.ts';
 import { CLIENT_SECRET, FakeIssuer, ISSUER, OIDC_CONFIG } from '../auth/oidc/testing.ts';
-import { hashSessionId, SSO_SESSION_TTL_MS } from '../auth/sessions.ts';
+import { hashSessionId } from '../auth/sessions.ts';
 import { findSession } from '../db/repos/sessions.ts';
 import { addIdentity, findOidcIdentity } from '../db/repos/users.ts';
 import { createLogger, type LogFields } from '../platform/logger.ts';
@@ -119,7 +119,7 @@ describe('single sign-on', () => {
     expect(findSession(t.db, hashSessionId(admin.cookie))).toBeNull();
     const row = findSession(t.db, hashSessionId(session));
     expect(row?.method).toBe('oidc');
-    expect(Date.parse(row?.expiresAt ?? '')).toBe(t.clock.now().getTime() + SSO_SESSION_TTL_MS);
+    expect(Date.parse(row?.expiresAt ?? '')).toBe(t.clock.now().getTime() + 7 * 24 * 3600 * 1000);
     const me = (await (
       await send(t, 'GET', '/auth/me', { headers: asSession({ cookie: session, csrf: '' }, false) })
     ).json()) as MeOutput;
