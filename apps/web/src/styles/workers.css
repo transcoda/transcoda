@@ -6,6 +6,43 @@
   gap: var(--sp-5);
 }
 
+.workers-head {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.worker-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.worker-compose {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.worker-compose-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+/* The compose file on the same near-black field as the token above it. */
+.worker-compose-file {
+  margin: 0;
+  padding: var(--sp-4);
+  overflow-x: auto;
+  border-radius: var(--r-md);
+  background: var(--on-accent);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  line-height: 1.5;
+}
+
 .workers-load-failed {
   display: flex;
   flex-direction: column;
@@ -73,12 +110,14 @@
 .workers-table th:last-child,
 .workers-table td:last-child {
   padding-right: var(--sp-5);
+  text-align: right;
 }
 
 .workers-table td.workers-name {
   color: var(--text);
   font-weight: 700;
-  overflow-wrap: anywhere;
+  /* Breaks inside a word only when the word alone is wider than the table can give it. */
+  overflow-wrap: break-word;
 }
 
 .workers-table td.workers-version {
@@ -91,7 +130,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Phone: each worker is a card of labelled lines, its state at the top right. */
+/* Phone: each worker is a card of labelled lines, its state under its name and its menu at the
+   top right. */
 @media (max-width: 639px) {
   .workers-table thead {
     position: absolute;
@@ -130,10 +170,14 @@
     padding-right: var(--sp-12);
   }
 
-  .workers-table td.workers-state {
+  .workers-table td.workers-actions {
     position: absolute;
     top: var(--sp-2);
     right: var(--sp-3);
+  }
+
+  .workers-head .btn {
+    width: 100%;
   }
 
   /* Without the header row, each line says what it is (in the UI face, beside a mono value). */

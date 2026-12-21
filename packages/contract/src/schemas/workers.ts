@@ -37,3 +37,24 @@ export const WorkersListOutputSchema = z.object({
   serverVersion: z.string(),
 });
 export type WorkersListOutput = z.infer<typeof WorkersListOutputSchema>;
+
+/** A worker's name: what the admin calls it, unique. Letters, digits, spaces, dots, dashes, underscores. */
+export const WorkerNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(
+    /^[A-Za-z0-9][A-Za-z0-9 ._-]*$/,
+    'Use letters, digits, spaces, dots, dashes or underscores',
+  );
+
+export const WorkerAddInputSchema = z.object({ name: WorkerNameSchema });
+
+/** A worker just added, with its token: shown this once, the server keeps only its hash. */
+export const WorkerAddedSchema = z.object({ worker: WorkerSchema, token: z.string() });
+export type WorkerAdded = z.infer<typeof WorkerAddedSchema>;
+
+export const WorkerIdInputSchema = z.object({ id: z.string() });
+
+export const WorkerSetEnabledInputSchema = z.object({ id: z.string(), enabled: z.boolean() });

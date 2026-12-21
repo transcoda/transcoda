@@ -15,6 +15,7 @@ describe('audit actions', () => {
       'workflow',
       'plugin',
       'settings',
+      'worker',
       'library',
       'job',
       'recycle',

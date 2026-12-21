@@ -11,7 +11,7 @@ import { QueueSection } from './QueueSection.tsx';
 import { RecycleSection } from './RecycleSection.tsx';
 import { TokensSection } from './TokensSection.tsx';
 import { UsersSection } from './UsersSection/UsersSection.tsx';
-import { WorkersSection } from './WorkersSection.tsx';
+import { WorkersSection } from './WorkersSection/WorkersSection.tsx';
 
 /** A page inside a section (`/settings/<section>/<id>`): the sub-nav keeps its section current. */
 export interface SettingsSubPage {

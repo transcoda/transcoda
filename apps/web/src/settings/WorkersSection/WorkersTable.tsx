@@ -1,11 +1,8 @@
 import type { Worker, WorkerState } from '@transcoda/contract';
-import { api } from '../api/client.ts';
-import { describeError } from '../api/errors.ts';
-import { StatusChip } from '../components/Chips.tsx';
-import { Icon, type IconName } from '../components/Icon.tsx';
-import { Loading } from '../components/Loading.tsx';
-import { useAsync } from '../hooks/use-async.ts';
-import { fmtAgo, fmtFull } from '../lib/time.ts';
+import { StatusChip } from '../../components/Chips.tsx';
+import type { IconName } from '../../components/Icon.tsx';
+import { RowMenu } from '../../components/RowMenu.tsx';
+import { fmtAgo, fmtFull } from '../../lib/time.ts';
 
 const STATE: Record<
   WorkerState,
@@ -34,7 +31,20 @@ export function slotsText(w: Pick<Worker, 'encodeSlots' | 'maxSlots' | 'cpuEncod
   return w.cpuEncodes ? count : `${count}, GPU only`;
 }
 
-function WorkersTable({ workers, now }: { workers: readonly Worker[]; now: Date }) {
+export interface WorkerActions {
+  setEnabled(w: Worker, enabled: boolean): void;
+  remove(w: Worker, button: HTMLButtonElement | null): void;
+}
+
+export function WorkersTable({
+  workers,
+  now,
+  actions,
+}: {
+  workers: readonly Worker[];
+  now: Date;
+  actions: WorkerActions;
+}) {
   return (
     <section className="panel workers-table" aria-label="Workers">
       <table>
@@ -47,11 +57,15 @@ function WorkersTable({ workers, now }: { workers: readonly Worker[]; now: Date 
             <th scope="col">Slots</th>
             <th scope="col">Jobs</th>
             <th scope="col">Last seen</th>
+            <th scope="col">
+              <span className="sr-only">Actions</span>
+            </th>
           </tr>
         </thead>
         <tbody>
           {workers.map((w) => {
             const state = STATE[w.state];
+            const enabled = w.state !== 'disabled';
             return (
               <tr key={w.id}>
                 <td className="workers-name">{w.name}</td>
@@ -79,57 +93,35 @@ function WorkersTable({ workers, now }: { workers: readonly Worker[]; now: Date 
                     </time>
                   )}
                 </td>
+                <td className="workers-actions">
+                  <RowMenu
+                    name={w.name}
+                    items={[
+                      enabled
+                        ? {
+                            label: 'Disable',
+                            icon: 'lock',
+                            onSelect: () => actions.setEnabled(w, false),
+                          }
+                        : {
+                            label: 'Enable',
+                            icon: 'check',
+                            onSelect: () => actions.setEnabled(w, true),
+                          },
+                      {
+                        label: 'Remove',
+                        icon: 'trash',
+                        danger: true,
+                        onSelect: (b) => actions.remove(w, b),
+                      },
+                    ]}
+                  />
+                </td>
               </tr>
             );
           })}
         </tbody>
       </table>
     </section>
-  );
-}
-
-/**
- * Settings → Workers (admins only), read-only for now: the machines that run encodes for this
- * server, with their state, version, GPUs, slots, current jobs and when they last called. Adding,
- * disabling and removing a worker come with the worker itself.
- */
-export function WorkersSection() {
-  const { data, error, loading, reload } = useAsync(() => api.workers.list(), []);
-  const now = new Date();
-  return (
-    <div className="workers">
-      <p className="section-intro">
-        A worker is another machine that runs encodes for this server. It gets the file from here,
-        encodes it and sends the result back; this server verifies the result and is the only one
-        that writes to your libraries.
-      </p>
-      {error ? (
-        <div className="workers-load-failed">
-          <div className="alert alert-danger" role="alert">
-            <Icon name="cross" round />
-            <span>{`Could not load the workers: ${describeError(error).message}`}</span>
-          </div>
-          <button type="button" className="btn btn-secondary" onClick={reload}>
-            Try again
-          </button>
-        </div>
-      ) : null}
-      {error && !data ? null : loading && !data ? (
-        <Loading />
-      ) : data && data.workers.length > 0 ? (
-        <WorkersTable workers={data.workers} now={now} />
-      ) : data ? (
-        <div className="panel workers-empty">
-          <Icon name="server" />
-          <div>
-            <p className="workers-empty-title">No workers yet</p>
-            <p>
-              Adding a worker comes in a later version. A worker will run the same image as this
-              server, version {data.serverVersion}, and needs no access to your libraries.
-            </p>
-          </div>
-        </div>
-      ) : null}
-    </div>
   );
 }

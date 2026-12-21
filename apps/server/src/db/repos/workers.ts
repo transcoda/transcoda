@@ -97,3 +97,36 @@ export function liveLeaseCounts(db: Database): Map<string, number> {
     .all() as { worker_id: string; n: number }[];
   return new Map(rows.map((r) => [r.worker_id, r.n]));
 }
+
+/** One worker by id; null when there is none. */
+export function findWorker(db: Database, id: string): WorkerRow | null {
+  const r = db.prepare('SELECT * FROM workers WHERE id = ?').get(id) as RawWorker | undefined;
+  return r ? fromRaw(r) : null;
+}
+
+/** Turns a worker's jobs on or off; false when there is no such worker or it already was so. */
+export function setWorkerEnabled(db: Database, id: string, enabled: boolean): boolean {
+  return (
+    db
+      .prepare('UPDATE workers SET enabled = ? WHERE id = ? AND enabled = ?')
+      .run(enabled ? 1 : 0, id, enabled ? 0 : 1).changes > 0
+  );
+}
+
+/**
+ * Removes a worker: its token is revoked and its row deleted, which deletes its leases (live ones
+ * too) and leaves the jobs it ran without a worker. Run it in a transaction. Returns the removed
+ * row; null when there was none.
+ */
+export function deleteWorker(db: Database, id: string, now: Date): WorkerRow | null {
+  const found = findWorker(db, id);
+  if (!found) return null;
+  if (found.tokenId !== null) {
+    db.prepare('UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(
+      now.toISOString(),
+      found.tokenId,
+    );
+  }
+  db.prepare('DELETE FROM workers WHERE id = ?').run(id);
+  return found;
+}
