@@ -24,4 +24,12 @@ describe('sessions', () => {
     expect(findSession(db, 'old')).toBeNull();
     expect(findSession(db, 'new')).not.toBeNull();
   });
+
+  it('keeps how a session started; password sessions by default', () => {
+    const u = createUser(db, { username: 'a', passwordHash: 'h', role: 'admin' }, now);
+    insertSession(db, { idHash: 'pw', userId: u.id, now, expiresAt: later(1000) });
+    insertSession(db, { idHash: 'sso', userId: u.id, now, expiresAt: later(1000), method: 'oidc' });
+    expect(findSession(db, 'pw')?.method).toBe('local');
+    expect(findSession(db, 'sso')?.method).toBe('oidc');
+  });
 });

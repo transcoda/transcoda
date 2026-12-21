@@ -140,7 +140,11 @@ describe('auth procedures', () => {
     t.db.prepare('DELETE FROM user_identities').run();
     const noPassword = await call(t, 'POST', '/auth/login', { body: CREDS });
     expect(noPassword.status).toBe(401);
-    t.db.prepare("INSERT INTO user_identities SELECT id, 'local', id, created_at FROM users").run();
+    t.db
+      .prepare(
+        "INSERT INTO user_identities (user_id, provider, subject, created_at) SELECT id, 'local', id, created_at FROM users",
+      )
+      .run();
     t.db.prepare("UPDATE users SET disabled_at = '2026-01-01T00:00:00.000Z'").run();
     expect((await call(t, 'POST', '/auth/login', { body: CREDS })).status).toBe(401);
   });

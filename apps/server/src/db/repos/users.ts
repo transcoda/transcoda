@@ -4,8 +4,11 @@ import type { Database } from '../open.ts';
 
 export type UserWithHash = User & { passwordHash: string };
 
-/** How an account signs in (`user_identities`): a password today, OIDC later (#238). */
-export type IdentityProvider = 'local';
+/** How an account signs in (`user_identities`): its password (`local`) or single sign-on (`oidc`). */
+export type IdentityProvider = 'local' | 'oidc';
+
+/** Where an account's role comes from: the Users page (`manual`) or the provider's groups (`idp`). */
+export type RoleSource = 'manual' | 'idp';
 
 interface UserRow {
   id: string;
@@ -15,6 +18,7 @@ interface UserRow {
   disabled_at: string | null;
   last_sign_in_at: string | null;
   created_at: string;
+  role_source: string;
 }
 
 /**
@@ -51,6 +55,7 @@ export function createUser(
     disabled_at: null,
     last_sign_in_at: null,
     created_at: now.toISOString(),
+    role_source: 'manual',
   };
   db.transaction(() => {
     db.prepare(
@@ -81,6 +86,7 @@ export function createInvitedUser(
     disabled_at: null,
     last_sign_in_at: null,
     created_at: now.toISOString(),
+    role_source: 'manual',
   };
   db.prepare(
     `INSERT INTO users (id, username, password_hash, role, created_at)
@@ -89,16 +95,81 @@ export function createInvitedUser(
   return toUser(row);
 }
 
+/**
+ * Links an account to a sign-in method. `issuer` is the provider's `iss` for `oidc` and null for
+ * `local`. Throws `SQLITE_CONSTRAINT_PRIMARYKEY` when the subject belongs to an account already,
+ * and `SQLITE_CONSTRAINT_UNIQUE` when this account has an identity of that provider.
+ */
 export function addIdentity(
   db: Database,
   userId: string,
   provider: IdentityProvider,
   subject: string,
   now: Date,
+  issuer: string | null = null,
 ): void {
   db.prepare(
-    'INSERT INTO user_identities (user_id, provider, subject, created_at) VALUES (?, ?, ?, ?)',
-  ).run(userId, provider, subject, now.toISOString());
+    'INSERT INTO user_identities (user_id, provider, subject, issuer, created_at) VALUES (?, ?, ?, ?, ?)',
+  ).run(userId, provider, subject, issuer, now.toISOString());
+}
+
+/** An account's SSO identity, or null when it has none. */
+export interface OidcIdentity {
+  issuer: string;
+  subject: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export function findOidcIdentity(db: Database, userId: string): OidcIdentity | null {
+  const row = db
+    .prepare(
+      `SELECT issuer, subject, created_at, last_used_at FROM user_identities
+       WHERE user_id = ? AND provider = 'oidc'`,
+    )
+    .get(userId) as
+    | { issuer: string | null; subject: string; created_at: string; last_used_at: string | null }
+    | undefined;
+  if (!row || row.issuer === null) return null;
+  return {
+    issuer: row.issuer,
+    subject: row.subject,
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at,
+  };
+}
+
+/**
+ * The account an SSO identity belongs to, disabled or not, matched on the exact pair
+ * `(issuer, subject)`: never on email or user name, and a subject from another issuer matches
+ * nothing. Null when no account has it.
+ */
+export function findUserIdByOidcIdentity(
+  db: Database,
+  issuer: string,
+  subject: string,
+): string | null {
+  const row = db
+    .prepare(
+      `SELECT user_id FROM user_identities WHERE provider = 'oidc' AND subject = ? AND issuer = ?`,
+    )
+    .get(subject, issuer) as { user_id: string } | undefined;
+  return row?.user_id ?? null;
+}
+
+/** Removes the account's SSO identity; false when it had none. */
+export function removeOidcIdentity(db: Database, userId: string): boolean {
+  return (
+    db.prepare(`DELETE FROM user_identities WHERE user_id = ? AND provider = 'oidc'`).run(userId)
+      .changes > 0
+  );
+}
+
+/** Records a sign-in through the account's SSO identity. */
+export function touchOidcIdentity(db: Database, userId: string, at: Date): void {
+  db.prepare(
+    `UPDATE user_identities SET last_used_at = ? WHERE user_id = ? AND provider = 'oidc'`,
+  ).run(at.toISOString(), userId);
 }
 
 /** Whether the account signs in through `provider` (a password: `local`). */
@@ -185,6 +256,7 @@ export interface AccountRow {
   lastSignInAt: string | null;
   /** Its sign-in methods (`user_identities.provider`), sorted; empty for an invited account. */
   providers: string[];
+  roleSource: RoleSource;
 }
 
 const toAccount = (row: UserRow & { providers: string | null }): AccountRow => ({
@@ -192,6 +264,7 @@ const toAccount = (row: UserRow & { providers: string | null }): AccountRow => (
   disabledAt: row.disabled_at,
   lastSignInAt: row.last_sign_in_at,
   providers: row.providers === null ? [] : row.providers.split(',').sort(),
+  roleSource: row.role_source === 'idp' ? 'idp' : 'manual',
 });
 
 const ACCOUNT_SELECT = `SELECT users.*,

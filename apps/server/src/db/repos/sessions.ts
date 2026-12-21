@@ -1,11 +1,15 @@
 import type { Database } from '../open.ts';
 
+/** How a session started: a password, invite or reset link (`local`), or single sign-on (`oidc`). */
+export type SessionMethod = 'local' | 'oidc';
+
 export interface SessionRow {
   idHash: string;
   userId: string;
   createdAt: string;
   lastSeenAt: string;
   expiresAt: string;
+  method: SessionMethod;
 }
 
 interface RawSession {
@@ -14,16 +18,17 @@ interface RawSession {
   created_at: string;
   last_seen_at: string;
   expires_at: string;
+  method: string;
 }
 
 export function insertSession(
   db: Database,
-  s: { idHash: string; userId: string; now: Date; expiresAt: string },
+  s: { idHash: string; userId: string; now: Date; expiresAt: string; method?: SessionMethod },
 ): void {
   const ts = s.now.toISOString();
   db.prepare(
-    'INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?)',
-  ).run(s.idHash, s.userId, ts, ts, s.expiresAt);
+    'INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at, expires_at, method) VALUES (?, ?, ?, ?, ?, ?)',
+  ).run(s.idHash, s.userId, ts, ts, s.expiresAt, s.method ?? 'local');
 }
 
 export function findSession(db: Database, idHash: string): SessionRow | null {
@@ -37,6 +42,7 @@ export function findSession(db: Database, idHash: string): SessionRow | null {
         createdAt: r.created_at,
         lastSeenAt: r.last_seen_at,
         expiresAt: r.expires_at,
+        method: r.method === 'oidc' ? 'oidc' : 'local',
       }
     : null;
 }
