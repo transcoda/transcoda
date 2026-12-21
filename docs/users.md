@@ -30,6 +30,8 @@ A role is a set of permissions. The first ones are also the scopes an API token 
 | `libraries:write` | Adding, changing and removing libraries, and browsing server folders for them | Admin |
 | `audit:read` | Reading the [audit log](audit-log.md) | Admin |
 
+A [remote worker](workers.md)'s token has a scope of its own, `worker`, that no role grants and the API tokens page never offers: it is made when an admin adds the worker, opens nothing but the worker's own calls, and is listed under Settings → Workers, not under API tokens.
+
 These are for a signed-in person only, never for an API token: `workflows:activate` (activate and deactivate; accepting an imported workflow's script code also needs `workflows:scripts`), `settings:write`, `plugins:manage`, `backups:manage` (back up now, download a backup), `recycle:manage` (restore, delete for good, empty) and `users:manage` (the Users page). All are Admin only.
 
 ## Adding people
@@ -148,6 +150,7 @@ With `TRANSCODA_OIDC_ROLE_MAP`, an account's role can come from its groups at th
 - At each single sign-on, such an account gets the most powerful role its groups give. A lower role narrows its API tokens at once, as a change on the Users page does.
 - When none of its groups gives a role, the sign-in is refused ("None of your groups gives a role on this server") and nothing changes. To let everyone in as a viewer, map a group everyone is in to `viewer`.
 - The groups never demote the last enabled admin: the account stays admin, the server logs a warning, and the audit log records it.
+- The group names show where your directory's groups are and which one makes someone an admin, so only people who manage users see them: Settings → Users lists them under "Set on the server", while anyone else reading the settings (another role, or any API token, an admin's included) sees which roles are mapped but not their groups.
 - The Users page shows "From Home SSO" under such an account's role, and its **Change role** dialog says "Set by your identity provider" in place of the role picker.
 
 ### How it behaves

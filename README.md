@@ -170,6 +170,7 @@ The most common ones are `PUID`, `PGID` and `UMASK` (container user; the server 
 - [MCP server for AI assistants](docs/mcp.md)
 - [Users, roles and API tokens](docs/users.md)
 - [Audit log: who changed what](docs/audit-log.md)
+- [Remote workers](docs/workers.md)
 - [Metrics for Prometheus, Grafana and Home Assistant](docs/metrics.md)
 - [Releases and versioning](docs/releasing.md) · [Changelog](CHANGELOG.md)
 - [How Transcoda compares with Tdarr, Unmanic and FileFlows](docs/comparison.md)

@@ -36,6 +36,12 @@ export {
   measurementUsable,
 } from './loudness.ts';
 export {
+  type EncodeFiles,
+  isPlaceholder,
+  type RenderedArgs,
+  resolveArgs,
+} from './placeholders.ts';
+export {
   awaitsQualitySearch,
   nextQuality,
   pickQuality,
@@ -53,6 +59,7 @@ export {
   type RenderInput,
   renderArgs,
   renderCommandLine,
+  renderEncodeArgs,
   renderEncoders,
   streamCodecArgs,
 } from './render.ts';

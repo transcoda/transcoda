@@ -24,6 +24,14 @@ import {
   loudnessFilter,
   loudnessKey,
 } from './loudness.ts';
+import {
+  type EncodeFiles,
+  inputPlaceholder,
+  isPlaceholder,
+  OUTPUT_PLACEHOLDER,
+  type RenderedArgs,
+  resolveArgs,
+} from './placeholders.ts';
 import { containerCanHold, coverFile, isExtraStream, isMkvCover, kept } from './streams.ts';
 
 export { RenderError };
@@ -255,6 +263,7 @@ function coverArgs(
   covers: StreamPlan[],
   first: number,
   files: RenderInput['coverFiles'],
+  ref: (path: string) => string,
 ): string[] {
   return covers.flatMap((s, n) => {
     const path = files?.get(s.sourceIndex);
@@ -267,7 +276,7 @@ function coverArgs(
     const name = n === 0 ? `cover.${ext}` : `cover-${s.sourceIndex}.${ext}`;
     return [
       '-attach',
-      path,
+      ref(path),
       `-metadata:s:${i}`,
       `mimetype=${mimetype}`,
       `-metadata:s:${i}`,
@@ -569,6 +578,16 @@ function checkOptionArgs(field: string, args: string[]): void {
  * that does not fit the encoder or pixel format.
  */
 export function renderArgs(r: RenderInput): string[] {
+  const { args, files } = renderEncodeArgs(r);
+  return resolveArgs(args, files);
+}
+
+/**
+ * `renderArgs` with each file as a placeholder (`{input:N}`, `{output}`; see placeholders.ts) and
+ * the files they stand for. Throws a RenderError where `renderArgs` does, and for a model
+ * argument that is itself a placeholder (it would be resolved to a file).
+ */
+export function renderEncodeArgs(r: RenderInput): RenderedArgs {
   const { model } = r;
   if (!isAbsolute(r.input)) throw new RenderError(`input path is not absolute: ${r.input}`);
   if (!isAbsolute(r.output)) throw new RenderError(`output path is not absolute: ${r.output}`);
@@ -618,6 +637,12 @@ export function renderArgs(r: RenderInput): string[] {
   // A converted Dolby Vision stream is read from the file the pass before the encode leaves next
   // to the output, as stream 0 of an input after the extra inputs.
   const converted = dolbyVisionStreams(model);
+  // Every file ffmpeg reads, in argv order: `{input:N}` stands for inputs[N].
+  const inputs: string[] = [];
+  const ref = (path: string): string => {
+    inputs.push(path);
+    return inputPlaceholder(inputs.length - 1);
+  };
   const inputOf = (s: StreamPlan): string => {
     if (s.dolbyVision !== undefined) return `${extras.length + 1 + converted.indexOf(s)}:0`;
     return isExtraStream(s) ? `${s.input}:0` : `0:${s.sourceIndex}`;
@@ -636,16 +661,16 @@ export function renderArgs(r: RenderInput): string[] {
       ? []
       : ['-ss', r.seek.start.toFixed(3), '-t', r.seek.duration.toFixed(3)]),
     '-i',
-    r.input,
+    ref(r.input),
     // Every extra input is listed, used or not, so input numbers match `StreamPlan.input`.
     // Each is read from its private copy, with the demuxer named so the extension cannot decide.
     ...extras.flatMap((e, n) => [
       '-f',
       SIDECAR_DEMUXERS[e.codec] as string,
       '-i',
-      r.extraInputFiles?.get(n + 1) as string,
+      ref(r.extraInputFiles?.get(n + 1) as string),
     ]),
-    ...converted.flatMap((s) => ['-i', dolbyVisionFile(r.output, s.sourceIndex)]),
+    ...converted.flatMap((s) => ['-i', ref(dolbyVisionFile(r.output, s.sourceIndex))]),
     '-map_metadata',
     '0',
     '-map_chapters',
@@ -656,19 +681,30 @@ export function renderArgs(r: RenderInput): string[] {
       ...codecArgs(s, i, r.device, frames?.get(s), r.loudness),
       ...metadataArgs(s, i),
     ]),
-    ...coverArgs(covers, streams.length, r.coverFiles),
+    ...coverArgs(covers, streams.length, r.coverFiles, ref),
     // ffmpeg's mp4 muxer writes the Dolby Vision configuration box (dvcC) only when asked to: the
     // box is not in the ISO standard. Without it a player sees plain HDR10.
     ...(converted.length > 0 && model.container === 'mp4' ? ['-strict', 'unofficial'] : []),
     '-f',
     model.container === 'mp4' ? 'mp4' : 'matroska',
-    r.output,
+    OUTPUT_PLACEHOLDER,
   ];
+  const files: EncodeFiles = { inputs, output: r.output };
   // An argv string cannot carry NUL; spawn would fail late with an unclear error.
-  const bad = args.find((a) => a.includes('\0'));
+  const bad = [...args, ...inputs, r.output].find((a) => a.includes('\0'));
   if (bad !== undefined)
     throw new RenderError(`argument contains a NUL byte: ${JSON.stringify(bad)}`);
-  return args;
+  // Each file has exactly one placeholder; any other one came from the model's own arguments.
+  const placed = new Set([...inputs.map((_, n) => inputPlaceholder(n)), OUTPUT_PLACEHOLDER]);
+  const seen = new Set<string>();
+  for (const a of args) {
+    if (!isPlaceholder(a)) continue;
+    if (!placed.has(a) || seen.has(a)) {
+      throw new RenderError(`an argument is a file placeholder: ${JSON.stringify(a)}`);
+    }
+    seen.add(a);
+  }
+  return { args, files };
 }
 
 const SAFE_ARG = /^[A-Za-z0-9_\-+=:,./@%]+$/;

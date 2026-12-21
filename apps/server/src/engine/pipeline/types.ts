@@ -25,7 +25,15 @@ import type { ReplaceDeps } from '../files/replace.ts';
 import type { SpaceWaits } from '../files/space-waits.ts';
 import type { TestOutputStore } from '../files/test-outputs.ts';
 import { jobProbeOf } from '../media/probe.ts';
-import type { LoudnessMeasurements, RenderInput } from '../model/model.ts';
+import {
+  type EncodeFiles,
+  type LoudnessMeasurements,
+  type RenderedArgs,
+  type RenderInput,
+  renderCommandLine,
+  renderEncodeArgs,
+  resolveArgs,
+} from '../model/model.ts';
 import type { ApprovalRoom } from '../queue/approval-room.ts';
 import type { JobControl, SlotFit } from '../queue/scheduler.ts';
 import type { ActionNode, DamagedBranch, GateBranch, PathStep } from '../walk/walk.ts';
@@ -143,7 +151,11 @@ export interface Prepared {
    * then each finish step in turn; null between them. A failure or cancel is told on it.
    */
   runningNode: ActionNode | null;
+  /** The encode's argv, its files as placeholders (see model/placeholders.ts); set with setArgs. */
   args: string[];
+  /** The files `args` names, resolved just before the spawn. */
+  files: EncodeFiles;
+  /** The command line the job shows: `args` with its files resolved. */
   command: string;
   /** The encode slot execute got (null: the quick lane, or before execute). */
   slot: EncodeSlot | null;
@@ -334,6 +346,19 @@ export function renderInputOf(p: Prepared): RenderInput {
     ...(p.cpuDecode ? { gpuDecode: false } : {}),
     ...(p.loudness ? { loudness: p.loudness } : {}),
   };
+}
+
+/** The encode's argv for a render input: the job's log flags, then the render's argv. */
+export function encodeArgsOf(r: RenderInput): RenderedArgs {
+  const { args, files } = renderEncodeArgs(r);
+  return { args: [...PASS_LOG_ARGS, ...args], files };
+}
+
+/** Sets the job's encode argv, its files and the command line it shows. */
+export function setArgs(p: Prepared, rendered: RenderedArgs, ffmpegPath: string): void {
+  p.args = rendered.args;
+  p.files = rendered.files;
+  p.command = renderCommandLine(ffmpegPath, resolveArgs(rendered.args, rendered.files));
 }
 
 /** The result fields every outcome of a prepared job carries. */

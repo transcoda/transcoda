@@ -63,7 +63,17 @@ export const SsoSettingsSchema = z.object({
   /** TRANSCODA_OIDC_GROUPS_CLAIM */
   groupsClaim: fromEnv(z.string()),
   /** TRANSCODA_OIDC_ROLE_MAP, most powerful role first; null: roles are set by hand only. */
-  roleMap: fromEnv(z.array(z.object({ role: RoleSchema, groups: z.array(z.string()) })).nullable()),
+  roleMap: fromEnv(
+    z
+      .array(
+        z.object({
+          role: RoleSchema,
+          /** The provider's group names; null: withheld, needs users:manage. */
+          groups: z.array(z.string()).nullable(),
+        }),
+      )
+      .nullable(),
+  ),
   /** TRANSCODA_OIDC_AUTO_CREATE */
   autoCreate: fromEnv(z.boolean()),
   /** TRANSCODA_OIDC_LOGOUT */
