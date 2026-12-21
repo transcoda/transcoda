@@ -81,19 +81,28 @@ export function findTokenById(db: Database, id: string): TokenRow | null {
   return r ? fromRaw(r) : null;
 }
 
+/** Not a worker's token: those belong to Settings → Workers, not to the API tokens page. */
+const NOT_WORKER = `NOT EXISTS (SELECT 1 FROM json_each(api_tokens.scopes) WHERE value = 'worker')`;
+
+/** The user's API tokens, newest first; a worker's token is not one of them. */
 export function listTokens(db: Database, userId: string): TokenRow[] {
   const rows = db
-    .prepare('SELECT * FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC, id')
+    .prepare(
+      `SELECT * FROM api_tokens WHERE user_id = ? AND ${NOT_WORKER} ORDER BY created_at DESC, id`,
+    )
     .all(userId) as RawToken[];
   return rows.map(fromRaw);
 }
 
-/** Revokes a token owned by `userId`; false if it does not exist, is not theirs, or is already revoked. */
+/**
+ * Revokes an API token owned by `userId`; false if it does not exist, is not theirs, is a worker's
+ * token, or is already revoked.
+ */
 export function revokeToken(db: Database, id: string, userId: string, now: Date): boolean {
   return (
     db
       .prepare(
-        'UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL',
+        `UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND ${NOT_WORKER}`,
       )
       .run(now.toISOString(), id, userId).changes > 0
   );

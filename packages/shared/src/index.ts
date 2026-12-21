@@ -19,7 +19,7 @@ export * from './plugins/host-flags.ts';
 export * from './plugins/protocol.ts';
 export * from './plugins/tested-with.ts';
 export * from './plugins/types.ts';
-export { isTokenScope, TOKEN_SCOPES, type TokenScope } from './scopes.ts';
+export { isTokenScope, TOKEN_SCOPES, type TokenScope, WORKER_SCOPE } from './scopes.ts';
 export * from './users.ts';
 export {
   ALWAYS,
