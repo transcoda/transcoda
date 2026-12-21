@@ -8,12 +8,7 @@ import { fmtDate } from '../lib/time.ts';
 export type { Job };
 /** `RUNNING_JOB_STATES` is typed `readonly JobState[]` by the engine, so the union is spelled out. */
 export type RunningState =
-  | 'probing'
-  | 'deciding'
-  | 'building'
-  | 'encoding'
-  | 'verifying'
-  | 'replacing';
+  'probing' | 'deciding' | 'building' | 'encoding' | 'verifying' | 'replacing';
 
 export type Verdict =
   | 'running'

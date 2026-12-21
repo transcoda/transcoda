@@ -15,9 +15,7 @@ export interface Crop {
  * no sample with a picture to measure. `error`: ffmpeg could not read a sample.
  */
 export type CropDetectResult =
-  | { kind: 'found'; crop: Crop }
-  | { kind: 'none' }
-  | { kind: 'error'; message: string };
+  { kind: 'found'; crop: Crop } | { kind: 'none' } | { kind: 'error'; message: string };
 
 export interface CropDetectInput {
   path: string;

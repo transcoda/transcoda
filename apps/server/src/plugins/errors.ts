@@ -1,9 +1,5 @@
 export type PluginServiceErrorCode =
-  | 'not-found'
-  | 'no-integration'
-  | 'not-running'
-  | 'settings-invalid'
-  | 'invalid';
+  'not-found' | 'no-integration' | 'not-running' | 'settings-invalid' | 'invalid';
 
 /** What the API layer maps to its error codes (PLUGIN_NOT_RUNNING, PLUGIN_SETTINGS_INVALID, ...). */
 export class PluginServiceError extends Error {

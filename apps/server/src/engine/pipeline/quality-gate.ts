@@ -136,9 +136,7 @@ export async function measureQuality(
 
 /** What a Quality gate decided: go on, take No (the original is kept), or fail the job. */
 export type QualityDecision =
-  | { kind: 'pass' }
-  | { kind: 'else'; why: string }
-  | { kind: 'fail'; why: string; retry: boolean };
+  { kind: 'pass' } | { kind: 'else'; why: string } | { kind: 'fail'; why: string; retry: boolean };
 
 /**
  * Runs a Quality gate on the verified result: measures, traces its decision (on No the job's walk
