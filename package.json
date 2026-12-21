@@ -33,14 +33,14 @@
     "check": "pnpm typecheck && pnpm lint && pnpm knip && pnpm check-deps && pnpm check-structure && pnpm check-lockfile && pnpm check-licences && pnpm check-file-size && pnpm test"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
+    "@biomejs/biome": "2.6.11",
     "@playwright/test": "1.66.1",
     "@transcoda/dev-config": "github:transcoda/.github#v1.3.1",
     "@types/node": "26.6.12",
-    "knip": "6.48.0",
-    "tsdown": "0.23.7",
-    "tsx": "4.23.15",
-    "typescript": "7.0.2",
+    "knip": "6.56.2",
+    "tsdown": "0.23.10",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }
