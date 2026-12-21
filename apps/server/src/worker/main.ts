@@ -1,7 +1,8 @@
 // The worker's start and its health check, as main.ts calls them (docs/workers.md).
 import { probeGpus, usableHardware } from '../capabilities/devices.ts';
 import { probeFfmpeg } from '../capabilities/ffmpeg.ts';
-import { ConfigError, loadConfig } from '../platform/config.ts';
+import { probeVulkan } from '../capabilities/vulkan.ts';
+import { ConfigError, DEFAULT_SHADERS_DIR, loadConfig } from '../platform/config.ts';
 import { createLogger } from '../platform/logger.ts';
 import { VERSION } from '../platform/version.ts';
 import { checkWorkerHealth } from './health.ts';
@@ -31,9 +32,21 @@ export function runWorkerMain(env: NodeJS.ProcessEnv): void {
       log,
       version: VERSION,
       probe: async () => {
+        // CUDA must count GPUs as nvidia-smi does, as on the server (app/bootstrap.ts).
+        process.env.CUDA_DEVICE_ORDER ??= 'PCI_BUS_ID';
         const probed = await probeFfmpeg(config.ffmpegPath);
         const listed = probed.available ? { ...probed, gpus: await probeGpus() } : probed;
-        return (await usableHardware(listed)).capabilities;
+        const caps = (await usableHardware(listed)).capabilities;
+        if (!caps.available) return caps;
+        // Shader upscaling on each GPU, with the image's own shaders: the server renders a
+        // worker's argv with that folder (engine/pipeline/remote.ts).
+        const vulkan = await probeVulkan({
+          ffmpeg: caps.path,
+          filters: caps.filters,
+          gpus: caps.gpus ?? [],
+          shadersDir: DEFAULT_SHADERS_DIR,
+        });
+        return { ...caps, vulkan };
       },
       signal: stop.signal,
     });

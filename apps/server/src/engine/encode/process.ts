@@ -31,6 +31,8 @@ export interface EncodeSpawn {
   slot: string;
   args: readonly string[];
   files: EncodeFiles;
+  /** The remote worker whose slot the scheduler granted: the encode runs there; absent: here. */
+  workerId?: string;
 }
 
 export interface RunnerProcess {

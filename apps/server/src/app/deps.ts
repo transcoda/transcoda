@@ -164,8 +164,8 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
         ...(input.identityOf ? { identityOf: input.identityOf } : {}),
       })
     : null;
-  // Remote workers (docs/workers.md): an encode assigned to a worker runs there through the hub's
-  // spawner; every other one runs here.
+  // Remote workers (docs/workers.md): their slots join the encode lane after this server's; an
+  // encode granted a worker's slot runs there through the hub's spawner, every other one here.
   const workers = new WorkerHub({
     db,
     now,
@@ -181,6 +181,7 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
     registry,
     capabilities: encodingCaps,
     spawner: workers.spawner(input.spawner ?? nodeSpawner),
+    remoteSlots: () => workers.slots(),
     fs: input.fsOps ?? nodeFsOps,
     now,
     log: input.log,
@@ -192,6 +193,8 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
     restartGate,
     ...(scripts ? { scripts } : {}),
   });
+  // A worker that says hello or asks for work may take a job waiting for a slot.
+  workers.onSlots(() => engine.scheduler.tick());
   const plugins = new PluginService({
     db,
     config,

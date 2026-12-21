@@ -60,7 +60,6 @@ const leaseDirs = async () => (await readdir(s.scratch)).filter((n) => n.startsW
 /** A job for the worker, the engine started, and the worker's ffmpeg running. */
 async function encoding(): Promise<string> {
   const id = await s.queued();
-  await s.t.deps.engine.start();
   start();
   await until('ffmpeg on the worker', () => spawner.calls.length === 1);
   return id;
@@ -80,7 +79,7 @@ describe('a remote worker', () => {
     expect(call.args[call.args.indexOf('-i') - 2]).toBe('-protocol_whitelist');
     expect(call.args.at(-1)).toBe(join(s.scratch, dir, 'out.mkv'));
     expect(call.args.join(' ')).not.toContain(s.root);
-    expect(s.local.calls).toEqual([]);
+    expect(s.local.calls).toHaveLength(1); // only the job keeping the local slot busy
 
     spawner.emitStderr('Stream mapping: worker');
     spawner.emitProgress({ outTimeSeconds: 30, speed: 1, fps: 25, sizeBytes: 300 });

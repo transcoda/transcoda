@@ -16,6 +16,8 @@ import {
   newScheduler,
   now,
   qsv,
+  REMOTE_CPU_SLOT,
+  REMOTE_SLOT,
   row,
   scheduler,
   setScheduler,
@@ -334,6 +336,124 @@ describe('Scheduler with two slots on one Intel GPU', () => {
   });
 });
 
+describe('Scheduler with a remote worker', () => {
+  const holders = () => scheduler.status().encodeSlots.map((s) => [s.id, s.jobId]);
+  let slots: EncodeSlot[];
+
+  beforeEach(async () => {
+    await scheduler.stop();
+    slots = [NVIDIA_SLOT, REMOTE_SLOT, REMOTE_CPU_SLOT];
+    setScheduler(newScheduler(executor, () => slots));
+  });
+
+  it("local slots first: a gpu job takes gpu:0, the next one the worker's GPU", async () => {
+    for (const [i, id] of ['a', 'b'].entries()) job(id, { queuedAt: i });
+    scheduler.start();
+    await flush();
+    executor.ready('a', 'encode', 'gpu');
+    executor.ready('b', 'encode', 'gpu');
+    await flush();
+    expect(executor.exec('a').slot).toBe(NVIDIA_SLOT);
+    expect(executor.exec('b').slot).toBe(REMOTE_SLOT);
+    expect(holders()).toEqual([
+      ['gpu:0', 'a'],
+      ['worker:k1/encode', 'b'],
+      ['worker:k2/encode', null],
+    ]);
+  });
+
+  it("a software job takes the local slot while it is free, and a worker's only when it is busy", async () => {
+    for (const [i, id] of ['a', 'b'].entries()) job(id, { queuedAt: i });
+    scheduler.start();
+    await flush();
+    executor.ready('a', 'encode', 'software');
+    executor.ready('b', 'encode', 'software');
+    await flush();
+    expect(executor.exec('a').slot).toBe(NVIDIA_SLOT);
+    expect(executor.exec('b').slot).toBe(REMOTE_CPU_SLOT);
+  });
+
+  it('a job no worker can run waits for this server; the job behind it takes the worker', async () => {
+    for (const [i, id] of ['x', 'a', 'b'].entries()) job(id, { queuedAt: i });
+    executor.refuses.add('a@worker:k1/encode');
+    executor.refuses.add('a@worker:k2/encode');
+    scheduler.start();
+    await flush();
+    executor.ready('x', 'encode', 'gpu');
+    await flush();
+    executor.ready('a', 'encode', 'gpu');
+    await flush(); // a fits no free slot it can run on: b is prepared
+    executor.ready('b', 'encode', 'gpu');
+    await flush();
+    expect(executor.executeOrder).toEqual(['x', 'b']);
+    expect(executor.exec('b').slot).toBe(REMOTE_SLOT);
+    executor.finish('x');
+    await flush();
+    expect(executor.exec('a').slot).toBe(NVIDIA_SLOT);
+  });
+
+  it("a job that failed on the worker's GPU skips it; one that failed here goes to the worker", async () => {
+    for (const [i, id] of ['x', 'a', 'b'].entries()) job(id, { queuedAt: i });
+    updateJob(db, 'a', { failedGpus: ['k1/nvidia:0'] }, now());
+    updateJob(db, 'b', { failedGpus: ['nvidia:0'] }, now());
+    executor.refuses.add('a@worker:k2/encode');
+    executor.refuses.add('b@worker:k2/encode');
+    scheduler.start();
+    await flush();
+    executor.ready('x', 'encode', 'gpu');
+    await flush();
+    executor.ready('a', 'encode', 'gpu');
+    executor.ready('b', 'encode', 'gpu');
+    await flush();
+    expect(executor.executeOrder).toEqual(['x', 'b']);
+    expect(executor.exec('b').slot).toBe(REMOTE_SLOT);
+    executor.finish('x');
+    await flush();
+    expect(executor.exec('a').slot).toBe(NVIDIA_SLOT);
+  });
+
+  it('a job that failed here, with only a worker it cannot run on left, still runs here', async () => {
+    job('a', { queuedAt: 1 });
+    updateJob(db, 'a', { failedGpus: ['nvidia:0'] }, now());
+    executor.refuses.add('a@worker:k1/encode');
+    executor.refuses.add('a@worker:k2/encode');
+    scheduler.start();
+    await flush();
+    executor.ready('a', 'encode', 'gpu');
+    await flush();
+    expect(executor.exec('a').slot).toBe(NVIDIA_SLOT);
+  });
+
+  it('a worker going offline keeps its running job in the status, and its paused job waits for it', async () => {
+    for (const [i, id] of ['x', 'a', 'c'].entries()) job(id, { queuedAt: i });
+    scheduler.start();
+    await flush();
+    executor.ready('x', 'encode', 'gpu');
+    executor.ready('a', 'encode', 'gpu');
+    await flush();
+    expect(executor.exec('a').slot).toBe(REMOTE_SLOT);
+    scheduler.pauseJob('a');
+    await flush();
+    slots = [NVIDIA_SLOT]; // the worker went offline
+    executor.finish('x');
+    scheduler.resumeJob('a');
+    await flush();
+    // Its ffmpeg runs on the worker: it never takes this server's free slot.
+    expect(executor.exec('a').proc.signals).toEqual(['SIGSTOP']);
+    executor.ready('c', 'encode', 'gpu');
+    await flush();
+    expect(executor.exec('c').slot).toBe(NVIDIA_SLOT);
+    slots = [NVIDIA_SLOT, REMOTE_SLOT]; // back online
+    scheduler.tick();
+    await flush();
+    expect(executor.exec('a').proc.signals).toEqual(['SIGSTOP', 'SIGCONT']);
+    expect(holders()).toEqual([
+      ['gpu:0', 'c'],
+      ['worker:k1/encode', 'a'],
+    ]);
+  });
+});
+
 describe('pickSlot', () => {
   const NULL_SLOT: EncodeSlot = { id: 'encode', label: 'Encode', device: null, gpuId: null };
   const both = [NVIDIA_SLOT, INTEL_SLOT];
@@ -358,6 +478,20 @@ describe('pickSlot', () => {
       NULL_SLOT,
     ],
     ['nothing free: none', 'gpu', [], both, undefined],
+    [
+      'software: the last free local slot before any remote one',
+      'software',
+      [NVIDIA_SLOT, INTEL_SLOT, REMOTE_SLOT],
+      [NVIDIA_SLOT, INTEL_SLOT, REMOTE_SLOT],
+      INTEL_SLOT,
+    ],
+    [
+      'software with no local slot free: the last remote one',
+      'software',
+      [REMOTE_SLOT, REMOTE_CPU_SLOT],
+      [NVIDIA_SLOT, REMOTE_SLOT, REMOTE_CPU_SLOT],
+      REMOTE_CPU_SLOT,
+    ],
   ];
   it.each(cases)('%s', (_name, fit, free, all, want) => {
     expect(pickSlot(free, all, fit)).toBe(want);

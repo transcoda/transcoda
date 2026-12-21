@@ -1,15 +1,15 @@
 // The server's side of remote workers (docs/workers.md): hands a job's encode to a worker as a
 // lease, serves the lease's inputs, takes its heartbeats and its output, and loses a lease whose
 // worker stopped answering. The pipeline sees a `RemoteProcess` behind the spawner seam, so its
-// in-pass checks, attempt log and stall guard work as for a local ffmpeg.
-//
-// Phase 3 of #239: nothing schedules onto a worker yet. `assign(jobId, workerId)` (tests, and the
-// scheduler once phase 4 adds remote slots) sends that job's next encode to the worker.
+// in-pass checks, attempt log and stall guard work as for a local ffmpeg. The scheduler decides
+// which encodes go to a worker: it grants a worker's slot (`slots()`, engine/remote/slots.ts), and
+// the encode spawned for that slot comes here as a lease.
 import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, constants, statSync } from 'node:fs';
-import { open, realpath, rm, statfs } from 'node:fs/promises';
+import { open, realpath, statfs } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { FfmpegCapabilitiesSchema } from '@transcoda/contract';
+import type { EncodeSlot } from '../../capabilities/devices.ts';
 import type { Database } from '../../db/open.ts';
 import { listLibraries } from '../../db/repos/libraries.ts';
 import {
@@ -19,7 +19,13 @@ import {
   insertLease,
   loseLiveLeases,
 } from '../../db/repos/worker-leases.ts';
-import { recordWorkerHello, touchWorker, type WorkerRow } from '../../db/repos/workers.ts';
+import {
+  findWorker,
+  listWorkers,
+  recordWorkerHello,
+  touchWorker,
+  type WorkerRow,
+} from '../../db/repos/workers.ts';
 import type { Logger } from '../../platform/logger.ts';
 import type {
   EncodeSpawn,
@@ -40,6 +46,7 @@ import {
   MAX_LINE,
 } from './protocol.ts';
 import { RemoteProcess } from './remote-process.ts';
+import { remoteSlots } from './slots.ts';
 import { receiveFile } from './upload.ts';
 
 export interface WorkerHubDeps {
@@ -103,10 +110,10 @@ export function cleanLine(line: string): string {
 }
 
 export class WorkerHub {
-  private readonly assigned = new Map<string, string>();
   private readonly remotes = new Map<string, Remote>();
   private readonly waiters = new Map<string, Set<() => void>>();
   private timer: NodeJS.Timeout | null = null;
+  private readonly slotListeners: (() => void)[] = [];
 
   constructor(private readonly deps: WorkerHubDeps) {
     // A lease still live belongs to a server process that is gone: its worker hears 410.
@@ -126,18 +133,22 @@ export class WorkerHub {
     for (const set of this.waiters.values()) for (const wake of set) wake();
   }
 
-  /** Sends `jobId`'s next encode to the worker (once). Phase 4's scheduler replaces this. */
-  assign(jobId: string, workerId: string): void {
-    this.assigned.set(jobId, workerId);
+  /** Called when a worker may have slots to give (a hello, a lease request): the scheduler looks. */
+  onSlots(listener: () => void): void {
+    this.slotListeners.push(listener);
   }
 
-  /** A spawner that sends an assigned job's encode to its worker, and the rest to `local`. */
+  /** The online workers' encode slots, for the scheduler (after this server's own). */
+  slots(): EncodeSlot[] {
+    return remoteSlots(listWorkers(this.deps.db), this.deps.version, this.deps.now());
+  }
+
+  /** A spawner that sends an encode granted a worker's slot to that worker, and the rest to `local`. */
   spawner(local: ProcessSpawner): ProcessSpawner {
     return {
       spawn: (file, args, opts) => {
-        const workerId = opts.encode ? this.assigned.get(opts.encode.jobId) : undefined;
+        const workerId = opts.encode?.workerId;
         if (!opts.encode || workerId === undefined) return local.spawn(file, args, opts);
-        this.assigned.delete(opts.encode.jobId);
         return this.offer(workerId, opts.encode, opts);
       },
     };
@@ -175,6 +186,7 @@ export class WorkerHub {
       accepted: reason === null,
       ...(reason ? { reason } : {}),
     });
+    if (reason === null) this.slotsChanged();
     return { accepted: reason === null, reason, serverVersion: this.deps.version };
   }
 
@@ -190,10 +202,17 @@ export class WorkerHub {
   ): Promise<Lease | null | 'hello'> {
     touchWorker(this.deps.db, worker.id, this.deps.now().toISOString());
     if (worker.appVersion !== this.deps.version) return 'hello';
-    const may = worker.enabled && freeSlots > 0;
-    const take = () => (may ? this.take(worker.id) : null);
-    const now = take();
-    if (now || signal.aborted) return now;
+    // A worker back online (or with a slot free again) may take a job that is waiting.
+    if (worker.enabled && freeSlots > 0) this.slotsChanged();
+    // Its row as it is when a lease is handed over: one disabled (or updated away) since the
+    // request came in gets none, though a lease it already runs may finish.
+    const take = () => {
+      const now = findWorker(this.deps.db, worker.id);
+      const may = now?.enabled && now.appVersion === this.deps.version && freeSlots > 0;
+      return may ? this.take(worker.id) : null;
+    };
+    const first = take();
+    if (first || signal.aborted) return first;
     await new Promise<void>((resolve) => {
       const set = this.waiters.get(worker.id) ?? new Set();
       this.waiters.set(worker.id, set);
@@ -246,8 +265,9 @@ export class WorkerHub {
         ctl.enqueue(chunk);
         // The whole file is queued: a client that stops at Content-Length never pulls again.
         if (sent >= size) {
-          await fh.close();
+          // Before the close: the worker may have the last bytes and ask for the hash already.
           remote.inputSha[index] = hash.digest('hex');
+          await fh.close();
           ctl.close();
         }
       },
@@ -273,7 +293,9 @@ export class WorkerHub {
     remote.lease.expiresAt = expiresAt;
     this.deliver(remote, body);
     if (body.failed !== undefined) {
-      this.end(remote, 'released', {
+      // Not ffmpeg's answer: the worker could not run it (a transfer that kept failing), which
+      // counts as a lost worker.
+      this.end(remote, 'lost', {
         code: null,
         signal: null,
         lost: `the worker gave up: ${cleanLine(body.failed)}`,
@@ -326,12 +348,17 @@ export class WorkerHub {
     if (free < req.length) return { status: 507, message: 'Not enough scratch space' };
     remote.uploading = true;
     try {
-      const got = await receiveFile(req.body, remote.files.output, req.length, req.sha256);
-      if (!got.ok) return { status: 400, message: `Upload refused: ${got.detail}` };
-      if (remote.proc.settled) {
-        await rm(remote.files.output, { force: true });
+      // The part file is the lease's own, and the output is replaced only while the lease is
+      // live: a late upload of a lost lease never touches the next attempt's files.
+      const got = await receiveFile(req.body, remote.files.output, req.length, req.sha256, {
+        part: `${remote.files.output}.${leaseId}.part`,
+        mayCommit: () => !remote.proc.settled,
+      });
+      if (!got.ok && got.reason === 'stale')
         return { status: 410, message: 'The lease is not live' };
-      }
+      if (!got.ok) return { status: 400, message: `Upload refused: ${got.detail}` };
+      // Lost while the rename ran: never accepted. The file stays; the next attempt overwrites it.
+      if (remote.proc.settled) return { status: 410, message: 'The lease is not live' };
       this.end(remote, 'uploaded', { code: 0, signal: null });
       return { status: 200, message: 'Accepted' };
     } catch (err) {
@@ -371,15 +398,16 @@ export class WorkerHub {
       endLease(this.deps.db, leaseId, 'cancelled', this.deps.now().toISOString());
       this.remotes.delete(leaseId);
     });
+    // A lease this server cannot make fails as a start failure (never as a lost worker).
     let sizes: number[];
     try {
       sizes = encode.files.inputs.map((f) => statSync(f).size);
     } catch (err) {
-      proc.settle({ code: null, signal: null, lost: `an input could not be read: ${String(err)}` });
+      proc.fail(new Error(`an input could not be read: ${String(err)}`));
       return proc;
     }
     if (!isWithin(encode.files.output, join(this.deps.transcodeDir, encode.jobId))) {
-      proc.settle({ code: null, signal: null, lost: 'the output is not in the job folder' });
+      proc.fail(new Error('the output is not in the job folder'));
       return proc;
     }
     const expiresAt = new Date(at.getTime() + LEASE_TTL_MS).toISOString();
@@ -407,7 +435,7 @@ export class WorkerHub {
         createdAt: at.toISOString(),
       });
     } catch (err) {
-      proc.settle({ code: null, signal: null, lost: `no lease: ${String(err)}` });
+      proc.fail(new Error(`no lease: ${String(err)}`));
       return proc;
     }
     this.remotes.set(leaseId, {
@@ -424,6 +452,16 @@ export class WorkerHub {
     });
     for (const wake of this.waiters.get(workerId) ?? []) wake();
     return proc;
+  }
+
+  private slotsChanged(): void {
+    for (const listener of this.slotListeners) {
+      try {
+        listener();
+      } catch (err) {
+        this.deps.log.error({ msg: 'slot listener failed', error: String(err) });
+      }
+    }
   }
 
   private take(workerId: string): Lease | null {

@@ -178,6 +178,7 @@ export async function writeTrackChanges(
     command: p.command,
     outputPath: p.outputPath,
     outputProbe: p.outputProbe,
+    remote: p.remote,
   };
   const restore = () => {
     Object.assign(p, before);
@@ -194,6 +195,8 @@ export async function writeTrackChanges(
   p.outputPath = join(p.tempDir, `tracks${outputExtension(tc.model.container)}`);
   p.outputProbe = null;
   p.trackChanges = { reason: trackChangesReason(why) };
+  // The remux runs here, after the encode gave its slot up, even when a worker encoded.
+  p.remote = undefined;
   const rendered = core.renderFor(p, tc.model);
   if (rendered === null) {
     restore();

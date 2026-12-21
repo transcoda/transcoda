@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Worker, WorkerState } from '@transcoda/contract';
+import type { Worker } from '@transcoda/contract';
 import { gpuLabel } from '../../capabilities/devices.ts';
 import {
   deleteWorker,
@@ -10,6 +10,7 @@ import {
   setWorkerEnabled,
   type WorkerRow,
 } from '../../db/repos/workers.ts';
+import { workerStateOf } from '../../engine/remote/slots.ts';
 import { recordAudit } from '../audit.ts';
 import type { ServerContext } from '../context.ts';
 import { os, requireHumanPermission } from '../middleware.ts';
@@ -22,17 +23,6 @@ const requireWorkersAdmin = requireHumanPermission(
   'settings:write',
   'Workers are managed in the UI',
 );
-
-/** A worker that called within this long is online: it calls at least every 10 s while it runs. */
-export const WORKER_ONLINE_MS = 60_000;
-
-/** The worker's state now (`WorkerStateSchema`). */
-export function workerStateOf(w: WorkerRow, serverVersion: string, now: Date): WorkerState {
-  if (!w.enabled) return 'disabled';
-  if (w.lastSeenAt === null) return 'new';
-  if (w.appVersion !== serverVersion) return 'needs-update';
-  return now.getTime() - Date.parse(w.lastSeenAt) <= WORKER_ONLINE_MS ? 'online' : 'offline';
-}
 
 function workerOf(w: WorkerRow, serverVersion: string, now: Date, current: number): Worker {
   const caps = w.capabilities;

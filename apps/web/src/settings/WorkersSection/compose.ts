@@ -29,7 +29,10 @@ export function isPlainHttp(origin: string): boolean {
   return url.protocol === 'http:';
 }
 
-/** A `compose.yaml` for the worker: the same image as this server, its token, and a scratch folder. */
+/**
+ * A `compose.yaml` for the worker: the same image as this server, its token, a scratch folder and
+ * the worker's own health check.
+ */
 export function composeSnippet(w: {
   name: string;
   token: string;
@@ -49,6 +52,10 @@ export function composeSnippet(w: {
     '    volumes:',
     '      # Scratch space for one encode at a time: the source and the result.',
     '      - ./scratch:/transcode',
+    '    # Healthy while the worker reaches the server (it has no web port).',
+    '    healthcheck:',
+    '      test: ["CMD", "node", "/app/server/main.js", "--worker-health"]',
+    '      interval: 30s',
     '',
   ].join('\n');
 }

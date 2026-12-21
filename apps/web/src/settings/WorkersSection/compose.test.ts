@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { composeSnippet, imageTagOf, isPlainHttp } from './compose.ts';
 
 describe('composeSnippet', () => {
-  it('runs the same image as this server, in worker mode, with the token and a scratch folder', () => {
+  it('runs the same image as this server, in worker mode, with the token, a scratch folder and the worker health check', () => {
     expect(
       composeSnippet({
         name: 'Attic',
@@ -22,6 +22,10 @@ describe('composeSnippet', () => {
     volumes:
       # Scratch space for one encode at a time: the source and the result.
       - ./scratch:/transcode
+    # Healthy while the worker reaches the server (it has no web port).
+    healthcheck:
+      test: ["CMD", "node", "/app/server/main.js", "--worker-health"]
+      interval: 30s
 `);
   });
 
@@ -33,7 +37,7 @@ describe('composeSnippet', () => {
       version: '1.0.0',
     });
     expect(out).toContain('TRANSCODA_WORKER_NAME: "a\\"b\\\\cd"');
-    expect(out.split('\n')).toHaveLength(13);
+    expect(out.split('\n')).toHaveLength(17);
   });
 });
 

@@ -5,8 +5,9 @@
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ProbeResult, StreamPlan } from '@transcoda/sdk';
-import { slotGpuLabel } from '../../capabilities/devices.ts';
+import { type EncodeSlot, slotGpuLabel } from '../../capabilities/devices.ts';
 import type { JobRow } from '../../db/repos/jobs/jobs.ts';
+import { countLostLeases } from '../../db/repos/worker-leases.ts';
 import { errorCode } from '../../platform/fs-ops.ts';
 import type { ProgressSample } from '../encode/progress.ts';
 import { toJobProgress, withFrameTime } from '../encode/progress.ts';
@@ -32,6 +33,7 @@ import { confirmSourceDamage } from '../verify/verify.ts';
 import { sourceDamaged } from './branches.ts';
 import type { PipelineCore } from './core.ts';
 import { pictureOf } from './plan.ts';
+import { remotePlan } from './remote.ts';
 import {
   type End,
   fail,
@@ -44,6 +46,8 @@ import {
   TRYING_ANOTHER_GPU,
 } from './types.ts';
 
+/** A job whose remote worker was lost this many times fails (docs/workers.md). */
+export const MAX_LOST_WORKERS = 3;
 /** Error lines kept for a reason or a warning. */
 const MAX_ERROR_LINES = 3;
 /** Bytes read from the end of a job log for a failure reason. */
@@ -147,6 +151,8 @@ export async function encode(
       slot: p.slot?.id ?? 'encode',
       args: p.args,
       files: p.files,
+      // Rendered for a remote worker's slot: the encode runs there (docs/workers.md).
+      ...(p.remote && p.slot?.worker ? { workerId: p.slot.worker.id } : {}),
     },
     onProgress: (s) => {
       last = s;
@@ -193,8 +199,8 @@ export async function encode(
   watch?.stop();
   ctl.attach(null);
   core.stopIfAborted(ctl);
-  // The remote worker was lost: no answer from ffmpeg to judge, so the attempt fails as retryable.
-  if (result.lost !== undefined) return fail(retryable('encode', result.lost));
+  // The remote worker was lost: no answer from ffmpeg to judge, and not the file's fault.
+  if (result.lost !== undefined) return lostWorker(core, job, ctl, result.lost);
   // Stopped by the stall guard before any output: a stream that never started holds the output
   // back, and the same plan would stall again, so it is not retried. A stall after output had
   // started (a hung share, a stuck GPU) fails like any killed encode below: retryable, and a
@@ -220,7 +226,8 @@ export async function encode(
     if (onGpu && !p.softwareFallback && (looksLikeGpuFailure(tail) || gpuStalled)) {
       const { slot } = p;
       const failed = slot?.gpuId ? [...job.failedGpus, slot.gpuId] : null;
-      if (slot && failed && p.fit !== 'software' && core.deps.otherGpuFor?.(p.fit, failed)) {
+      const runs = (s: EncodeSlot) => !s.worker || !('why' in remotePlan(p, s));
+      if (slot && failed && p.fit !== 'software' && core.deps.otherGpuFor?.(p.fit, failed, runs)) {
         const reason = `${slotGpuLabel(slot, core.deps.capabilities())} failed (${cause ?? why})${TRYING_ANOTHER_GPU}`;
         core.gpuWarnings.set(job.id, [...(core.gpuWarnings.get(job.id) ?? []), reason]);
         core.deps.log.warn({ msg: 'GPU encode failed, trying another GPU', job: job.id });
@@ -261,7 +268,7 @@ export async function encode(
           return encode(core, job, ctl, p);
         }
       }
-      const soft = softwareFallback(p.model, core.capabilitiesOf().encoders);
+      const soft = softwareFallback(p.model, p.remote?.encoders ?? core.capabilitiesOf().encoders);
       // The slot's GPU still runs a shader upscale where it can (render.ts shaderChains).
       const rendered = soft && core.renderFor(p, soft, device);
       if (soft && rendered) {
@@ -275,7 +282,9 @@ export async function encode(
           `the GPU encode failed (${cause ?? why}); encoded in software instead`,
         );
         core.deps.log.warn({ msg: 'GPU encode failed, retrying in software', job: job.id });
-        const row = job.encodedOn === null ? job : core.update(job, ctl, { encodedOn: null });
+        // On a worker the fallback runs on its CPU, so the job still names it; here, no GPU.
+        const on = p.remote && p.slot?.worker ? p.slot.worker.name : null;
+        const row = job.encodedOn === on ? job : core.update(job, ctl, { encodedOn: on });
         return encode(core, row, ctl, p);
       }
     }
@@ -373,6 +382,24 @@ export async function encode(
     }
   }
   return null;
+}
+
+/**
+ * A remote worker was lost mid-encode (it stopped answering, gave up, was removed, or the server
+ * restarted under it): the job goes back to the queue with its attempt and failed GPUs as they
+ * were, since nothing was wrong with the file or the GPU. After {@link MAX_LOST_WORKERS} lost
+ * leases the job fails, so a worker that keeps dropping out cannot hold it forever.
+ */
+function lostWorker(core: PipelineCore, job: JobRow, ctl: JobControl, why: string): End {
+  const lost = countLostLeases(core.deps.db, job.id);
+  if (lost >= MAX_LOST_WORKERS) {
+    return fail(
+      final('encode', `the remote worker was lost ${lost} times (last: ${why}); not tried again`),
+    );
+  }
+  core.deps.log.warn({ msg: 'remote worker lost, the job goes back to the queue', job: job.id });
+  if (job.encodedOn !== null) core.update(job, ctl, { encodedOn: null });
+  return { kind: 'requeue', reason: `${why}; trying again` };
 }
 
 /**

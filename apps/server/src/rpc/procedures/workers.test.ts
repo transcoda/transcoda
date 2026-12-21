@@ -12,39 +12,7 @@ import {
 import { listAuditEntries } from '../../db/repos/audit.ts';
 import { findTokenById } from '../../db/repos/tokens.ts';
 import { findUserByUsername } from '../../db/repos/users.ts';
-import { findWorker, insertWorker, type WorkerRow } from '../../db/repos/workers.ts';
-import { WORKER_ONLINE_MS, workerStateOf } from './workers.ts';
-
-const NOW = new Date('2026-01-01T12:00:00.000Z');
-const row = (over: Partial<WorkerRow> = {}): WorkerRow => ({
-  id: 'k1',
-  name: 'Attic',
-  tokenId: 't1',
-  enabled: true,
-  maxSlots: null,
-  cpuEncodes: true,
-  appVersion: '1.0.0',
-  ffmpegVersion: '8.1',
-  capabilities: null,
-  encodeSlots: 1,
-  lastSeenAt: NOW.toISOString(),
-  createdAt: NOW.toISOString(),
-  createdBy: null,
-  ...over,
-});
-const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
-
-describe('workerStateOf', () => {
-  it('disabled first, then new, needs update, online for a minute, then offline', () => {
-    expect(workerStateOf(row({ enabled: false, lastSeenAt: null }), '1.0.0', NOW)).toBe('disabled');
-    expect(workerStateOf(row({ lastSeenAt: null, appVersion: null }), '1.0.0', NOW)).toBe('new');
-    expect(workerStateOf(row({ appVersion: '0.9.0' }), '1.0.0', NOW)).toBe('needs-update');
-    expect(workerStateOf(row({ lastSeenAt: ago(WORKER_ONLINE_MS) }), '1.0.0', NOW)).toBe('online');
-    expect(workerStateOf(row({ lastSeenAt: ago(WORKER_ONLINE_MS + 1) }), '1.0.0', NOW)).toBe(
-      'offline',
-    );
-  });
-});
+import { findWorker, insertWorker } from '../../db/repos/workers.ts';
 
 describe('workers.list', () => {
   let t: TestApp;

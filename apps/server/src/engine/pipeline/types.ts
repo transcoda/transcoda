@@ -78,10 +78,10 @@ export interface PipelineDeps {
   /** Keeps test-encode outputs and makes room for real jobs (absent: nothing kept). */
   testOutputs?: TestOutputStore;
   /**
-   * Is there a slot for a job with `fit` on a GPU not in `failed`? (absent: never; a failed GPU
-   * encode then goes to software at once.)
+   * Is there a slot for a job with `fit` on a GPU not in `failed`, among the slots `runs` takes
+   * (default: all)? (absent: never; a failed GPU encode then goes to software at once.)
    */
-  otherGpuFor?(fit: SlotFit, failed: string[]): boolean;
+  otherGpuFor?(fit: SlotFit, failed: string[], runs?: (slot: EncodeSlot) => boolean): boolean;
   /** Where results parked by an Approval step wait for their answer (absent: none can park). */
   approvals?: ApprovalDesk;
   /**
@@ -171,6 +171,12 @@ export interface Prepared {
   ffmpegFilters?: readonly string[];
   /** The shaders folder and where libplacebo runs, as prepare saw them: a shader upscale needs them. */
   shaders?: ShaderSetup;
+  /**
+   * Set while the encode runs on a remote worker's slot (pipeline/remote.ts): what the argv is
+   * rendered for there, in place of this server's filters and shaders. Cleared for a render that
+   * runs here (the track changes' remux).
+   */
+  remote?: RemoteRender | undefined;
   /**
    * What the measure pass found for each normalized audio track, set before the encode (see
    * measureLoudness); absent before it, and for a plan without one.
@@ -336,8 +342,21 @@ export function savingPercent(before: number, after: number): number {
   return before > 0 ? ((before - after) / before) * 100 : 0;
 }
 
-/** What Build rendered the argv from, to render it again on the slot's device. */
+/** What a worker's ffmpeg renders with: its filters, encoders and shaders (pipeline/remote.ts). */
+export interface RemoteRender {
+  filters: readonly string[];
+  /** Its encoders a plan may name (`encoderUsable` on its probe). */
+  encoders: readonly string[];
+  shaders: ShaderSetup;
+}
+
+/**
+ * What Build rendered the argv from, to render it again on the slot's device: on a remote
+ * worker's slot, with that worker's filters and shaders.
+ */
 export function renderInputOf(p: Prepared): RenderInput {
+  const filters = p.remote?.filters ?? p.ffmpegFilters;
+  const shaders = p.remote?.shaders ?? p.shaders;
   return {
     model: p.model,
     input: p.realPath,
@@ -345,8 +364,8 @@ export function renderInputOf(p: Prepared): RenderInput {
     coverFiles: p.coverFiles,
     extraInputFiles: p.extraInputFiles,
     sourceStreams: p.probe.streams,
-    ...(p.ffmpegFilters ? { filters: p.ffmpegFilters } : {}),
-    ...(p.shaders ? { shaders: p.shaders } : {}),
+    ...(filters ? { filters } : {}),
+    ...(shaders ? { shaders } : {}),
     ...(p.cpuDecode ? { gpuDecode: false } : {}),
     ...(p.loudness ? { loudness: p.loudness } : {}),
   };

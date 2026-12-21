@@ -40,7 +40,7 @@ import {
   serverTimeZone,
   type WakeTimers,
 } from './run-hours.ts';
-import { pickSlot, type SlotFit } from './slots.ts';
+import { placeJobs, type SlotFit } from './slots.ts';
 
 export type {
   CancelResult,
@@ -591,28 +591,24 @@ export class Scheduler {
       );
   }
 
-  /**
-   * Which ready encode job takes which of the `free` slots: each in grant order takes the slot
-   * {@link pickSlot} gives it, or is passed over when none fits. Also the look-ahead's rule.
-   */
-  private placeEncodes(
-    free: EncodeSlot[],
-    slots: EncodeSlot[],
-  ): { job: ActiveJob; slot: EncodeSlot }[] {
-    const left = [...free];
-    const out: { job: ActiveJob; slot: EncodeSlot }[] = [];
-    for (const job of this.readyJobs('encode')) {
-      if (left.length === 0) break;
-      // GPUs it failed on are skipped, unless no slot here would ever take it then (the setting
-      // changed, a GPU is gone): it runs anyway, and a second failure goes to software in place.
-      const failed = job.job.failedGpus;
-      const strands = failed.length > 0 && pickSlot(slots, slots, job.fit, failed) === undefined;
-      const slot = pickSlot(left, slots, job.fit, strands ? [] : failed);
-      if (!slot) continue;
-      left.splice(left.indexOf(slot), 1);
-      out.push({ job, slot });
+  /** Which ready encode job takes which of the `free` slots ({@link placeJobs}). */
+  private placeEncodes(free: EncodeSlot[], slots: EncodeSlot[]) {
+    return placeJobs(this.readyJobs('encode'), free, slots, (a) => ({
+      fit: a.fit,
+      failed: a.job.failedGpus,
+      runs: (s) => this.runsOn(a, s),
+    }));
+  }
+
+  /** A local slot runs every job; a remote worker's, what the executor says it can. */
+  private runsOn(a: ActiveJob, slot: EncodeSlot): boolean {
+    if (!slot.worker || !this.executor.runsOn) return true;
+    try {
+      return this.executor.runsOn(a.job, slot);
+    } catch (err) {
+      this.log.error({ msg: 'remote slot check failed', job: a.job.id, error: errorMessage(err) });
+      return false;
     }
-    return out;
   }
 
   /**
@@ -639,7 +635,10 @@ export class Scheduler {
     );
     for (const a of resuming) {
       const own = a.slot !== null && slots.some((s) => s.id === a.slot?.id);
-      const slot = own ? free().find((s) => s.id === a.slot?.id) : free()[0];
+      // A remote job's ffmpeg runs on its worker: it waits for that slot whatever happens (a lost
+      // worker ends its encode, and the job goes back to the queue).
+      if (!own && a.slot?.worker) continue;
+      const slot = own ? free().find((s) => s.id === a.slot?.id) : free().find((s) => !s.worker);
       if (slot) this.regain(a, slot);
     }
     for (const { job, slot } of this.placeEncodes(free(), slots)) {
