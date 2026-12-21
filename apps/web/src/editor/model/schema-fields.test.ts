@@ -151,6 +151,23 @@ describe('fieldsFor over the node catalogue', () => {
     expect(odd.map((f) => f.showWhen)).toEqual([undefined, undefined]);
   });
 
+  it('optionNeeds: the enum options that need something the server may lack', () => {
+    expect(field('core:encode-video', 'upscaleMethod').optionNeeds).toEqual({
+      fsrcnnx: 'vulkan',
+      anime4k: 'vulkan',
+    });
+    expect(field('core:encode-video', 'upscaleTo').optionNeeds).toBeUndefined();
+    // Only string needs count; none left is none at all.
+    const odd = fieldsFor({
+      type: 'object',
+      properties: {
+        a: { type: 'string', enum: ['x'], 'x-transcoda-option-needs': { x: 1 } },
+        b: { type: 'string', enum: ['x', 'y'], 'x-transcoda-option-needs': { x: 1, y: 'vulkan' } },
+      },
+    });
+    expect(odd.map((f) => f.optionNeeds)).toEqual([undefined, { y: 'vulkan' }]);
+  });
+
   it('keep-languages: languages → languages field with default ["en"]; keepOriginal → boolean', () => {
     const languages = field('core:keep-languages', 'languages');
     expect(languages.spec).toEqual({ kind: 'languages' });

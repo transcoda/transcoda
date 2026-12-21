@@ -4,11 +4,18 @@ import type { FieldIds } from './Field.tsx';
 
 const NEXT: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
+/** An option, and why it cannot be chosen here (`unavailable`), if it cannot. */
+export interface ChoiceOption extends ListboxOption {
+  unavailable?: string | undefined;
+}
+
 /**
  * One choice out of a few options, inside a field frame with `labelling="group"`: a segmented
  * radio group (arrow keys move the choice, one tab stop) or a select (`ListboxSelect`, the app's
  * one dropdown). `value` undefined selects nothing; the select then shows "—". Used for enums,
- * number choices and a discriminated union's variant.
+ * number choices and a discriminated union's variant. An `unavailable` option cannot be picked:
+ * its segment is disabled (it still shows as chosen when stored), and in a select its label says
+ * so; the field says why.
  */
 export function ChoiceControl({
   ids,
@@ -22,7 +29,7 @@ export function ChoiceControl({
 }: {
   ids: FieldIds;
   label: string;
-  options: readonly ListboxOption[];
+  options: readonly ChoiceOption[];
   control: 'segmented' | 'select';
   value: string | undefined;
   onChange(value: string): void;
@@ -37,7 +44,9 @@ export function ChoiceControl({
         variant="field"
         value={value ?? ''}
         placeholder="—"
-        options={options}
+        options={options.map((o) =>
+          o.unavailable === undefined ? o : { ...o, label: `${o.label} (unavailable)` },
+        )}
         disabled={readOnly}
         describedBy={ids.describedBy}
         invalid={ids.invalid}
@@ -51,9 +60,12 @@ export function ChoiceControl({
     const step = NEXT[e.key];
     if (step === undefined || readOnly) return;
     e.preventDefault();
-    const next = (index + step + options.length) % options.length;
+    // The next option that can be picked, skipping unavailable ones.
+    let next = index;
+    do next = (next + step + options.length) % options.length;
+    while (next !== index && options[next]?.unavailable !== undefined);
     const option = options[next];
-    if (option === undefined) return;
+    if (option === undefined || next === index) return;
     onChange(option.value);
     const group = e.currentTarget.parentElement;
     group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
@@ -76,7 +88,8 @@ export function ChoiceControl({
           role="radio"
           aria-checked={o.value === value}
           tabIndex={o.value === tabStop ? 0 : -1}
-          disabled={readOnly}
+          disabled={readOnly || o.unavailable !== undefined}
+          title={o.unavailable}
           // biome-ignore lint/a11y/noAutofocus: the inspector focuses a field on request only
           autoFocus={autoFocus && o.value === tabStop}
           onClick={() => onChange(o.value)}

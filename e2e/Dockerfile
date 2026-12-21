@@ -17,8 +17,11 @@ ARG FFMPEG_VMAF_AMD64
 ARG FFMPEG_VMAF_ARM64
 ARG DOVI_TOOL_AMD64
 ARG DOVI_TOOL_ARM64
+ARG FSRCNNX
+ARG ANIME4K
 COPY --from=ffmpeg_vmaf install.sh /tmp/install-ffmpeg-vmaf.sh
 COPY --from=dovi_tool install.sh /tmp/install-dovi-tool.sh
+COPY --from=shaders install.sh /tmp/install-shaders.sh
 COPY --from=node_image /usr/local/bin/node /usr/local/bin/node
 COPY --from=node_image /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 COPY --from=corepack package.json package-lock.json /opt/corepack/

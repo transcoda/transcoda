@@ -6,6 +6,7 @@ import type { ProbeStream } from '@transcoda/shared';
 import { z } from 'zod';
 import { hasFilters, type Size, shownSize } from '../../engine/model/model.ts';
 import type { CoreTools } from '../core-tools.ts';
+import { OPTION_NEEDS } from './common.ts';
 import { NodeHookError } from './stream-rules.ts';
 
 const SHOW_WHEN = 'x-transcoda-show-when';
@@ -32,8 +33,15 @@ const UPSCALE_BOXES = ['720p', '1080p', '1440p', '2160p'] as const;
  */
 export const MIN_UPSCALE = 1.3;
 
-/** Upscale methods. A method added later is a new value here, so saved settings stay valid. */
-const UPSCALE_METHODS = ['lanczos'] as const satisfies readonly VideoUpscaler[];
+/**
+ * Upscale methods. A method added later is a new value here, so saved settings stay valid.
+ * FSRCNNX and Anime4K are shaders that libplacebo runs on a Vulkan GPU (engine/model/shaders.ts).
+ */
+const UPSCALE_METHODS = [
+  'lanczos',
+  'fsrcnnx',
+  'anime4k',
+] as const satisfies readonly VideoUpscaler[];
 
 const DENOISE = ['off', 'light', 'medium'] as const satisfies readonly ('off' | VideoDenoise)[];
 
@@ -70,8 +78,10 @@ export const videoFilterSettings = {
     .enum(UPSCALE_METHODS)
     .default('lanczos')
     .meta({
-      description: 'Upscale method; lanczos is sharp and runs on the CPU with any encoder',
+      description:
+        'Upscale method; Lanczos runs on the CPU with any encoder; FSRCNNX (sharp, live action) and Anime4K (animation) are shaders that need a Vulkan GPU',
       ...WHEN_UPSCALING,
+      [OPTION_NEEDS]: { fsrcnnx: 'vulkan', anime4k: 'vulkan' },
     }),
   denoise: z
     .enum(DENOISE)

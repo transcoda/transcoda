@@ -7,8 +7,10 @@ describe('humanise', () => {
     expect(humanise('hevc')).toBe('HEVC (H.265)');
     expect(humanise('reencode')).toBe('Re-encode');
     expect(humanise('stereo')).toBe('Stereo');
-    expect([humanise('lanczos'), humanise('light'), humanise('medium')]).toEqual([
+    expect(['lanczos', 'fsrcnnx', 'anime4k', 'light', 'medium'].map(humanise)).toEqual([
       'Lanczos',
+      'FSRCNNX',
+      'Anime4K',
       'Light',
       'Medium',
     ]);

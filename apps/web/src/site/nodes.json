@@ -905,12 +905,16 @@
           },
           "upscaleMethod": {
             "default": "lanczos",
-            "description": "Upscale method; lanczos is sharp and runs on the CPU with any encoder",
+            "description": "Upscale method; Lanczos runs on the CPU with any encoder; FSRCNNX (sharp, live action) and Anime4K (animation) are shaders that need a Vulkan GPU",
             "x-transcoda-show-when": {
               "upscaleTo": ["720p", "1080p", "1440p", "2160p"]
             },
+            "x-transcoda-option-needs": {
+              "fsrcnnx": "vulkan",
+              "anime4k": "vulkan"
+            },
             "type": "string",
-            "enum": ["lanczos"]
+            "enum": ["lanczos", "fsrcnnx", "anime4k"]
           },
           "denoise": {
             "default": "off",

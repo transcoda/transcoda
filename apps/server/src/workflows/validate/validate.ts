@@ -1,4 +1,5 @@
 import { resolve as resolvePath } from 'node:path';
+import type { Capabilities } from '@transcoda/contract';
 import {
   type DeviceProfileId,
   type Issue,
@@ -12,7 +13,9 @@ import {
   checkEncodeAudioSettings,
   checkEncodeVideoSettings,
   checkRemuxSettings,
+  isShaderUpscaler,
   resolveEncoder,
+  SHADER_NAMES,
   type TargetIssue,
 } from '../../engine/model/model.ts';
 import { MOVE_COPY_TYPE, nodeAvailability } from '../../nodes/availability.ts';
@@ -71,8 +74,29 @@ function filtersNeeded(s: Record<string, JsonValue>): [string, string, string][]
     if (s.denoise !== undefined && s.denoise !== 'off') {
       needed.push(['denoise', 'hqdn3d', 'denoise']);
     }
+    const method = s.upscaleMethod as string | undefined;
+    if (isShaderUpscaler(method)) {
+      const what = `upscale with ${SHADER_NAMES[method]}`;
+      for (const f of ['hwupload', 'libplacebo', 'hwdownload'])
+        needed.push(['upscaleMethod', f, what]);
+    }
   }
   return needed;
+}
+
+/**
+ * Why Encode video's shader upscale method cannot run here, or null: it needs a GPU where
+ * libplacebo runs (capabilities.vulkan, probed at start). Which GPU a job gets is known only when
+ * it runs, so one such GPU is enough here; the render refuses a job on another.
+ */
+function shaderProblem(s: Record<string, JsonValue>, caps: Capabilities): string | null {
+  const method = s.upscaleMethod as string | undefined;
+  if (s.upscaleTo === undefined || s.upscaleTo === 'off' || !isShaderUpscaler(method)) return null;
+  const vulkan = caps.available ? (caps.vulkan ?? []) : [];
+  if (vulkan.some((v) => v.available)) return null;
+  const why = vulkan.find((v) => !v.available);
+  const reason = why && !why.available ? why.error : 'no Vulkan GPU was found';
+  return `${SHADER_NAMES[method]} upscaling needs a Vulkan GPU (${reason})`;
 }
 
 /** Setting-aware checks on nodes with valid current settings: output roots, targets, encoders. */
@@ -143,6 +167,15 @@ function checkSettingValues(
           `${name}: VMAF scoring is not available here${why}, needed to aim at a VMAF score`,
           { nodeId: n.id, settingPath: 'rateControl' },
         ),
+      );
+    }
+    const shader = def.type === 'core:encode-video' ? shaderProblem(s, caps) : null;
+    if (shader !== null) {
+      issues.push(
+        error('INVALID_SETTINGS', `${name}: ${shader}`, {
+          nodeId: n.id,
+          settingPath: 'upscaleMethod',
+        }),
       );
     }
     if (def.type === 'core:encode-video' && caps.available) {

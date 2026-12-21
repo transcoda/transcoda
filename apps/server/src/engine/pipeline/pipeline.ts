@@ -14,7 +14,14 @@ import {
 } from '../../db/repos/jobs/jobs.ts';
 import { isWithin, MAX_SIDECAR_BYTES } from '../files/paths.ts';
 import { APPROVAL_RESTART_TRACE, approvalRestartReason } from '../files/sweep.ts';
-import { coverExtractArgs, deviceVendor, encoderUsable, kept, retarget } from '../model/model.ts';
+import {
+  coverExtractArgs,
+  deviceVendor,
+  encoderUsable,
+  kept,
+  RenderError,
+  retarget,
+} from '../model/model.ts';
 import type { ExecuteOutcome, JobControl, JobExecutor, SlotFit } from '../queue/scheduler.ts';
 import { actionNode } from '../walk/walk.ts';
 import { awaitApproval } from './approval.ts';
@@ -142,7 +149,14 @@ export class Pipeline implements JobExecutor {
               job: job.id,
             });
           }
-          setArgs(p, encodeArgsOf({ ...renderInputOf(p), device }), ffmpegPath);
+          try {
+            setArgs(p, encodeArgsOf({ ...renderInputOf(p), device }), ffmpegPath);
+          } catch (err) {
+            // A plan that cannot run on this GPU (a shader upscale where libplacebo does not run).
+            if (!(err instanceof RenderError)) throw err;
+            const failure = final('encode', `render: ${err.message}`);
+            return this.run(job, ctl, p, async () => ({ kind: 'fail', failure }));
+          }
         }
         // Only a job that encodes on that GPU names it: not a software encode, not the other
         // vendor's encoder. VA-API runs on an Intel GPU's render node too.

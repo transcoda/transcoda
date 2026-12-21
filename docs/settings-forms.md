@@ -54,6 +54,10 @@ settings: z.object({
 
 It applies to the node inspector, to which setting a node's card shows (its first `onNodeSettings` key that is shown), and to the integration form. A hidden field keeps its stored value and is still sent and validated: the server and the engine do not read the marker, so a plugin that should ignore a setting in some mode must do so itself. A hidden field that has a message is shown anyway, so a problem never hides.
 
+## Choices this server cannot run
+
+An enum property may carry `x-transcoda-option-needs`, a map from an option to what it needs: `{ fsrcnnx: 'vulkan', anime4k: 'vulkan' }` on Encode video's upscale method. The one need so far is `vulkan`, a GPU where libplacebo runs (`capabilities.vulkan` from `system.capabilities`). Where a need is missing, the field shows those options unavailable (a disabled segment with the reason as its tooltip, or "(unavailable)" in a select) and a line under the control says why: `FSRCNNX and Anime4K need a Vulkan GPU: no Vulkan GPU was found.` A stored value keeps showing as chosen. Options with no entry, and needs the editor does not know, are always available. The editor only shows it: core's validation refuses the option on its own (`shaderProblem` in `workflows/validate/validate.ts`), and a plugin must check its own.
+
 ## Secrets and set-markers
 
 Only integration settings hold secrets. `nodeMetadata` refuses a node whose settings contain a `format: 'password'` field, and `defineIntegration` requires every password field to use `secret()` and refuses a nullable one (optional is fine).

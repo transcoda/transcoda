@@ -1,5 +1,5 @@
 // Renders a BuildModel to an ffmpeg argv. Version-specific encoder flags live in encoders.ts.
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import type { BuildModel, StreamPlan } from '@transcoda/sdk';
 import type { ProbeStream } from '@transcoda/shared';
 import { dolbyVisionFile, dolbyVisionProblem, dolbyVisionStreams } from './dolby-vision.ts';
@@ -13,6 +13,7 @@ import {
   type GpuFormat,
   hasFilters,
   qsvFilter,
+  type ShaderChain,
   type Size,
   vaapiFilter,
   vaapiFiltersNeeded,
@@ -32,6 +33,15 @@ import {
   type RenderedArgs,
   resolveArgs,
 } from './placeholders.ts';
+import {
+  isShaderUpscaler,
+  SHADER_FILES,
+  SHADER_NAMES,
+  type ShaderGpu,
+  type ShaderSetup,
+  shaderGpu,
+  vulkanInitArgs,
+} from './shaders.ts';
 import { containerCanHold, coverFile, isExtraStream, isMkvCover, kept } from './streams.ts';
 
 export { RenderError };
@@ -102,6 +112,7 @@ function codecArgs(
   device?: RenderDevice,
   gpu?: GpuFrame,
   loudness?: LoudnessMeasurements,
+  shader?: ShaderChain,
 ): string[] {
   // Checked first: a copied stream that asks for normalization is refused, never copied as it is.
   const normalize = loudnessArgs(s, i, loudness);
@@ -132,9 +143,9 @@ function codecArgs(
     return [...args, `-filter:${i}`, vaapiFilter(s.videoFilters, gpu.format, gpu.source)];
   }
   if (gpu?.kind === 'vaapi-upload') {
-    return [...args, `-filter:${i}`, vaapiUploadChain(s.videoFilters, gpu.format)];
+    return [...args, `-filter:${i}`, vaapiUploadChain(s.videoFilters, gpu.format, shader)];
   }
-  const chain = s.type === 'video' ? cpuFilterChain(s.videoFilters) : null;
+  const chain = s.type === 'video' ? cpuFilterChain(s.videoFilters, shader) : null;
   if (chain !== null) args.push(`-filter:${i}`, chain);
   args.push(...opt('pix_fmt', i, s.pixelFormat));
   return args;
@@ -225,6 +236,11 @@ export interface RenderInput {
    * Absent: the whole file.
    */
   seek?: { start: number; duration: number };
+  /**
+   * The shaders folder and where libplacebo runs (shaders.ts), for a stream with a shader
+   * upscaler. Absent: such a stream is a RenderError.
+   */
+  shaders?: ShaderSetup;
 }
 
 /** ffmpeg demuxer for a sidecar subtitle codec (`ssa` is read by the ass demuxer). */
@@ -526,6 +542,56 @@ function gpuDeviceArgs(
   return ['-hwaccel', 'cuda', ...index];
 }
 
+/**
+ * Each shader-upscaled video stream's chain (its shader file, and nv12 or p010 by the encode's
+ * bit depth), and the GPU whose Vulkan device runs them (shaders.ts shaderGpu). Null when no
+ * stream upscales with a shader. A RenderError without the shader setup, or where libplacebo does
+ * not run on the encode's GPU.
+ */
+function shaderChains(
+  streams: StreamPlan[],
+  r: RenderInput,
+): { gpu: ShaderGpu; chains: Map<StreamPlan, ShaderChain> } | null {
+  const chains = new Map<StreamPlan, ShaderChain>();
+  let name = '';
+  for (const s of streams) {
+    const upscaler =
+      s.type === 'video' && s.mode === 'convert' ? s.videoFilters?.upscaler : undefined;
+    if (!isShaderUpscaler(upscaler)) continue;
+    name ||= SHADER_NAMES[upscaler];
+    if (!r.shaders) throw new RenderError(`${name} upscaling needs the shaders and a Vulkan GPU`);
+    const depth = s.pixelFormat === null ? 8 : yuv420Depth(s.pixelFormat);
+    chains.set(s, {
+      path: join(r.shaders.dir, SHADER_FILES[upscaler]),
+      format: depth === 10 ? 'p010' : 'nv12',
+    });
+  }
+  if (chains.size === 0 || !r.shaders) return null;
+  const at = shaderGpu(r.shaders, r.device);
+  if ('error' in at) throw new RenderError(`${name} upscaling needs a Vulkan GPU: ${at.error}`);
+  return { gpu: at.gpu, chains };
+}
+
+/**
+ * The device args with the Vulkan device a shader upscale runs on (shaders.ts vulkanInitArgs) as
+ * the filters' device: hwupload sends the frames to it. Any other `-filter_hw_device` goes; the
+ * frames reach the encoder from system memory, which finds its own device by type. A VA-API
+ * upload derives Vulkan from its device, and its hwupload takes that device back (filters.ts
+ * vaapiUploadChain).
+ */
+function withVulkan(
+  args: string[],
+  shaders: ReturnType<typeof shaderChains>,
+  frames: GpuFrames | null,
+): string[] {
+  if (shaders === null) return args;
+  const rest = args.filter(
+    (a, n) => a !== '-filter_hw_device' && args[n - 1] !== '-filter_hw_device',
+  );
+  const vaapi = [...(frames?.values() ?? [])].some((f) => f.kind === 'vaapi-upload');
+  return [...rest, ...vulkanInitArgs(shaders.gpu, vaapi), '-filter_hw_device', 'vk'];
+}
+
 /** ffmpeg global/input options that take no value; a token after one cannot be its value. */
 const BOOLEAN_FLAGS = new Set([
   '-y',
@@ -634,6 +700,7 @@ export function renderEncodeArgs(r: RenderInput): RenderedArgs {
   const streams = all.filter((s) => !isMkvCover(model, s));
   const covers = all.filter((s) => isMkvCover(model, s));
   const frames = gpuFrames(model, streams, r);
+  const shaders = shaderChains(streams, r);
   // A converted Dolby Vision stream is read from the file the pass before the encode leaves next
   // to the output, as stream 0 of an input after the extra inputs.
   const converted = dolbyVisionStreams(model);
@@ -656,7 +723,7 @@ export function renderEncodeArgs(r: RenderInput): RenderedArgs {
     'pipe:1',
     ...model.globalArgs,
     ...model.inputArgs,
-    ...gpuDeviceArgs(model, streams, r.device, frames),
+    ...withVulkan(gpuDeviceArgs(model, streams, r.device, frames), shaders, frames),
     ...(r.seek === undefined
       ? []
       : ['-ss', r.seek.start.toFixed(3), '-t', r.seek.duration.toFixed(3)]),
@@ -678,7 +745,7 @@ export function renderEncodeArgs(r: RenderInput): RenderedArgs {
     // An extra stream is stream 0 of its own input.
     ...streams.flatMap((s) => ['-map', inputOf(s)]),
     ...streams.flatMap((s, i) => [
-      ...codecArgs(s, i, r.device, frames?.get(s), r.loudness),
+      ...codecArgs(s, i, r.device, frames?.get(s), r.loudness, shaders?.chains.get(s)),
       ...metadataArgs(s, i),
     ]),
     ...coverArgs(covers, streams.length, r.coverFiles, ref),

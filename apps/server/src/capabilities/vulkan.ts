@@ -4,32 +4,50 @@
 import { constants } from 'node:fs';
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Gpu, VulkanDevice } from '@transcoda/contract';
+import type { Capabilities, Gpu, VulkanDevice } from '@transcoda/contract';
+import {
+  SHADER_FILES,
+  type ShaderGpu,
+  type ShaderSetup,
+  vulkanInitArgs,
+} from '../engine/model/model.ts';
 import { defaultExec, type Exec } from './ffmpeg.ts';
 
-/**
- * The shader files Encode video's shader methods load, in TRANSCODA_SHADERS_DIR. The image's
- * docker/shaders/install.sh writes them; the probe runs the first.
- */
-export const SHADER_FILES = {
-  fsrcnnx: 'FSRCNNX_x2_8-0-4-1.glsl',
-  anime4k: 'Anime4K_x2_M.glsl',
-} as const;
+export { SHADER_FILES };
+
+/** A GPU as the render opens its Vulkan device: NVIDIA by CUDA index, others by render node. */
+function shaderGpuOf(gpu: Gpu | null): ShaderGpu {
+  if (gpu === null) return null;
+  return gpu.vendor === 'nvidia' ? { cuda: gpu.index } : { renderNode: gpu.renderNode ?? '' };
+}
 
 /**
- * The `-init_hw_device` arguments that open `gpu`'s Vulkan device, by deriving it from the device
- * the encode already names, so Vulkan and the encoder agree on the GPU: from CUDA by the GPU's
- * UUID, from DRM by its render node. Null `gpu`: ffmpeg's default Vulkan device.
+ * The `-init_hw_device` arguments that open `gpu`'s Vulkan device, as an encode on it does
+ * (model/shaders.ts vulkanInitArgs): from CUDA by index, from DRM by render node. Null `gpu`:
+ * ffmpeg's default Vulkan device.
  */
 export function vulkanDeviceArgs(gpu: Gpu | null): string[] {
-  if (gpu === null) return ['-init_hw_device', 'vulkan=vk'];
-  if (gpu.vendor === 'nvidia') {
-    return ['-init_hw_device', `cuda=cu:${gpu.index}`, '-init_hw_device', 'vulkan=vk@cu'];
-  }
-  return [
-    ...['-init_hw_device', `drm=dr:${gpu.renderNode ?? ''}`],
-    ...['-init_hw_device', 'vulkan=vk@dr'],
-  ];
+  return vulkanInitArgs(shaderGpuOf(gpu));
+}
+
+/**
+ * What the render needs for a shader upscale, from the probe: the shaders folder and each probed
+ * device by how the render names its GPU. A probe entry for a GPU no longer listed is left out.
+ */
+export function shaderSetup(caps: Capabilities, shadersDir: string): ShaderSetup {
+  if (!caps.available) return { dir: shadersDir, devices: [] };
+  const gpus = caps.gpus ?? [];
+  const devices = (caps.vulkan ?? []).flatMap((v) => {
+    const gpu = v.gpuId === null ? null : gpus.find((g) => g.id === v.gpuId);
+    if (gpu === undefined) return [];
+    const at = shaderGpuOf(gpu);
+    return [
+      v.available
+        ? { gpu: at, available: true as const }
+        : { gpu: at, available: false as const, error: v.error },
+    ];
+  });
+  return { dir: shadersDir, devices };
 }
 
 /**
@@ -147,12 +165,4 @@ export async function probeVulkan(opts: {
   const out: VulkanDevice[] = [];
   for (const gpu of targets) out.push(await probeVulkanDevice(ffmpeg, gpu, shader, exec));
   return out;
-}
-
-/** The probe entry for the GPU an encode runs on (`gpuId` null: the default device). */
-export function vulkanFor(
-  vulkan: readonly VulkanDevice[] | undefined,
-  gpuId: string | null,
-): VulkanDevice | undefined {
-  return (vulkan ?? []).find((v) => v.gpuId === gpuId);
 }

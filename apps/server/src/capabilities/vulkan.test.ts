@@ -1,12 +1,12 @@
-import { type Gpu, VulkanDeviceSchema } from '@transcoda/contract';
+import { type Capabilities, type Gpu, VulkanDeviceSchema } from '@transcoda/contract';
 import { describe, expect, it } from 'vitest';
 import type { Exec } from './ffmpeg.ts';
 import {
   parseSelectedDevice,
   probeVulkan,
   SHADER_FILES,
+  shaderSetup,
   vulkanDeviceArgs,
-  vulkanFor,
   vulkanProbeArgs,
 } from './vulkan.ts';
 
@@ -181,14 +181,45 @@ describe('probeVulkan', () => {
   });
 });
 
-describe('vulkanFor', () => {
-  it('finds the entry for the GPU an encode runs on', () => {
-    const list = [
-      { gpuId: 'nvidia:1', available: true as const, device: 'RTX' },
-      { gpuId: null, available: false as const, error: 'x' },
-    ];
-    expect(vulkanFor(list, 'nvidia:1')).toBe(list[0]);
-    expect(vulkanFor(list, null)).toBe(list[1]);
-    expect(vulkanFor(undefined, 'nvidia:1')).toBeUndefined();
+const capsOf = (more: Partial<Extract<Capabilities, { available: true }>> = {}): Capabilities => ({
+  available: true,
+  path: '/usr/bin/ffmpeg',
+  version: '8.1',
+  encoders: [],
+  hwaccels: [],
+  filters: ['libplacebo'],
+  ...more,
+});
+
+describe('shaderSetup', () => {
+  it('names each probed GPU as the render opens it, and drops GPUs no longer listed', () => {
+    const caps = capsOf({
+      gpus: [NVIDIA, INTEL],
+      vulkan: [
+        { gpuId: 'nvidia:1', available: true, device: 'NVIDIA GeForce RTX 3060' },
+        { gpuId: INTEL.id, available: false, error: 'VK_ERROR_INITIALIZATION_FAILED' },
+        { gpuId: 'nvidia:7', available: true, device: 'gone' },
+      ],
+    });
+    expect(shaderSetup(caps, '/s')).toEqual({
+      dir: '/s',
+      devices: [
+        { gpu: { cuda: 1 }, available: true },
+        {
+          gpu: { renderNode: '/dev/dri/renderD129' },
+          available: false,
+          error: 'VK_ERROR_INITIALIZATION_FAILED',
+        },
+      ],
+    });
+  });
+
+  it('keeps the default device, and has none without ffmpeg or a probe', () => {
+    const caps = capsOf({ vulkan: [{ gpuId: null, available: true, device: 'Arc' }] });
+    expect(shaderSetup(caps, '/s').devices).toEqual([{ gpu: null, available: true }]);
+    expect(shaderSetup(capsOf(), '/s').devices).toEqual([]);
+    expect(
+      shaderSetup({ available: false, path: 'ffmpeg', error: 'no ffmpeg' }, '/s').devices,
+    ).toEqual([]);
   });
 });
