@@ -37,8 +37,9 @@ import {
   normalizeDefaults,
   outputExtension,
   RenderError,
-  renderArgs,
+  type RenderedArgs,
   renderCommandLine,
+  resolveArgs,
   retarget,
   shownSize,
   sidecarExtractArgs,
@@ -73,11 +74,11 @@ import {
 import { gateFindings, traceFinish, traceGate, traceGateSidecarsOnly } from './trace.ts';
 import { trackChangesFor } from './track-changes.ts';
 import {
+  encodeArgsOf,
   fileStatsOf,
   logPathFor,
   message,
   NEVER_WRITES,
-  PASS_LOG_ARGS,
   type Prepared,
   stepOf,
   TRYING_ANOTHER_GPU,
@@ -311,35 +312,36 @@ export async function runPrepare(
     extraInputFiles.set(n + 1, join(tempDir, `sidecar-${n + 1}${ext}`));
   }
   const ffmpegFilters = core.capabilitiesOf().filters;
-  let args: string[];
+  let rendered: RenderedArgs;
   try {
     // Only subtitle files to write: the one ffmpeg run is their extraction, which is what the job
-    // shows as its command (pipeline/sidecars.ts runs it).
-    args = sidecarsOnly
-      ? sidecarExtractArgs(
-          realPath,
-          model.sidecarOutputs ?? [],
-          (model.sidecarOutputs ?? []).map((out, n) => sidecarTempPath(tempDir, n, out)),
-        )
-      : [
-          ...PASS_LOG_ARGS,
-          ...renderArgs({
-            model,
-            input: realPath,
-            output: outputPath,
-            coverFiles,
-            extraInputFiles,
-            sourceStreams: probe.streams,
-            filters: ffmpegFilters,
-            ...core.renderDevice(),
-          }),
-        ];
+    // shows as its command (pipeline/sidecars.ts runs it). It names its files itself.
+    rendered = sidecarsOnly
+      ? {
+          args: sidecarExtractArgs(
+            realPath,
+            model.sidecarOutputs ?? [],
+            (model.sidecarOutputs ?? []).map((out, n) => sidecarTempPath(tempDir, n, out)),
+          ),
+          files: { inputs: [], output: outputPath },
+        }
+      : encodeArgsOf({
+          model,
+          input: realPath,
+          output: outputPath,
+          coverFiles,
+          extraInputFiles,
+          sourceStreams: probe.streams,
+          filters: ffmpegFilters,
+          ...core.renderDevice(),
+        });
   } catch (err) {
     if (!(err instanceof RenderError)) throw err;
     core.finish(job, ctl, 'failed', { code: 'encode', reason: `render: ${err.message}` }, base);
     return { final: true };
   }
-  const command = renderCommandLine(config.ffmpegPath, args);
+  const { args, files } = rendered;
+  const command = renderCommandLine(config.ffmpegPath, resolveArgs(args, files));
   // A job back from a failed GPU keeps saying so; a retry (no failed GPUs) starts clean. After a
   // restart the map is empty: the row's reason still says why it moved.
   if (job.failedGpus.length === 0) core.gpuWarnings.delete(job.id);
@@ -460,6 +462,7 @@ export async function runPrepare(
     lastBuildNode,
     runningNode: null,
     args,
+    files,
     command,
     slot: null,
     estimatedBytes,

@@ -14,6 +14,7 @@ import { settings } from './routers/settings.ts';
 import { system } from './routers/system.ts';
 import { tokens } from './routers/tokens.ts';
 import { users } from './routers/users.ts';
+import { workers } from './routers/workers.ts';
 import { workflows } from './routers/workflows.ts';
 
 export const contract = {
@@ -23,6 +24,7 @@ export const contract = {
   tokens,
   audit,
   users,
+  workers,
   nodes,
   workflows,
   libraries,
@@ -57,4 +59,5 @@ export * from './schemas/system.ts';
 export * from './schemas/tokens.ts';
 export * from './schemas/user.ts';
 export * from './schemas/users.ts';
+export * from './schemas/workers.ts';
 export * from './schemas/workflows.ts';
