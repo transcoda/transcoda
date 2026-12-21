@@ -116,6 +116,25 @@ describe.skipIf(!fixturesAvailable() || !probed.available)('scoreVmaf with real 
     for (const s of r.segments) expect(s.score).toBeGreaterThan(90);
   }, 120_000);
 
+  it('scores an upscale by round trip: a good one high, a blurred one clearly lower', async () => {
+    const up = { width: 1280, height: 720 };
+    const lanczos = await encode('up.mkv', 'scale=1280:720:flags=lanczos', source, '16');
+    // Detail lost: a quarter of the size, then up.
+    const blurred = await encode(
+      'up-blurred.mkv',
+      'scale=160:90,scale=1280:720:flags=bicubic',
+      source,
+      '16',
+    );
+    const roundtrip = { width: 640, height: 360 };
+    const filters = { scale: up };
+    const good = await scoreVmaf(base(lanczos, { size: up, filters, roundtrip }), deps);
+    const bad = await scoreVmaf(base(blurred, { size: up, filters, roundtrip }), deps);
+    expect([good.model, good.mode]).toEqual(['vmaf_v0.6.1neg', 'roundtrip']);
+    expect(good.score).toBeGreaterThan(90);
+    expect(bad.score).toBeLessThan(good.score - 10);
+  }, 120_000);
+
   it('scores sampled segments, each on its own, with progress up to the end', async () => {
     const good = await encode('sampled.mkv', null, source, '16');
     const seen: number[] = [];

@@ -1678,6 +1678,13 @@
             "minimum": 0,
             "maximum": 100
           },
+          "minVmafUpscaled": {
+            "default": 90,
+            "description": "Upscale VMAF at least; an upscaled result is scaled back to the source size and scored there, which reads lower than a direct score",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
           "measure": {
             "default": "sampled",
             "description": "Measure; Sampled scores six 4-second parts spread over the file, Every frame scores the whole file (slower, about as long as a fast encode)",

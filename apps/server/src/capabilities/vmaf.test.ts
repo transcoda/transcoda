@@ -35,7 +35,7 @@ describe('probeVmaf', () => {
       available: true,
       path: '/usr/lib/transcoda/ffmpeg-vmaf/ffmpeg',
       version: '9.0.2',
-      models: ['vmaf_v0.6.1', 'vmaf_4k_v0.6.1'],
+      models: ['vmaf_v0.6.1', 'vmaf_4k_v0.6.1', 'vmaf_v0.6.1neg'],
     });
     // One model check per model, each scoring with that model.
     const checks = exec.calls.filter((a) => a.includes('-lavfi'));
