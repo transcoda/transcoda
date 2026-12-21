@@ -43,7 +43,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      - uses: transcoda/.github/actions/lockfile@4646a9e660e8bddc8e9acebd2bab8c39c6ecdcc5 # v1.3.1
+      - uses: transcoda/.github/actions/lockfile@19b48e2889950b88f6cfa9a58bde98d33bcef63b # v1.4.0
         with:
           package-locks: docker/corepack/package-lock.json
       - run: pnpm install --frozen-lockfile
