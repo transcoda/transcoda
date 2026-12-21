@@ -3,6 +3,7 @@ import {
   ClientErrorBatchSchema,
   scrubFrame,
   scrubMessage,
+  scrubRoute,
   scrubStack,
 } from '@transcoda/shared';
 import { fcRuns } from '@transcoda/shared/testing';
@@ -109,27 +110,63 @@ describe('scrubFrame and scrubStack, for any input', () => {
   });
 });
 
+/** The longest route the schema takes; the browser only ever sends a route pattern. */
+const ROUTE_MAX = 100;
+
+/** One event as a hand-made request could send it, every field within the schema's limits. */
+const batchFor = (secret: string, message: string, route = `/${secret}`.slice(0, ROUTE_MAX)) => ({
+  csrf: 't',
+  events: [
+    {
+      kind: 'error',
+      route,
+      version: '0.9.0',
+      name: 'Error',
+      message,
+      stack: [`at f (https://${secret}/assets/i.js:1:2)`],
+      count: 1,
+    },
+  ],
+});
+
 describe('ClientErrorBatchSchema, for any event a client sends', () => {
   it('scrubs the message and the route as the browser does, whatever the client sends', () => {
     fc.assert(
       fc.property(fc.oneof(...cases.map(([, arb]) => arb)), ({ secret, message }) => {
-        const parsed = ClientErrorBatchSchema.parse({
-          csrf: 't',
-          events: [
-            {
-              kind: 'error',
-              route: `/${secret}`,
-              version: '0.9.0',
-              name: 'Error',
-              message,
-              stack: [`at f (https://${secret}/assets/i.js:1:2)`],
-              count: 1,
-            },
-          ],
-        });
+        const parsed = ClientErrorBatchSchema.parse(batchFor(secret, message));
         expect(JSON.stringify(parsed.events)).not.toContain(secret);
+        expect(parsed.events[0]?.route).toBe('<unknown>');
       }),
       fcRuns(),
     );
+  });
+
+  it('takes every route the browser sends, whatever the path', () => {
+    fc.assert(
+      fc.property(fc.string({ maxLength: 500 }), (path) => {
+        const route = scrubRoute(path);
+        expect(route.length).toBeLessThanOrEqual(ROUTE_MAX);
+        expect(ClientErrorBatchSchema.safeParse(batchFor('h', 'm', route)).success).toBe(true);
+      }),
+      fcRuns(),
+    );
+  });
+
+  // Found by the property above (#544): a URL the test put in the route ran past the schema's
+  // limit. The browser never sends one (its route is a pattern); a hand-made request that does is
+  // turned away whole, so nothing of it is logged.
+  it('turns away a batch whose route runs past the limit, and scrubs one cut to it', () => {
+    const secret =
+      'https://a--aa-.aaaa.aaaaa/aA0--)aA)A_0 ) a/A0A -00(A.))_(.a/aa.)_)._ .a0)0/a 00 _(0--a.A0/a)0.aa_.a0';
+    const message = ` ${secret} `;
+    expect(ClientErrorBatchSchema.safeParse(batchFor(secret, message, `/${secret}`)).success).toBe(
+      false,
+    );
+    const parsed = ClientErrorBatchSchema.parse(batchFor(secret, message));
+    expect(parsed.events[0]).toMatchObject({
+      route: '<unknown>',
+      message: '<url>)aA)A_0 ) <path>',
+    });
+    expect(JSON.stringify(parsed.events)).not.toContain(secret);
   });
 });
