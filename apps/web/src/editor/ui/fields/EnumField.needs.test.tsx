@@ -93,4 +93,38 @@ describe('EnumField with option needs', () => {
     fireEvent.keyDown(radio('Lanczos'), { key: 'ArrowRight' });
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it('a stored choice that cannot run stays checked, and Tab reaches the first that can', async () => {
+    capabilities.mockResolvedValue(caps([]));
+    render(
+      <EnumField def={METHOD} value="fsrcnnx" onChange={vi.fn()} issue={null} readOnly={false} />,
+    );
+    await screen.findByText(/need a Vulkan GPU/);
+    const radio = (name: string) => screen.getByRole('radio', { name }) as HTMLButtonElement;
+    expect(radio('FSRCNNX').getAttribute('aria-checked')).toBe('true');
+    expect([radio('Lanczos'), radio('FSRCNNX'), radio('Anime4K')].map((b) => b.tabIndex)).toEqual([
+      0, -1, -1,
+    ]);
+  });
+
+  it('a retry that succeeds reaches the fields whose fetch failed', async () => {
+    vi.resetModules();
+    const fresh = await import('./EnumField.tsx');
+    capabilities.mockRejectedValueOnce(new Error('offline'));
+    const props = {
+      def: METHOD,
+      value: undefined,
+      onChange: vi.fn(),
+      issue: null,
+      readOnly: false,
+    };
+    const first = render(<fresh.EnumField {...props} />);
+    await vi.waitFor(() => expect(capabilities).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0)); // the failed fetch settles
+    capabilities.mockResolvedValue(caps([]));
+    render(<fresh.EnumField {...props} />);
+    await vi.waitFor(() =>
+      expect(first.container.textContent).toContain('need a Vulkan GPU: no Vulkan GPU was found'),
+    );
+  });
 });

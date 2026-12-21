@@ -71,7 +71,13 @@ export function ChoiceControl({
     group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
   }
 
-  const tabStop = value ?? options[0]?.value;
+  // The checked option, unless it cannot be picked (a stored choice this server cannot run):
+  // then the first that can, so Tab still reaches the group.
+  const checked = options.find((o) => o.value === value);
+  const tabStop =
+    checked !== undefined && checked.unavailable === undefined
+      ? checked.value
+      : (options.find((o) => o.unavailable === undefined) ?? options[0])?.value;
   return (
     <div
       role="radiogroup"

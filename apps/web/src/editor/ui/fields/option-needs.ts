@@ -34,11 +34,18 @@ export function missingNeeds(caps: CapabilitiesOutput): MissingNeeds {
 
 let cached: Promise<MissingNeeds> | null = null;
 
+/** Every mounted field's setter: a retry that succeeds reaches the fields an earlier one failed. */
+const listeners = new Set<(m: MissingNeeds) => void>();
+
 function load(): Promise<MissingNeeds> {
   if (!cached) {
     cached = api.system
       .capabilities()
-      .then(missingNeeds)
+      .then((caps) => {
+        const m = missingNeeds(caps);
+        for (const set of listeners) set(m);
+        return m;
+      })
       .catch(() => {
         cached = null;
         return new Map();
@@ -52,12 +59,14 @@ export function useMissingNeeds(enabled: boolean): MissingNeeds {
   const [missing, setMissing] = useState<MissingNeeds>(() => new Map());
   useEffect(() => {
     if (!enabled) return;
+    listeners.add(setMissing);
     let live = true;
     void load().then((m) => {
       if (live) setMissing(m);
     });
     return () => {
       live = false;
+      listeners.delete(setMissing);
     };
   }, [enabled]);
   return missing;
