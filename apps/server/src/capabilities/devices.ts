@@ -375,7 +375,7 @@ export function effectiveCapabilities(caps: Capabilities, setting: EncodeDevice)
   const cpu = setting.kind === 'cpu';
   if (cpu || devicePlan(caps, setting).missing) {
     const why = cpu ? 'the Encoding device setting is CPU only' : 'the pinned GPU was not found';
-    return { ...caps, encoders: software, hwaccels: [], ...vulkanOnly(caps, null, why) };
+    return { ...caps, encoders: software, hwaccels: [], ...vulkanOnly(caps, () => false, why) };
   }
   const [suffix, hwaccel] = VENDOR_HARDWARE[setting.kind];
   const pinned = (caps.gpus ?? []).find((g) =>
@@ -387,21 +387,26 @@ export function effectiveCapabilities(caps: Capabilities, setting: EncodeDevice)
     ...caps,
     encoders: caps.encoders.filter((e) => !isHardwareEncoder(e) || e.endsWith(suffix)),
     hwaccels: caps.hwaccels.filter((h) => h === hwaccel),
-    ...vulkanOnly(caps, pinned?.id ?? null, 'the Encoding device setting pins another GPU'),
+    ...vulkanOnly(
+      caps,
+      // ffmpeg's default device (null) is the pinned GPU when no GPU was listed (NVENC GPU 0
+      // without nvidia-smi); it is never there next to listed GPUs.
+      (id) => id === null || id === pinned?.id,
+      'the Encoding device setting pins another GPU',
+    ),
   };
 }
 
 /**
- * The probe's Vulkan devices with every one but `gpuId`'s (and the default device's, when a GPU
- * is pinned) unavailable for `why`; with no `gpuId`, all of them. Never one more than the probe's.
+ * The probe's Vulkan devices with every one `keep` turns down (by its GPU id, null for ffmpeg's
+ * default device) unavailable for `why`. Never one more than the probe's.
  */
 function vulkanOnly(
   caps: Capabilities & { available: true },
-  gpuId: string | null,
+  keep: (gpuId: string | null) => boolean,
   why: string,
 ): Pick<Capabilities & { available: true }, 'vulkan'> {
   if (caps.vulkan === undefined) return {};
-  const keep = (id: string | null) => gpuId !== null && (id === gpuId || id === null);
   const vulkan = caps.vulkan.map((v) =>
     keep(v.gpuId) ? v : { gpuId: v.gpuId, available: false as const, error: why },
   );

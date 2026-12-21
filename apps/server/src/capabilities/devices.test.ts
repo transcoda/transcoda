@@ -405,6 +405,13 @@ describe('devicePlan / effectiveCapabilities', () => {
     expect(missing.available && missing.vulkan?.map((v) => v.available)).toEqual([false, false]);
   });
 
+  it('pinned NVIDIA GPU 0 without nvidia-smi keeps the default Vulkan device', () => {
+    const vulkan = [{ gpuId: null, available: true as const, device: 'RTX 3060' }];
+    const withVulkan = { ...caps(), vulkan } as Capabilities;
+    const c = effectiveCapabilities(withVulkan, { kind: 'nvidia', index: 0 });
+    expect(c.available && c.vulkan).toEqual(vulkan);
+  });
+
   it('ffmpeg missing: nothing to filter', () => {
     const none: Capabilities = { available: false, path: 'ffmpeg', error: 'ENOENT' };
     expect(effectiveCapabilities(none, { kind: 'cpu' })).toBe(none);
