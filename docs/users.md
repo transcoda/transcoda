@@ -30,6 +30,8 @@ A role is a set of permissions. The first ones are also the scopes an API token 
 | `libraries:write` | Adding, changing and removing libraries, and browsing server folders for them | Admin |
 | `audit:read` | Reading the [audit log](audit-log.md) | Admin |
 
+A [remote worker](workers.md)'s token has a scope of its own, `worker`, that no role grants and the API tokens page never offers: it is made when an admin adds the worker, opens nothing but the worker's own calls, and is listed under Settings → Workers, not under API tokens.
+
 These are for a signed-in person only, never for an API token: `workflows:activate` (activate and deactivate; accepting an imported workflow's script code also needs `workflows:scripts`), `settings:write`, `plugins:manage`, `backups:manage` (back up now, download a backup), `recycle:manage` (restore, delete for good, empty) and `users:manage` (the Users page). All are Admin only.
 
 ## Adding people

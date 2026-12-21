@@ -1,0 +1,92 @@
+/* ---------- Settings → Workers (#239) ---------- */
+
+.workers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+
+.workers-load-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+
+.workers-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  padding: var(--sp-5);
+  color: var(--muted);
+  font-size: var(--fs-ui);
+}
+
+.workers-empty > svg {
+  flex: none;
+  color: var(--faint);
+}
+
+.workers-empty p {
+  margin: 0;
+}
+
+.workers-empty .workers-empty-title {
+  margin-bottom: var(--sp-1);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.workers-table {
+  overflow-x: auto;
+}
+
+.workers-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-ui);
+}
+
+.workers-table th {
+  padding: var(--sp-4) var(--sp-3);
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  color: var(--faint);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.workers-table td {
+  padding: var(--sp-3) var(--sp-3);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  vertical-align: middle;
+}
+
+.workers-table th:first-child,
+.workers-table td:first-child {
+  padding-left: var(--sp-5);
+}
+
+.workers-table th:last-child,
+.workers-table td:last-child {
+  padding-right: var(--sp-5);
+}
+
+.workers-table td.workers-name {
+  color: var(--text);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.workers-table td.workers-version {
+  font-family: var(--font-mono);
+}
+
+.workers-table td.workers-number,
+.workers-table td.workers-when {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

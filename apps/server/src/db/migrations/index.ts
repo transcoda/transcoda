@@ -36,6 +36,7 @@ import { userLinks } from './0034_user_links.ts';
 import { scriptAcceptance } from './0035_script_acceptance.ts';
 import { oidcIdentities } from './0036_oidc_identities.ts';
 import { userLinkMethod } from './0037_user_link_method.ts';
+import { workers } from './0038_workers.ts';
 
 export const migrations: Migration[] = [
   initial,
@@ -75,4 +76,5 @@ export const migrations: Migration[] = [
   scriptAcceptance,
   oidcIdentities,
   userLinkMethod,
+  workers,
 ];
