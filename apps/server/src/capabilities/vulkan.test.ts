@@ -108,7 +108,8 @@ describe('probeVulkan', () => {
       {
         gpuId: 'nvidia:1',
         available: false,
-        error: 'only a software Vulkan device (llvmpipe (LLVM 20.1.2, 256 bits)), which runs on the CPU',
+        error:
+          'only a software Vulkan device (llvmpipe (LLVM 20.1.2, 256 bits)), which runs on the CPU',
       },
     ]);
   });
@@ -136,7 +137,10 @@ describe('probeVulkan', () => {
 
   it('is unavailable when ffmpeg does not name the device it used', async () => {
     const out = await probe(fakeExec(() => ''));
-    expect(out[0]).toMatchObject({ available: false, error: expect.stringContaining('did not say') });
+    expect(out[0]).toMatchObject({
+      available: false,
+      error: expect.stringContaining('did not say'),
+    });
   });
 
   it('probes the default device when no GPU was listed', async () => {
