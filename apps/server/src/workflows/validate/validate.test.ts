@@ -623,6 +623,15 @@ describe('validateWorkflow', () => {
     // lanczos needs none, nor a shader method while Upscale to is off.
     expect(issues(up('lanczos'), {})).toEqual([]);
     expect(issues(up('fsrcnnx', { upscaleTo: 'off' }), {})).toEqual([]);
+    // Without the filters the Vulkan error alone says why.
+    expect(
+      validateWorkflow(
+        up('fsrcnnx'),
+        ctx({ capabilities: { ...caps, filters: ['scale', 'setsar'], vulkan: [bad] } }),
+      ).map((i) => i.message),
+    ).toEqual([
+      'Encode video: FSRCNNX upscaling needs a Vulkan GPU (only a software Vulkan device)',
+    ]);
     // libplacebo itself is a filter this ffmpeg must have.
     expect(
       validateWorkflow(

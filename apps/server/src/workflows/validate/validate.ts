@@ -181,6 +181,8 @@ function checkSettingValues(
     if (def.type === 'core:encode-video' && caps.available) {
       for (const [setting, filter, what] of filtersNeeded(s)) {
         if (caps.filters.includes(filter)) continue;
+        // The shader method's own error already says why (a probe without libplacebo says so).
+        if (setting === 'upscaleMethod' && shader !== null) continue;
         issues.push(
           error(
             'INVALID_SETTINGS',
