@@ -21,6 +21,12 @@ function statusText(sso: SsoSettings): string {
 }
 
 /**
+ * In place of a role's group names, which the server sends only to a caller who manages users:
+ * they show the directory's structure and which group grants admin.
+ */
+const GROUPS_HIDDEN = 'Hidden: only admins see group names';
+
+/**
  * Single sign-on as the server's TRANSCODA_OIDC_* variables set it (docs/env.md), under "Set on
  * the server" on the Users page. Read-only: nothing about single sign-on is changed in the UI. The
  * client secret is only ever "Set" or "Not set".
@@ -67,7 +73,11 @@ export function SsoServerValues({ sso }: { sso: SsoSettings }) {
                 {roleMap.map((entry) => (
                   <li key={entry.role}>
                     <span>{ROLES[entry.role].label}</span>
-                    <span className="mono">{entry.groups.join(', ')}</span>
+                    {entry.groups === null ? (
+                      <span>{GROUPS_HIDDEN}</span>
+                    ) : (
+                      <span className="mono">{entry.groups.join(', ')}</span>
+                    )}
                   </li>
                 ))}
               </ul>
