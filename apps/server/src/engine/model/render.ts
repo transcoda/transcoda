@@ -6,6 +6,7 @@ import { dolbyVisionFile, dolbyVisionProblem, dolbyVisionStreams } from './dolby
 import { encoderFlags, opt, profileName, RenderError, yuv420Depth } from './encoders.ts';
 import {
   cpuFilterChain,
+  cpuOnly,
   cudaFilter,
   cudaFiltersNeeded,
   filterProblem,
@@ -293,8 +294,8 @@ function ownsDevice(model: BuildModel): boolean {
 /**
  * When the source can decode on the Intel GPU and stay there: a QSV device, no device or hwaccel
  * of the model's own, and every converted video stream encoded with QSV from the source at a known
- * 8- or 10-bit 4:2:0 format. GPU frames reach no CPU filter, so the format conversion is
- * `vpp_qsv=format=nv12|p010` on the GPU. Null keeps the CPU decode (measured on an Arc A310: the CPU
+ * 8- or 10-bit 4:2:0 format, with no filter that runs only on the CPU (`cpuOnly`). GPU frames
+ * reach no CPU filter, so the format conversion is `vpp_qsv=format=nv12|p010` on the GPU. Null keeps the CPU decode (measured on an Arc A310: the CPU
  * decode starved a parallel NVENC job on a 4-core box). A source the GPU cannot decode (4:2:2, say)
  * fails as a GPU failure, which tries another GPU, then this GPU with `gpuDecode: false`, then
  * software.
@@ -311,6 +312,7 @@ function qsvFrames(
   const frames: GpuFrames = new Map();
   for (const s of videos) {
     if (!s.encoder?.endsWith('_qsv') || (s.input ?? 0) !== 0 || s.pixelFormat === null) return null;
+    if (cpuOnly(s.videoFilters)) return null;
     const depth = yuv420Depth(s.pixelFormat);
     if (depth !== 8 && depth !== 10) return null;
     frames.set(s, { kind: 'qsv', format: depth === 8 ? 'nv12' : 'p010' });
@@ -322,9 +324,9 @@ function qsvFrames(
  * When NVENC's frames stay on the GPU from decode to encode (`-hwaccel_output_format cuda`), with
  * the picture changes on the GPU (filters.ts `cudaFilter`): no QSV device, no device or hwaccel of
  * the model's own, a picture change on some stream, and every converted video stream encoded with
- * NVENC from the source at a known 8- or 10-bit 4:2:0 format, from a probed stream of known size
- * that is not rotated (ffmpeg turns only system-memory frames upright, and the plan's sizes are
- * the upright picture's). This ffmpeg must have every filter the chains use. Null keeps the CPU
+ * NVENC from the source at a known 8- or 10-bit 4:2:0 format and no CPU-only filter (`cpuOnly`: a
+ * denoise or an upscaler), from a probed stream of known size that is not rotated (ffmpeg turns
+ * only system-memory frames upright, and the plan's sizes are the upright picture's). This ffmpeg must have every filter the chains use. Null keeps the CPU
  * filters (frames back in system memory, as before), which is also the retry when the GPU path
  * fails (`gpuDecode: false`). A source the GPU cannot decode needs no retry: ffmpeg decodes it on
  * the CPU and the chain's hwupload takes its frames to the GPU.
@@ -339,6 +341,7 @@ function cudaFrames(model: BuildModel, streams: StreamPlan[], r: RenderInput): G
   for (const s of videos) {
     if (!s.encoder?.endsWith('_nvenc') || (s.input ?? 0) !== 0 || s.pixelFormat === null)
       return null;
+    if (cpuOnly(s.videoFilters)) return null;
     const depth = yuv420Depth(s.pixelFormat);
     if (depth !== 8 && depth !== 10) return null;
     const src = sourceStreams.find((p) => p.index === s.sourceIndex);
@@ -362,7 +365,8 @@ const isVaapi = (s: StreamPlan) =>
  *
  * GPU frames (`-hwaccel_output_format vaapi`, the picture changes in `vaapiFilter`) when the
  * source can decode into them: decode not turned off (`gpuDecode: false`, the retry), every
- * converted video stream encoded with VA-API from the source at a known 8- or 10-bit 4:2:0 format,
+ * converted video stream encoded with VA-API from the source at a known 8- or 10-bit 4:2:0 format
+ * and no CPU-only filter (`cpuOnly`),
  * from a probed stream of known size that is not rotated (ffmpeg turns only system-memory frames
  * upright), and this ffmpeg has every filter the chain uses. A source the GPU cannot decode needs
  * no retry for that: ffmpeg decodes it on the CPU and the chain's hwupload takes its frames up.
@@ -394,7 +398,7 @@ function vaapiFrames(model: BuildModel, streams: StreamPlan[], r: RenderInput): 
   const frames: GpuFrames = new Map();
   for (const s of videos) {
     const format = formats.get(s);
-    if (!format || (s.input ?? 0) !== 0) return upload();
+    if (!format || (s.input ?? 0) !== 0 || cpuOnly(s.videoFilters)) return upload();
     const src = sourceStreams.find((p) => p.index === s.sourceIndex);
     if (src?.width == null || src.height == null) return upload();
     if (Math.round(src.rotation ?? 0) % 360 !== 0) return upload();

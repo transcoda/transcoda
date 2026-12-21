@@ -247,11 +247,27 @@ function parseStream(s: unknown): ProbeStream {
     frameRate: fraction(s.avg_frame_rate),
     ...(type === 'video' && INTERLACED.has(str(s.field_order) ?? '') ? { interlaced: true } : {}),
     ...rotationOf(s, type),
+    ...sampleAspectRatioOf(s, type),
   };
 }
 
 /** ffprobe `field_order` values of interlaced video (top or bottom field first). */
 const INTERLACED = new Set(['tt', 'bb', 'tb', 'bt']);
+
+/** A video stream's pixel shape (`8:9`), when ffprobe knows it and it is not square. */
+function sampleAspectRatioOf(
+  s: Obj,
+  type: ProbeStream['type'],
+): { sampleAspectRatio?: { num: number; den: number } } {
+  if (type !== 'video') return {};
+  const m = /^(\d+):(\d+)$/.exec(str(s.sample_aspect_ratio) ?? '');
+  if (!m) return {};
+  const num = Number(m[1]);
+  const den = Number(m[2]);
+  if (!Number.isSafeInteger(num) || !Number.isSafeInteger(den) || num <= 0 || den <= 0) return {};
+  if (num === den) return {};
+  return { sampleAspectRatio: { num, den } };
+}
 
 /** The display matrix's rotation, when the stream is video and it is not 0. */
 function rotationOf(s: Obj, type: ProbeStream['type']): { rotation?: number } {

@@ -138,6 +138,53 @@ describe('renderArgs: video filters per encode path', () => {
   });
 });
 
+describe('renderArgs: denoise and upscale', () => {
+  const UP: VideoFilters = {
+    deinterlace: true,
+    crop: { width: 720, height: 464, x: 0, y: 8 },
+    denoise: 'medium',
+    scale: { width: 1440, height: 928 },
+    upscaler: 'lanczos',
+  };
+  const UP_CHAIN =
+    'bwdif=mode=send_frame:parity=auto:deint=all,crop=w=720:h=464:x=0:y=8,hqdn3d=2:1:3:3,scale=w=1440:h=928:flags=lanczos,setsar=1';
+
+  it('software: deinterlace, crop, denoise, then the lanczos scale and square pixels', () => {
+    const args = render(encode('libx265', 'yuv420p', UP));
+    expect(after(args, '-filter:0')).toBe(UP_CHAIN);
+    expect(after(args, '-pix_fmt:0')).toBe('yuv420p');
+  });
+
+  it('light denoise, and a denoise alone', () => {
+    const args = render(encode('libx265', 'yuv420p', { denoise: 'light' }));
+    expect(after(args, '-filter:0')).toBe('hqdn3d=1:1:2:2');
+  });
+
+  it('QSV and VA-API keep their frames on the CPU for it', () => {
+    const qsv = render(encode('hevc_qsv', 'nv12', UP), {
+      device: { kind: 'qsv', renderNode: '/dev/dri/renderD128' },
+    });
+    expect(qsv).not.toContain('-hwaccel_output_format');
+    expect(after(qsv, '-filter:0')).toBe(UP_CHAIN);
+    const vaapi = render(encode('hevc_vaapi', 'nv12', UP), {
+      filters: ['hwupload', 'scale_vaapi', 'deinterlace_vaapi', 'crop', 'setsar'],
+      sourceStreams: probeOf([{ type: 'video', codec: 'h264', width: 720, height: 480 }]).streams,
+    });
+    expect(vaapi).not.toContain('-hwaccel_output_format');
+    expect(after(vaapi, '-filter:0')).toBe(`${UP_CHAIN},format=nv12,hwupload`);
+  });
+
+  it('refuses an unknown denoise or upscaler, and an upscaler without a scale', () => {
+    for (const f of [
+      { denoise: 'strong' },
+      { scale: { width: 1440, height: 1080 }, upscaler: 'bicubic;drawtext' },
+      { upscaler: 'lanczos' },
+    ]) {
+      expect(() => render(encode('libx265', 'yuv420p', f as VideoFilters))).toThrow(RenderError);
+    }
+  });
+});
+
 describe('renderArgs: NVENC with GPU frames (CUDA filters)', () => {
   /** What the bundled jellyfin-ffmpeg has. */
   const CUDA_FILTERS = ['scale', 'bwdif', 'crop', 'setsar', 'hwupload', 'scale_cuda', 'bwdif_cuda'];
@@ -272,6 +319,19 @@ describe('renderArgs: NVENC with GPU frames (CUDA filters)', () => {
         'deinterlacing without bwdif_cuda',
         encode('hevc_nvenc', 'yuv420p', { deinterlace: true }),
         cuda({ filters: CUDA_FILTERS.filter((f) => f !== 'bwdif_cuda') }),
+      ],
+      [
+        'an upscale (lanczos runs on the CPU)',
+        encode('hevc_nvenc', 'yuv420p', {
+          scale: { width: 1440, height: 1080 },
+          upscaler: 'lanczos',
+        }),
+        cuda(),
+      ],
+      [
+        'a denoise (hqdn3d runs on the CPU)',
+        encode('hevc_nvenc', 'yuv420p', { denoise: 'light' }),
+        cuda(),
       ],
       [
         'cropping without setsar',

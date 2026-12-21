@@ -13,12 +13,13 @@ import { diffFromProbe, modelFromProbe } from './model.ts';
 import { lowestLevel, planIssues } from './targets.ts';
 
 describe('video filters', () => {
-  it('hasFilters: only a deinterlace, a crop or a scale counts', () => {
+  it('hasFilters: only a deinterlace, a crop, a denoise or a scale counts', () => {
     expect(hasFilters(undefined)).toBe(false);
     expect(hasFilters({})).toBe(false);
     expect(hasFilters({ deinterlace: false })).toBe(false);
     expect(hasFilters({ deinterlace: true })).toBe(true);
     expect(hasFilters({ scale: { width: 2, height: 2 } })).toBe(true);
+    expect(hasFilters({ denoise: 'light' })).toBe(true);
   });
 
   it('filterProblem accepts whole, even pixels and nothing else', () => {
@@ -76,6 +77,13 @@ describe('video filters', () => {
       'video #0: convert h264→hevc (libx265 crf 24 yuv420p), deinterlace, crop to 1920x800 at 0,140, scale to 1280x534',
     ]);
     expect(filterNotes(undefined)).toEqual([]);
+    expect(
+      filterNotes({
+        denoise: 'light',
+        scale: { width: 1440, height: 1080 },
+        upscaler: 'lanczos',
+      }),
+    ).toEqual(['denoise light', 'upscale to 1440x1080 (lanczos)']);
   });
 });
 

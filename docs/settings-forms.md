@@ -43,7 +43,7 @@ Advanced opens by itself when a field inside it has a message, and in the node i
 
 ## Settings that show only for another setting's value
 
-A property may carry `x-transcoda-show-when`, a map from another setting's key to a value: `{ rateControl: 'quality' }`. The field shows only while every named setting has that value (`fieldShown`), where an unset setting counts as its default. Values are compared with `===`, so they can be a string, a number or a boolean. Core's Encode video uses it to show the quality only in quality mode and the target bitrate only in bitrate mode. A plugin sets it with `.meta()`:
+A property may carry `x-transcoda-show-when`, a map from another setting's key to a value, or to a list of values: `{ rateControl: 'quality' }`, `{ upscaleTo: ['720p', '1080p'] }`. The field shows only while every named setting has that value, or any value in the list (`fieldShown`), where an unset setting counts as its default. Values are compared with `===`, so they can be a string, a number or a boolean; an empty list, or one holding anything else, is ignored. Core's Encode video uses it to show the quality only in quality mode, the target bitrate only in bitrate mode, and the upscale method and denoise only while Upscale to is on. A plugin sets it with `.meta()`:
 
 ```ts
 settings: z.object({
