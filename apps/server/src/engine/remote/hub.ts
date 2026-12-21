@@ -357,6 +357,8 @@ export class WorkerHub {
       if (!got.ok && got.reason === 'stale')
         return { status: 410, message: 'The lease is not live' };
       if (!got.ok) return { status: 400, message: `Upload refused: ${got.detail}` };
+      // Lost while the rename ran: never accepted. The file stays; the next attempt overwrites it.
+      if (remote.proc.settled) return { status: 410, message: 'The lease is not live' };
       this.end(remote, 'uploaded', { code: 0, signal: null });
       return { status: 200, message: 'Accepted' };
     } catch (err) {
