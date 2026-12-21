@@ -55,16 +55,22 @@ function WorkersTable({ workers, now }: { workers: readonly Worker[]; now: Date 
             return (
               <tr key={w.id}>
                 <td className="workers-name">{w.name}</td>
-                <td>
+                <td className="workers-state">
                   <StatusChip tone={state.tone} icon={state.icon} title={state.hint}>
                     {state.word}
                   </StatusChip>
                 </td>
-                <td className="workers-version">{w.appVersion ?? '—'}</td>
-                <td>{w.gpus.length > 0 ? w.gpus.join(', ') : 'None'}</td>
-                <td className="workers-number">{slotsText(w)}</td>
-                <td className="workers-number">{w.currentJobs}</td>
-                <td className="workers-when">
+                <td className="workers-version" data-label="Version">
+                  {w.appVersion ?? '—'}
+                </td>
+                <td data-label="GPUs">{w.gpus.length > 0 ? w.gpus.join(', ') : 'None'}</td>
+                <td className="workers-number" data-label="Slots">
+                  {slotsText(w)}
+                </td>
+                <td className="workers-number" data-label="Jobs">
+                  {w.currentJobs}
+                </td>
+                <td className="workers-when" data-label="Last seen">
                   {w.lastSeenAt === null ? (
                     'Never'
                   ) : (

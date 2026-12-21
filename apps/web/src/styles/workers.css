@@ -90,3 +90,56 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+/* Phone: each worker is a card of labelled lines, its state at the top right. */
+@media (max-width: 639px) {
+  .workers-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .workers-table table,
+  .workers-table tbody,
+  .workers-table tr,
+  .workers-table td {
+    display: block;
+  }
+
+  .workers-table tr {
+    position: relative;
+    padding: var(--sp-3) var(--sp-4);
+    border-top: 1px solid var(--line);
+  }
+
+  .workers-table tbody tr:first-child {
+    border-top: 0;
+  }
+
+  .workers-table td,
+  .workers-table td:first-child,
+  .workers-table td:last-child {
+    padding: var(--sp-1) 0;
+    border-top: 0;
+  }
+
+  .workers-table td.workers-name {
+    padding-right: var(--sp-12);
+  }
+
+  .workers-table td.workers-state {
+    position: absolute;
+    top: var(--sp-2);
+    right: var(--sp-3);
+  }
+
+  /* Without the header row, each line says what it is (in the UI face, beside a mono value). */
+  .workers-table td[data-label]::before {
+    content: attr(data-label) " ";
+    color: var(--faint);
+    font-family: var(--font-ui);
+  }
+}
