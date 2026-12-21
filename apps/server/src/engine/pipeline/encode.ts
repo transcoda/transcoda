@@ -141,6 +141,13 @@ export async function encode(
     logPath: p.logPath,
     pidFile: join(p.tempDir, 'ffmpeg.pid'),
     log: core.deps.log,
+    encode: {
+      jobId: job.id,
+      attempt: job.attempt,
+      slot: p.slot?.id ?? 'encode',
+      args: p.args,
+      files: p.files,
+    },
     onProgress: (s) => {
       last = s;
       guard?.sample(s);
@@ -186,6 +193,8 @@ export async function encode(
   watch?.stop();
   ctl.attach(null);
   core.stopIfAborted(ctl);
+  // The remote worker was lost: no answer from ffmpeg to judge, so the attempt fails as retryable.
+  if (result.lost !== undefined) return fail(retryable('encode', result.lost));
   // Stopped by the stall guard before any output: a stream that never started holds the output
   // back, and the same plan would stall again, so it is not retried. A stall after output had
   // started (a hung share, a stuck GPU) fails like any killed encode below: retryable, and a

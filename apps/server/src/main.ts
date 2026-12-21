@@ -12,6 +12,7 @@ import { VERSION } from './platform/version.ts';
 import { runCheckPlugin } from './plugins/runtime/check-plugin.ts';
 import { IsolationError } from './plugins/runtime/isolation.ts';
 import { runCheckScriptHost } from './script-host/check.ts';
+import { runWorkerMain, workerHealthMain } from './worker/main.ts';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -94,11 +95,17 @@ if (process.argv.includes('--reset-admin')) {
     (code) => process.exit(code),
     () => process.exit(1),
   );
+} else if (process.argv.includes('--worker-health')) {
+  // A remote worker's container health check: its last successful call to the server.
+  process.exitCode = workerHealthMain(process.env);
 } else if (process.argv.includes('--check-script-host')) {
   runCheckScriptHost(process.argv.slice(2), process.env).then(
     (code) => process.exit(code),
     () => process.exit(1),
   );
+} else if (/^worker$/i.test(process.env.TRANSCODA_MODE?.trim() ?? '')) {
+  // TRANSCODA_MODE=worker (docs/workers.md): no database, no UI, no port, no plugins.
+  runWorkerMain(process.env);
 } else {
   runServer();
 }

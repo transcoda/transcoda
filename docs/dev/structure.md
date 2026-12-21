@@ -34,7 +34,7 @@ The order the check uses is `LAYERS` in `scripts/check-structure.ts`, bottom fir
 
 Server, bottom to top:
 
-`platform` < `engine/model` < `db` < `engine/events` < `capabilities` < `auth` < `engine/files` < `engine/media` < `engine/encode` < `engine/verify` < `nodes` < `workflows` < `plugin-host` < `plugins` < `engine/walk` < `engine/queue` < `engine/pipeline` < `engine` < `metrics` < `settings` < `system` < `rpc` < `http` < `mcp` < `app` < `main`
+`platform` < `engine/model` < `db` < `engine/events` < `capabilities` < `auth` < `engine/files` < `engine/media` < `engine/encode` < `engine/remote` < `engine/verify` < `nodes` < `workflows` < `plugin-host` < `plugins` < `engine/walk` < `engine/queue` < `engine/pipeline` < `engine` < `metrics` < `settings` < `system` < `rpc` < `http` < `mcp` < `app` < `worker` < `main`
 
 `platform/` imports no other area. `app/` (the composition root) imports everything and nothing imports it.
 
@@ -93,6 +93,8 @@ engine/
                  test outputs and their browser preview
   media/         reading a file: probe, media info, NFO, posters, content hash
   encode/        the ffmpeg child: process, progress, stall guard, log condensing
+  remote/        remote workers, the server's side: protocol (the bodies both ends share),
+                 hub (leases behind the spawner seam), remote-process, upload; testing.ts
   verify/        verify.ts (entry), media (ffprobe runs, stream durations), durations, stream
                  checks, decode checks, types; testing.ts
   walk/          walk.ts (entry), check-source, already-processed, load-workflow, plugin context,
@@ -115,6 +117,9 @@ http/            plain Hono routes only
 mcp/             the MCP server; tools/ (registered in index.ts)
 app/             the composition root: app, bootstrap, deps, exit code, the --reset-admin command;
                  testing/ (createTestApp, send)
+worker/          a remote worker (TRANSCODA_MODE=worker): worker.ts (entry, the loop), main.ts
+                 (start and --worker-health, called by main.ts), client, run-lease (one lease),
+                 argv (what it agrees to run), health. No database, routes or plugins
 main.ts          the process entry
 ```
 

@@ -22,6 +22,12 @@ export interface RouteRule {
    * they have a session. `route-guard.routes.test.ts` accepts it only from a short list.
    */
   public?: true;
+  /**
+   * A remote worker's own token only (`http/workers/`): the route checks it itself, and every
+   * session and other token is refused. `route-guard.routes.test.ts` accepts it only from a short
+   * list.
+   */
+  worker?: true;
 }
 
 /** The refusal of a token without the scope a route or procedure needs. */
@@ -44,6 +50,9 @@ export function guardRoute(
 ): Response | null {
   if (rule.public) return null;
   const { auth } = resolved;
+  if (rule.worker) {
+    return c.json({ code: 'UNAUTHORIZED', message: 'A worker token is required' }, 401);
+  }
   if (auth.kind === 'none') {
     return c.json(
       { code: 'UNAUTHORIZED', message: 'Authentication required' },

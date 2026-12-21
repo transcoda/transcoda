@@ -20,6 +20,7 @@ import { listLibraries } from '../db/repos/libraries.ts';
 import { countUsers } from '../db/repos/users.ts';
 import { nodeSpawner, type ProcessSpawner } from '../engine/encode/process.ts';
 import { EngineService } from '../engine/engine.ts';
+import { WorkerHub } from '../engine/remote/hub.ts';
 import { SavingsService } from '../engine/savings/savings.ts';
 import { MetricsRecorder } from '../metrics/recorder.ts';
 import { MetricsService } from '../metrics/service.ts';
@@ -87,6 +88,8 @@ export interface AppDepsInput {
   updateFetch?: typeof fetch;
   /** Single sign-on's fetch to the provider (tests: an in-process issuer; default the global one). */
   oidcFetch?: OidcFetch;
+  /** How long a worker's lease request waits for an offer (tests; default LEASE_POLL_MS). */
+  workerPollMs?: number;
 }
 
 /**
@@ -161,13 +164,23 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
         ...(input.identityOf ? { identityOf: input.identityOf } : {}),
       })
     : null;
+  // Remote workers (docs/workers.md): an encode assigned to a worker runs there through the hub's
+  // spawner; every other one runs here.
+  const workers = new WorkerHub({
+    db,
+    now,
+    log: input.log,
+    version: input.version,
+    transcodeDir: config.transcodeDir,
+    ...(input.workerPollMs !== undefined ? { pollMs: input.workerPollMs } : {}),
+  });
   const engine = new EngineService({
     db,
     config,
     workflows,
     registry,
     capabilities: encodingCaps,
-    spawner: input.spawner ?? nodeSpawner,
+    spawner: workers.spawner(input.spawner ?? nodeSpawner),
     fs: input.fsOps ?? nodeFsOps,
     now,
     log: input.log,
@@ -266,6 +279,7 @@ export function createAppDeps(input: AppDepsInput): AppDeps {
     nodes: registry,
     workflows,
     engine,
+    workers,
     savings: new SavingsService({
       db,
       registry,

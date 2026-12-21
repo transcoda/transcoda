@@ -79,6 +79,19 @@ Sign-in through one OpenID Connect provider (Authentik, Authelia, Keycloak, Pock
 | `TRANSCODA_OIDC_LOGOUT` | `local` | What signing out of a single sign-on session ends. `local`: the session in Transcoda only; you stay signed in at the provider, so the next **Sign in with …** may not ask for anything. `idp`: the provider's session too: Transcoda ends its own session, then sends the browser to the provider's `end_session_endpoint` with `client_id` and `post_logout_redirect_uri=<TRANSCODA_PUBLIC_URL>/login`, which you register at the provider as a post-logout redirect URI. A provider without an `end_session_endpoint` (or one that can't be reached) gets `local`, and the server logs why. A password session never goes to the provider. See [users.md](users.md#signing-out). |
 | `TRANSCODA_OIDC_SESSION_DAYS` | `7` | How long a single sign-on session lasts, in whole days from 1 to 30. It is not extended while in use, so disabling someone at the provider, or changing their groups, takes effect here within this time. Password sessions are unchanged (30 days, extended while in use). Applies to sessions started from then on. |
 
+## Remote workers
+
+A worker runs the same image as the server with `TRANSCODA_MODE=worker` ([workers.md](workers.md)). It has no database, web UI, listening port or plugins, so of the server's variables it reads only `TRANSCODA_TRANSCODE_DIR` (its scratch space; each lease gets its own folder there, removed when the lease ends, and folders left by a crash are removed at start), `TRANSCODA_FFMPEG_PATH` and `NODE_ENV`. A value that is not valid stops the worker at start; no message repeats the token.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TRANSCODA_MODE` | `server` | `worker` starts a remote worker instead of the server. Anything but `server` or `worker` stops the process at start. |
+| `TRANSCODA_SERVER_URL` | none | The server's origin as the worker reaches it, for example `https://transcoda.example:8080`: no path, no user or password. Needed in worker mode. Plain `http://` to another machine works but sends the token and your media unencrypted; the worker logs a warning at start. |
+| `TRANSCODA_WORKER_TOKEN` | none | The worker's token, shown once when you add the worker in **Settings → Workers**. Needed in worker mode (or `TRANSCODA_WORKER_TOKEN_FILE`). Never logged. |
+| `TRANSCODA_WORKER_TOKEN_FILE` | none | An absolute path to a file holding the token (a Docker or compose secret), read at start; surrounding whitespace is dropped. Set this or `TRANSCODA_WORKER_TOKEN`, not both. |
+| `TRANSCODA_WORKER_NAME` | none | A name for the worker in the server's log, up to 64 letters, digits, spaces, `.`, `-` or `_`. The name in Settings is the one you gave it there. |
+| `TRANSCODA_WORKER_MAX_SLOTS` | `1` | How many encodes the worker runs at once, from 1 to 64. |
+
 ## Script nodes
 
 Script nodes run short JavaScript decisions in a sandbox: a QuickJS engine compiled to WebAssembly, inside a script host process that runs as a plugin user under the same isolation as plugin hosts. See [Script node](script-node.md).

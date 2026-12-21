@@ -21,6 +21,7 @@ import { oidcCallbackResponse, oidcStartResponse } from '../http/oidc.ts';
 import { mountStatic } from '../http/static.ts';
 import { TEST_OUTPUT_PATH, testOutputResponse } from '../http/test-output.ts';
 import { TRIGGER_PATH, triggerResponse } from '../http/trigger.ts';
+import { isWorkerUpload, mountWorkerRoutes } from '../http/workers.ts';
 import { createMcpHandler } from '../mcp/handler.ts';
 import { jsonRpcError } from '../mcp/jsonrpc.ts';
 import type { AnyToolDef } from '../mcp/tool.ts';
@@ -143,8 +144,8 @@ export function createApp(opts: AppOptions): Hono {
     return next();
   });
 
-  // (1b) Request body size limit.
-  app.use('/api/*', tooLarge);
+  // (1b) Request body size limit. A worker's upload checks its own (the encode's output).
+  app.use('/api/*', (c, next) => (isWorkerUpload(c.req.path) ? next() : tooLarge(c, next)));
   app.use('/rpc/*', tooLarge);
   app.use('/mcp', tooLargeMcp);
 
@@ -225,6 +226,9 @@ export function createApp(opts: AppOptions): Hono {
     const { ctx, resolved } = await buildCtx(c);
     return respond(c, await oidcCallbackResponse(c, deps, resolved, ctx.remoteAddr), ctx, resolved);
   });
+
+  // (3i) Remote workers: their own token only; the hub behind them hands out encodes.
+  mountWorkerRoutes(app, deps);
 
   // (4) REST.
   app.use('/api/v1/*', async (c, next) => {

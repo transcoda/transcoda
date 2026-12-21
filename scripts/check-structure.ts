@@ -35,6 +35,8 @@ export const LAYERS: Record<string, Layer[]> = {
     { name: 'engine/files', paths: ['engine/files/'] },
     { name: 'engine/media', paths: ['engine/media/'] },
     { name: 'engine/encode', paths: ['engine/encode/'] },
+    // Remote workers' leases on the server's side, behind the spawner seam (docs/workers.md).
+    { name: 'engine/remote', paths: ['engine/remote/'] },
     { name: 'engine/verify', paths: ['engine/verify/'] },
     { name: 'nodes', paths: ['nodes/'] },
     { name: 'workflows', paths: ['workflows/'] },
@@ -54,6 +56,9 @@ export const LAYERS: Record<string, Layer[]> = {
     { name: 'http', paths: ['http/'] },
     { name: 'mcp', paths: ['mcp/'] },
     { name: 'app', paths: ['app/'] },
+    // A remote worker (TRANSCODA_MODE=worker): main.ts starts it instead of the server. It imports
+    // no database, routes or plugins (worker.imports.test.ts).
+    { name: 'worker', paths: ['worker/'] },
     { name: 'main', paths: ['main.ts'] },
   ],
   'apps/web/src': [

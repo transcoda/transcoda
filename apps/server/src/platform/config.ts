@@ -10,6 +10,7 @@ import {
 } from './official-plugins.ts';
 import { type OidcConfig, parseOidcConfig } from './oidc-config.ts';
 import { parseSigningKeys, type SigningKey } from './signing-keys.ts';
+import { parseWorkerConfig, type WorkerConfig } from './worker-config.ts';
 
 export class ConfigError extends Error {
   override readonly name = 'ConfigError';
@@ -145,6 +146,8 @@ export interface Config {
    * TRANSCODA_OIDC_ISSUER is unset. It also needs `publicUrl`, which makes the redirect URI.
    */
   oidc: OidcConfig | null;
+  /** TRANSCODA_MODE=worker: this process is a remote worker (docs/workers.md); null: the server. */
+  worker: WorkerConfig | null;
 }
 
 function parsePositive(
@@ -546,6 +549,24 @@ function parseOidc(env: NodeJS.ProcessEnv): OidcConfig | null {
   }
 }
 
+function parseWorker(env: NodeJS.ProcessEnv): WorkerConfig | null {
+  try {
+    return parseWorkerConfig(
+      {
+        mode: env.TRANSCODA_MODE,
+        serverUrl: env.TRANSCODA_SERVER_URL,
+        token: env.TRANSCODA_WORKER_TOKEN,
+        tokenFile: env.TRANSCODA_WORKER_TOKEN_FILE,
+        name: env.TRANSCODA_WORKER_NAME,
+        maxSlots: env.TRANSCODA_WORKER_MAX_SLOTS,
+      },
+      (path) => readFileSync(path, 'utf8'),
+    );
+  } catch (err) {
+    throw new ConfigError(err instanceof Error ? err.message : 'TRANSCODA_WORKER_* is invalid');
+  }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const secret = env.TRANSCODA_SECRET_KEY;
   if (secret !== undefined && secret !== '' && !/^[0-9a-fA-F]{64}$/.test(secret)) {
@@ -618,6 +639,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     errorTracker: parseErrorTracker(env.TRANSCODA_ERROR_TRACKER_DSN),
     errorWebhook: parseErrorWebhook(env.TRANSCODA_ERROR_WEBHOOK_URL),
     oidc: parseOidc(env),
+    worker: parseWorker(env),
     healthStallHours: parsePositive(
       'TRANSCODA_HEALTH_STALL_HOURS',
       'hours',
