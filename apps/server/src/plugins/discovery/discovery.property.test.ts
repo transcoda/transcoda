@@ -1,7 +1,7 @@
 // Whatever the network says, discovery connects only to RFC 1918 IPv4 addresses, suggests only
 // what the fetch proxy would let a private origin reach, and shows only well-formed versions.
 import { DISCOVERY_VERSION_PATTERN, type PluginDiscovery } from '@transcoda/shared';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { addressVerdict, classifyAddress, isPrivateHost } from '../network/address-policy.ts';
 import { runDiscovery } from './run.ts';

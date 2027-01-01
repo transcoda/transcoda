@@ -1,7 +1,7 @@
 // Property tests (fast-check) for the Range header reader: whatever a client sends, a range it
 // returns lies inside the file, so a read never goes past either end.
 import { fcRuns } from '@transcoda/shared/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { parseRange } from './range.ts';
 
@@ -16,8 +16,8 @@ const header = fc.oneof(
 const size = fc.oneof(fc.nat(10_000), fc.constant(0), fc.nat());
 
 describe('parseRange (property)', () => {
-  it('returns a range inside the file, unsatisfiable or null, for any header', () => {
-    fc.assert(
+  it('returns a range inside the file, unsatisfiable or null, for any header', async () => {
+    await fc.assert(
       fc.property(header, size, (h, n) => {
         const r = parseRange(h, n);
         if (r === null || r === 'unsatisfiable') return;
@@ -30,8 +30,8 @@ describe('parseRange (property)', () => {
     );
   });
 
-  it('serves exactly the bytes a well-formed range asks for, clamped to the end', () => {
-    fc.assert(
+  it('serves exactly the bytes a well-formed range asks for, clamped to the end', async () => {
+    await fc.assert(
       fc.property(fc.nat(10_000), fc.nat(10_000), fc.nat(10_000), (n, a, len) => {
         fc.pre(a < n);
         expect(parseRange(`bytes=${a}-${a + len}`, n)).toEqual({

@@ -1,7 +1,7 @@
 // Property tests (fast-check) for the -progress parser: whatever ffmpeg writes, and however the
 // pipe splits it, parsing never throws and every number it reports is one a job page can show.
 import { fcRuns } from '@transcoda/shared/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   type ProgressSample,
@@ -60,8 +60,8 @@ function expectSane(s: ProgressSample): void {
 }
 
 describe('parseProgressBlock (property)', () => {
-  it('never throws, and reads a sample with sane numbers from any block that ends with progress=', () => {
-    fc.assert(
+  it('never throws, and reads a sample with sane numbers from any block that ends with progress=', async () => {
+    await fc.assert(
       fc.property(block, (lines) => {
         const s = parseProgressBlock(lines);
         expect(s).not.toBeNull();
@@ -71,8 +71,8 @@ describe('parseProgressBlock (property)', () => {
     );
   });
 
-  it('never throws on arbitrary lines, and is null without a progress state', () => {
-    fc.assert(
+  it('never throws on arbitrary lines, and is null without a progress state', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.string(), { maxLength: 10 }), (lines) => {
         const s = parseProgressBlock(lines);
         const hasState = lines.some((l) => /^\s*progress\s*=\s*(continue|end)\s*$/.test(l));
@@ -83,8 +83,8 @@ describe('parseProgressBlock (property)', () => {
     );
   });
 
-  it('keeps a block with no out time (N/A) as a sample with a null out time', () => {
-    fc.assert(
+  it('keeps a block with no out time (N/A) as a sample with a null out time', async () => {
+    await fc.assert(
       fc.property(fc.nat(), fc.nat(), (frame, size) => {
         const s = parseProgressBlock([
           `frame=${frame}`,
@@ -106,8 +106,8 @@ describe('parseProgressBlock (property)', () => {
     );
   });
 
-  it('reads an hh:mm:ss.micro out time back as the seconds it was written from', () => {
-    fc.assert(
+  it('reads an hh:mm:ss.micro out time back as the seconds it was written from', async () => {
+    await fc.assert(
       fc.property(fc.nat(999), fc.nat(59), fc.nat(59), fc.nat(999_999), (h, m, s, us) => {
         const text = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(us).padStart(6, '0')}`;
         const sample = parseProgressBlock([`out_time=${text}`, 'progress=continue']);
@@ -119,7 +119,7 @@ describe('parseProgressBlock (property)', () => {
 });
 
 describe('progressReader (property)', () => {
-  it('reports the same samples however the stream is split into chunks', () => {
+  it('reports the same samples however the stream is split into chunks', async () => {
     const stream = fc
       .tuple(fc.array(block, { maxLength: 5 }), fc.boolean())
       .map(([blocks, crlf]) => {
@@ -130,7 +130,7 @@ describe('progressReader (property)', () => {
           .map((l) => `${l.replace(/[\r\n]/g, ' ')}${eol}`)
           .join('');
       });
-    fc.assert(
+    await fc.assert(
       fc.property(stream, fc.array(fc.nat(), { maxLength: 8 }), (text, cuts) => {
         const whole: ProgressSample[] = [];
         progressReader((s) => whole.push(s))(text);
@@ -158,8 +158,8 @@ describe('toJobProgress (property)', () => {
     sizeBytes: fc.option(fc.nat()),
   });
 
-  it('gives a percent within 0 to 100 and an ETA that is finite and never negative, or null', () => {
-    fc.assert(
+  it('gives a percent within 0 to 100 and an ETA that is finite and never negative, or null', async () => {
+    await fc.assert(
       fc.property(sample, fc.double(), (s, duration) => {
         const p = toJobProgress(s, duration);
         expect(p.percent === null || (p.percent >= 0 && p.percent <= 100)).toBe(true);

@@ -7,7 +7,7 @@ import {
   scrubStack,
 } from '@transcoda/shared';
 import { fcRuns } from '@transcoda/shared/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 // The scrubbing rules live in @transcoda/shared (which has no test dependencies); the server parses
@@ -65,8 +65,8 @@ const cases: [string, fc.Arbitrary<{ secret: string; message: string }>][] = [
 ];
 
 describe('scrubMessage, for any message', () => {
-  it.each(cases)('never keeps %s', (_, arb) => {
-    fc.assert(
+  it.each(cases)('never keeps %s', async (_, arb) => {
+    await fc.assert(
       fc.property(arb, ({ secret, message }) => {
         expect(scrubMessage(message)).not.toContain(secret);
       }),
@@ -74,8 +74,8 @@ describe('scrubMessage, for any message', () => {
     );
   });
 
-  it('never throws and stays within the limit', () => {
-    fc.assert(
+  it('never throws and stays within the limit', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 3000, unit: 'binary' }), (s) => {
         expect(scrubMessage(s).length).toBeLessThanOrEqual(CLIENT_ERROR_LIMITS.message);
       }),
@@ -85,8 +85,8 @@ describe('scrubMessage, for any message', () => {
 });
 
 describe('scrubFrame and scrubStack, for any input', () => {
-  it('never keep the host of a script URL, nor its query', () => {
-    fc.assert(
+  it('never keep the host of a script URL, nor its query', async () => {
+    await fc.assert(
       fc.property(host, fc.nat(9999), word, (h, port, q) => {
         const frame = scrubFrame(`    at f (http://${h}:${port}/assets/i.js?${q}=1:1:2)`);
         expect(frame).toBe('at f (/assets/i.js:1:2)');
@@ -95,8 +95,8 @@ describe('scrubFrame and scrubStack, for any input', () => {
     );
   });
 
-  it('never throw, and every frame scrubs to itself', () => {
-    fc.assert(
+  it('never throw, and every frame scrubs to itself', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 2000 }), (s) => {
         const frames = scrubStack(s);
         expect(frames.length).toBeLessThanOrEqual(CLIENT_ERROR_LIMITS.frames);
@@ -130,8 +130,8 @@ const batchFor = (secret: string, message: string, route = `/${secret}`.slice(0,
 });
 
 describe('ClientErrorBatchSchema, for any event a client sends', () => {
-  it('scrubs the message and the route as the browser does, whatever the client sends', () => {
-    fc.assert(
+  it('scrubs the message and the route as the browser does, whatever the client sends', async () => {
+    await fc.assert(
       fc.property(fc.oneof(...cases.map(([, arb]) => arb)), ({ secret, message }) => {
         const parsed = ClientErrorBatchSchema.parse(batchFor(secret, message));
         expect(JSON.stringify(parsed.events)).not.toContain(secret);
@@ -141,8 +141,8 @@ describe('ClientErrorBatchSchema, for any event a client sends', () => {
     );
   });
 
-  it('takes every route the browser sends, whatever the path', () => {
-    fc.assert(
+  it('takes every route the browser sends, whatever the path', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 500 }), (path) => {
         const route = scrubRoute(path);
         expect(route.length).toBeLessThanOrEqual(ROUTE_MAX);

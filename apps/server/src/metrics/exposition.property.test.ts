@@ -1,7 +1,7 @@
 // Property tests (fast-check) for the Prometheus text writer: any help text, label value and sample
 // value reads back unchanged through the strict reader the other exposition tests use.
 import { fcRuns } from '@transcoda/shared/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { renderExposition, type ScalarFamily } from './exposition.ts';
 import { parseExposition } from './testing.ts';
@@ -30,8 +30,8 @@ const family: fc.Arbitrary<ScalarFamily> = fc.record({
 });
 
 describe('renderExposition (property)', () => {
-  it('writes help, labels and values that read back unchanged', () => {
-    fc.assert(
+  it('writes help, labels and values that read back unchanged', async () => {
+    await fc.assert(
       fc.property(family, (f) => {
         const parsed = parseExposition(renderExposition([f]));
         expect(parsed.help.get(f.name)).toBe(f.help);

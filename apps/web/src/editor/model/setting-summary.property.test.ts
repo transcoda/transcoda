@@ -3,7 +3,7 @@
 // JSON.
 import type { JsonValue } from '@transcoda/shared';
 import { fcRuns } from '@transcoda/shared/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { fieldsFor } from './schema-fields.ts';
 import { MAX_INNER_CHARS, valueText } from './setting-summary.ts';
@@ -56,8 +56,8 @@ const value = fc.oneof(anyValue, shaped, fc.array(shaped, { maxLength: 4 }));
 const MAX_TEXT = 2 * MAX_INNER_CHARS + 20;
 
 describe('valueText (property)', () => {
-  it('stays short and never shows raw JSON for a nested setting', () => {
-    fc.assert(
+  it('stays short and never shows raw JSON for a nested setting', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...fields), value, (field, v) => {
         const text = valueText(field, v);
         // A plain string or number stored where an object belongs reads as it is.

@@ -16,9 +16,9 @@ A change gets its test in the lowest tier that can catch the bug.
 
 ## Property tests
 
-- Parsers and pure functions that take outside input (ffmpeg's output, HTTP headers, file paths, numbers to format) also get a property test with [fast-check](https://fast-check.dev): `<module>.property.test.ts` beside the code, in the unit tier, importing `fc from 'fast-check'`.
-- Every `fc.assert` takes its options from `fcRuns()` (`@transcoda/shared/testing`) and sets no seed, so each run tries new cases. `fcRuns()` reads the number of cases from `FC_NUM_RUNS`: 100 by default, so `pnpm test` stays fast, and 10000 in the nightly's unit run.
-- **Reproducing a failure.** fast-check prints the counterexample and a line like `{ seed: 1234567890, path: "12:3:0", endOnFailure: true }`. Pass those to the failing assert, for example `fc.assert(property, { ...fcRuns(), seed: 1234567890, path: '12:3:0' })`, and it replays that case straight away. Don't commit the seed: turn the counterexample into a plain example test instead.
+- Parsers and pure functions that take outside input (ffmpeg's output, HTTP headers, file paths, numbers to format) also get a property test with [fast-check](https://fast-check.dev): `<module>.property.test.ts` beside the code, in the unit tier, importing `* as fc from 'fast-check'`.
+- Always `await fc.assert(...)`: it returns a promise, and without the `await` a failing property does not fail its test. Every `fc.assert` takes its options from `fcRuns()` (`@transcoda/shared/testing`) and sets no seed, so each run tries new cases. `fcRuns()` reads the number of cases from `FC_NUM_RUNS`: 100 by default, so `pnpm test` stays fast, and 10000 in the nightly's unit run.
+- **Reproducing a failure.** fast-check prints the counterexample and a line like `{ seed: 1234567890, path: "12:3:0", endOnFailure: true }`. Pass those to the failing assert, for example `await fc.assert(property, { ...fcRuns(), seed: 1234567890, path: '12:3:0' })`, and it replays that case straight away. Don't commit the seed: turn the counterexample into a plain example test instead.
 - A property states what must hold for every input (never throws, stays in range, round-trips), not one example. When it finds a bug, the fix also gets that example test with the shrunk counterexample.
 - These are what OpenSSF Scorecard's Fuzzing check counts: it looks for a TypeScript file that imports `fast-check`.
 

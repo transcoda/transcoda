@@ -3,7 +3,7 @@
 // temporary paths built from it stay where they belong.
 import { dirname, join, sep } from 'node:path';
 import { fcRuns } from '@transcoda/shared/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { isWithin } from './paths.ts';
 import { recyclePathFor, tmpPathFor } from './replace.ts';
@@ -19,8 +19,8 @@ const segments = (min: number) => fc.array(segment, { minLength: min, maxLength:
 const absolute = (parts: string[]) => sep + parts.join(sep);
 
 describe('path helpers (property)', () => {
-  it('a file below the root is within it; a sibling sharing its prefix is not', () => {
-    fc.assert(
+  it('a file below the root is within it; a sibling sharing its prefix is not', async () => {
+    await fc.assert(
       fc.property(segments(1), segments(1), segment, (root, rel, suffix) => {
         const rootPath = absolute(root);
         expect(isWithin(join(rootPath, ...rel), rootPath)).toBe(true);
@@ -32,8 +32,8 @@ describe('path helpers (property)', () => {
     );
   });
 
-  it('the recycle path keeps the file’s place below the root inside the recycle folder', () => {
-    fc.assert(
+  it('the recycle path keeps the file’s place below the root inside the recycle folder', async () => {
+    await fc.assert(
       fc.property(segments(1), segments(1), segments(1), fc.nat(9), (root, rel, recycle, n) => {
         const rootPath = absolute(root);
         const recycleFolder = absolute(recycle);
@@ -45,8 +45,8 @@ describe('path helpers (property)', () => {
     );
   });
 
-  it('the temporary file sits in the same folder as the original', () => {
-    fc.assert(
+  it('the temporary file sits in the same folder as the original', async () => {
+    await fc.assert(
       fc.property(segments(1), fc.uuid(), (parts, jobId) => {
         const original = absolute(parts);
         expect(dirname(tmpPathFor(original, jobId))).toBe(dirname(original));

@@ -1,19 +1,19 @@
 // Property tests (fast-check) for VMAF scoring's pure parts: whatever ffmpeg prints, the score is
 // null or a number in 0..100; whatever the duration, the sampled segments lie inside the file.
 import { fcRuns } from '@transcoda/shared/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
 import { parseVmafScore, sampleSegments } from './vmaf.ts';
 
 const RUNS = fcRuns();
 
-it('parseVmafScore never throws and gives null or a score in 0..100', () => {
+it('parseVmafScore never throws and gives null or a score in 0..100', async () => {
   const line = fc.oneof(
     fc.string(),
     fc.double().map((n) => `VMAF score: ${n}`),
     fc.stringMatching(/^VMAF score: [-+]?\d{1,4}(\.\d{1,8})?$/),
   );
-  fc.assert(
+  await fc.assert(
     fc.property(fc.array(line), (lines) => {
       const score = parseVmafScore(lines.join('\n'));
       if (score !== null) {
@@ -26,8 +26,8 @@ it('parseVmafScore never throws and gives null or a score in 0..100', () => {
   );
 });
 
-it('sampleSegments are inside the file, in order, and never empty', () => {
-  fc.assert(
+it('sampleSegments are inside the file, in order, and never empty', async () => {
+  await fc.assert(
     fc.property(
       fc.double({ min: 0, max: 100_000, noNaN: true }),
       fc.integer({ min: 0, max: 20 }),
