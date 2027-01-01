@@ -1,7 +1,7 @@
 // Property tests (fast-check) for how long a job took and has left: any number of seconds reads as
 // a person would write it, with seconds and minutes always under 60.
 import { fcRuns } from '@transcoda/shared/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { fmtDuration } from '../lib/time.ts';
 import { fmtTimeLeft } from './job-text.ts';
@@ -32,8 +32,8 @@ const seconds = fc.oneof(
 );
 
 describe('fmtTimeLeft (property)', () => {
-  it('reads as seconds, minutes or hours and minutes, never "60 s" or "60 min"', () => {
-    fc.assert(
+  it('reads as seconds, minutes or hours and minutes, never "60 s" or "60 min"', async () => {
+    await fc.assert(
       fc.property(seconds, (n) => expectReadable(fmtTimeLeft(n))),
       RUNS,
     );
@@ -41,8 +41,8 @@ describe('fmtTimeLeft (property)', () => {
 });
 
 describe('fmtDuration (property)', () => {
-  it('reads as seconds, minutes and seconds, or hours and minutes', () => {
-    fc.assert(
+  it('reads as seconds, minutes and seconds, or hours and minutes', async () => {
+    await fc.assert(
       fc.property(seconds, (n) => expectReadable(fmtDuration(n * 1000))),
       RUNS,
     );

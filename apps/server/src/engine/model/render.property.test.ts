@@ -1,7 +1,7 @@
 // Property test (fast-check) for renderCommandLine: the stored command line, split the way a POSIX
 // shell splits it, gives back the exact argv that ran.
 import { fcRuns } from '@transcoda/shared/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { renderCommandLine } from './render.ts';
 
@@ -52,8 +52,8 @@ const arg = fc.oneof(
 );
 
 describe('renderCommandLine (property)', () => {
-  it('round-trips any argv through POSIX shell word splitting', () => {
-    fc.assert(
+  it('round-trips any argv through POSIX shell word splitting', async () => {
+    await fc.assert(
       fc.property(fc.array(arg, { maxLength: 8 }), (args) => {
         const line = renderCommandLine('/usr/lib/jellyfin-ffmpeg/ffmpeg', args);
         expect(shellSplit(line)).toEqual(['/usr/lib/jellyfin-ffmpeg/ffmpeg', ...args]);

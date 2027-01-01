@@ -1,5 +1,5 @@
 import { ROLE_IDS, type RoleId } from '@transcoda/shared';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { RoleMap } from '../../platform/oidc-config.ts';
 import { deriveUsername, readClaims, roleFromGroups, type SignInClaims } from './claims.ts';
@@ -48,10 +48,10 @@ describe('roleFromGroups', () => {
     expect(roleFromGroups(map, ['TC-ADMINS', 'tc-admins '])).toBeNull();
   });
 
-  it('gives the most powerful matching role, whatever the order of groups and map', () => {
+  it('gives the most powerful matching role, whatever the order of groups and map', async () => {
     const roleArb = fc.constantFrom(...ROLE_IDS);
     const group = fc.constantFrom('g1', 'g2', 'g3', 'g4', 'g5', 'g6');
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.dictionary(roleArb, fc.uniqueArray(group, { minLength: 1, maxLength: 3 })),
         fc.uniqueArray(group, { maxLength: 6 }),

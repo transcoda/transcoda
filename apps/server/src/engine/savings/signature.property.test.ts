@@ -1,7 +1,7 @@
 // Property test (fast-check) for commandArgs: a stored command line read back gives the exact
 // arguments renderCommandLine wrote, whatever they hold.
 import { fcRuns } from '@transcoda/shared/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { renderCommandLine } from '../model/model.ts';
 import { commandArgs, signatureOf } from './signature.ts';
@@ -15,8 +15,8 @@ const arg = fc.oneof(
 );
 
 describe('commandArgs (property)', () => {
-  it('reads back any argv renderCommandLine wrote', () => {
-    fc.assert(
+  it('reads back any argv renderCommandLine wrote', async () => {
+    await fc.assert(
       fc.property(fc.array(arg, { maxLength: 8 }), (args) => {
         const line = renderCommandLine('/usr/bin/ffmpeg', args);
         expect(commandArgs(line)).toEqual(['/usr/bin/ffmpeg', ...args]);
@@ -25,8 +25,8 @@ describe('commandArgs (property)', () => {
     );
   });
 
-  it('never throws on any text, and a signature of it never either', () => {
-    fc.assert(
+  it('never throws on any text, and a signature of it never either', async () => {
+    await fc.assert(
       fc.property(fc.string(), (line) => {
         const args = commandArgs(line);
         expect(Array.isArray(args)).toBe(true);
